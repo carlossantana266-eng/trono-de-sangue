@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=13" />
+  <link rel="stylesheet" href="style.css?v=14.1" />
 </head>
 <body>
 
@@ -44,7 +44,10 @@
 
       <!-- Mapa Ilustrado da Cidadela -->
       <div class="citadel-map" id="citadel-map">
-        <img src="assets/cidadela-bg.png" alt="Vale da Cidadela" class="map-bg" />
+        <img src="assets/cidadela-bg.png" alt="Vale da Cidadela" class="map-bg" onerror="this.style.opacity='0';" />
+
+        <!-- Camada de Animações Pixel Art 16-bit (heróis, aura dourada, coleta, pássaros e fumaça) -->
+        <canvas id="citadel-fx-canvas" class="fx-canvas"></canvas>
 
         <button class="map-pin pin-castle" data-building="fortaleza" style="left: 50%; top: 27%;">
           <span class="pin-name">Fortaleza</span><span class="pin-lv">1</span>
@@ -126,8 +129,10 @@
     <!-- ABA 3: MAPA DO MUNDO (CHEFE MUNDIAL, HERÓIS & BATALHAS) -->
     <section id="tab-world" class="tab-panel">
       <h2 class="section-title">Terras Fronteiriças</h2>
-      <div class="world-frame">
-        <img src="assets/mapa-mundo-bg.png" alt="Mapa do Mundo" class="map-bg" />
+      <div class="world-frame" id="world-frame">
+        <img src="assets/mapa-mundo-bg.png" alt="Mapa do Mundo" class="map-bg" onerror="this.style.opacity='0';" />
+        <!-- Camada de Animações Pixel Art 16-bit (combate, dragão, goblins, cortes e moedas) -->
+        <canvas id="world-fx-canvas" class="fx-canvas"></canvas>
       </div>
 
       <div class="world-summary">
@@ -213,6 +218,6 @@
     <button class="nav-btn" data-tab="shop">Loja</button>
   </nav>
 
-  <script src="game.js?v=13"></script>
+  <script src="game.js?v=14.1"></script>
 </body>
 </html>

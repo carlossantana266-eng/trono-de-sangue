@@ -277,6 +277,10 @@ body {
   transition: width 0.4s linear;
 }
 
+.boss-hp-fill {
+  background: linear-gradient(90deg, #b91c1c 0%, #ef4444 100%);
+}
+
 .speedup-bar {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
@@ -284,8 +288,10 @@ body {
   margin-top: 10px;
 }
 
-/* Castelos */
-.castles-grid, .heroes-grid, .battles-grid, .shop-grid, .troop-list {
+.speedup-bar[hidden] { display: none; }
+
+/* Grids e Cartões */
+.castles-grid, .heroes-grid, .battles-grid, .shop-grid, .troop-list, .missions-grid, .clan-box, .ranking-list {
   display: grid;
   gap: 10px;
 }
@@ -316,12 +322,16 @@ body {
   background-repeat: no-repeat;
 }
 
-/* Cartões de Heróis, Batalhas, Loja e Tropas */
 .feature-card {
   background: var(--surface);
   border: 1px solid rgba(212, 175, 55, 0.22);
   border-radius: 12px;
   padding: 12px;
+}
+
+.boss-card {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: linear-gradient(180deg, rgba(127, 29, 29, 0.22) 0%, var(--surface) 100%);
 }
 
 .card-row {
@@ -336,6 +346,7 @@ body {
 .card-desc { color: var(--muted); font-size: 0.76rem; line-height: 1.35; margin-bottom: 8px; }
 .tag-green { color: #86efac; font-size: 0.72rem; font-weight: 700; }
 .tag-gold { color: #fde047; font-size: 0.72rem; font-weight: 700; }
+.tag-red { color: #fca5a5; font-size: 0.72rem; font-weight: 700; }
 
 .battle-log {
   margin-top: 12px;
@@ -361,6 +372,30 @@ body {
   padding: 4px 10px;
   font-size: 0.74rem;
   color: #fde68a;
+}
+
+/* Ranking */
+.rank-row {
+  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.82rem;
+}
+
+.rank-row.me {
+  border-color: var(--gold);
+  background: rgba(212, 175, 55, 0.12);
+}
+
+.rank-pos {
+  font-weight: 700;
+  color: #fde68a;
+  width: 28px;
+  display: inline-block;
 }
 
 /* Gaveta Inferior */
@@ -417,7 +452,7 @@ body {
   gap: 8px;
 }
 
-/* Navegação Inferior (4 abas) */
+/* Navegação Inferior (5 abas) */
 .hud-bottom {
   position: fixed;
   bottom: 0;
@@ -428,9 +463,9 @@ body {
   backdrop-filter: blur(8px);
   border-top: 1px solid var(--gold-soft);
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  padding: 8px 8px;
-  gap: 6px;
+  grid-template-columns: repeat(5, 1fr);
+  padding: 8px 6px;
+  gap: 4px;
 }
 
 .nav-btn {
@@ -438,9 +473,9 @@ body {
   color: var(--muted);
   border: 1px solid transparent;
   border-radius: 10px;
-  padding: 10px 4px;
+  padding: 10px 2px;
   font-weight: 600;
-  font-size: 0.78rem;
+  font-size: 0.72rem;
   cursor: pointer;
 }
 
@@ -450,12 +485,7 @@ body {
   border-color: var(--gold-soft);
 }
 
-/* Esconde barra de aceleradores quando não há obra ativa */
-.speedup-bar[hidden] {
-  display: none;
-}
-
-/* Notificação (Toast) no estilo do jogo */
+/* Notificação (Toast) */
 .game-toast {
   position: fixed;
   top: 14px;
@@ -478,17 +508,6 @@ body {
   transition: transform 0.25s ease, opacity 0.25s ease;
 }
 
-.game-toast.show {
-  transform: translate(-50%, 0);
-  opacity: 1;
-}
-
-.game-toast.error {
-  border-color: var(--danger);
-  color: #fecaca;
-}
-
-.game-toast.success {
-  border-color: var(--success);
-  color: #bbf7d0;
-}
+.game-toast.show { transform: translate(-50%, 0); opacity: 1; }
+.game-toast.error { border-color: var(--danger); color: #fecaca; }
+.game-toast.success { border-color: var(--success); color: #bbf7d0; }

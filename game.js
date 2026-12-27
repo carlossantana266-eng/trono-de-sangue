@@ -107,7 +107,8 @@
       bonus: '+15% Ataque em Batalha',
       atkMult: 1.15,
       lootMult: 1.0,
-      cost: 0
+      cost: 0,
+      slashColor: '#7ff3ff'
     },
     {
       id: 'lyra',
@@ -119,7 +120,8 @@
       bonus: '+10% Ataque • +35% Saque',
       atkMult: 1.1,
       lootMult: 1.35,
-      cost: 90
+      cost: 90,
+      slashColor: '#69f07a'
     },
     {
       id: 'kaelen',
@@ -131,7 +133,8 @@
       bonus: '+35% Ataque • +20% Saque',
       atkMult: 1.35,
       lootMult: 1.2,
-      cost: 180
+      cost: 180,
+      slashColor: '#ff5d47'
     }
   ];
 
@@ -252,7 +255,851 @@
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch {}
   }
 
-  // --- Bonecos Medievais SVG (Busto + Armadura/Capacete + Capa) ---
+  // =========================================================================
+  // MOTOR DE ANIMAÇÕES PIXEL ART 16-BIT (SpritSheets + Auto-Slicer + FX)
+  // =========================================================================
+  const SPRITE_FILES = {
+    aldric: { src: 'assets/hero_sheet.png',   cols: 4, rows: 4, anchorMode: 'feet',   facing: 1 },
+    lyra:   { src: 'assets/lyra_sheet.png',   cols: 4, rows: 4, anchorMode: 'feet',   facing: 1 },
+    kaelen: { src: 'assets/kaelen_sheet.png', cols: 4, rows: 4, anchorMode: 'feet',   facing: 1 },
+    goblin: { src: 'assets/goblin_sheet.png', cols: 4, rows: 4, anchorMode: 'feet',   facing: -1 },
+    dragon: { src: 'assets/dragon_sheet.png', cols: 2, rows: 2, anchorMode: 'center', facing: -1 }
+  };
+
+  const HERO_ANIM = {
+    idle:   { row: 0, frames: 4, fps: 5 },
+    walk:   { row: 1, frames: 4, fps: 9 },
+    attack: { row: 2, frames: 4, fps: 11 },
+    gather: { row: 3, frames: 4, fps: 8 },
+    hurt:   { row: 3, frames: 4, fps: 9 }
+  };
+
+  const sheets = {};
+  let portraitAccum = 0.25;
+
+  function analyzeSpriteFrames(img, cols, rows, anchorMode) {
+    const w = img.naturalWidth;
+    const h = img.naturalHeight;
+    const uniform = [];
+    for (let r = 0; r < rows; r++) {
+      const rowArr = [];
+      for (let c = 0; c < cols; c++) {
+        const fw = w / cols;
+        const fh = h / rows;
+        rowArr.push({ sx: c * fw, sy: r * fh, sw: fw, sh: fh, anchorX: fw / 2, anchorY: anchorMode === 'center' ? fh * 0.55 : fh });
+      }
+      uniform.push(rowArr);
+    }
+
+    try {
+      const off = document.createElement('canvas');
+      off.width = w;
+      off.height = h;
+      const octx = off.getContext('2d', { willReadFrequently: true });
+      octx.drawImage(img, 0, 0);
+      const data = octx.getImageData(0, 0, w, h).data;
+
+      // Projeção horizontal para achar as divisórias mais vazias entre linhas
+      const rowCounts = new Int32Array(h);
+      for (let y = 0; y < h; y++) {
+        let cnt = 0;
+        const base = y * w * 4 + 3;
+        for (let x = 0; x < w; x++) {
+          if (data[base + x * 4] > 28) cnt++;
+        }
+        rowCounts[y] = cnt;
+      }
+
+      const rowCuts = [0];
+      for (let r = 1; r < rows; r++) {
+        const est = Math.round((r * h) / rows);
+        const win = Math.round(h / (rows * 5));
+        let bestY = est;
+        let bestVal = Infinity;
+        for (let y = Math.max(1, est - win); y <= Math.min(h - 2, est + win); y++) {
+          if (rowCounts[y] < bestVal) { bestVal = rowCounts[y]; bestY = y; }
+        }
+        rowCuts.push(bestY);
+      }
+      rowCuts.push(h);
+
+      const grid = [];
+      for (let r = 0; r < rows; r++) {
+        const y0 = rowCuts[r];
+        const y1 = rowCuts[r + 1];
+
+        const colCounts = new Int32Array(w);
+        for (let x = 0; x < w; x++) {
+          let cnt = 0;
+          for (let y = y0; y < y1; y++) {
+            if (data[(y * w + x) * 4 + 3] > 28) cnt++;
+          }
+          colCounts[x] = cnt;
+        }
+
+        const colCuts = [0];
+        for (let c = 1; c < cols; c++) {
+          const est = Math.round((c * w) / cols);
+          const win = Math.round(w / (cols * 5));
+          let bestX = est;
+          let bestVal = Infinity;
+          for (let x = Math.max(1, est - win); x <= Math.min(w - 2, est + win); x++) {
+            if (colCounts[x] < bestVal) { bestVal = colCounts[x]; bestX = x; }
+          }
+          colCuts.push(bestX);
+        }
+        colCuts.push(w);
+
+        const rowFrames = [];
+        for (let c = 0; c < cols; c++) {
+          const x0 = colCuts[c];
+          const x1 = colCuts[c + 1];
+          let minX = x1, maxX = x0, minY = y1, maxY = y0;
+          for (let y = y0; y < y1; y++) {
+            for (let x = x0; x < x1; x++) {
+              if (data[(y * w + x) * 4 + 3] > 28) {
+                if (x < minX) minX = x;
+                if (x > maxX) maxX = x;
+                if (y < minY) minY = y;
+                if (y > maxY) maxY = y;
+              }
+            }
+          }
+          if (maxX <= minX || maxY <= minY) {
+            rowFrames.push(uniform[r][c]);
+            continue;
+          }
+          const sw = maxX - minX + 1;
+          const sh = maxY - minY + 1;
+          let anchorX = sw / 2;
+          let anchorY = anchorMode === 'center' ? sh * 0.54 : sh;
+
+          if (anchorMode === 'feet') {
+            const bandY = minY + Math.floor(sh * 0.72);
+            let fMin = maxX, fMax = minX, found = false;
+            for (let y = bandY; y <= maxY; y++) {
+              for (let x = minX; x <= maxX; x++) {
+                if (data[(y * w + x) * 4 + 3] > 28) {
+                  found = true;
+                  if (x < fMin) fMin = x;
+                  if (x > fMax) fMax = x;
+                }
+              }
+            }
+            if (found) anchorX = (fMin + fMax) / 2 - minX;
+          }
+          rowFrames.push({ sx: minX, sy: minY, sw, sh, anchorX, anchorY });
+        }
+        grid.push(rowFrames);
+      }
+
+      // Escala de referência consistente (altura mediana da linha 0) para o personagem não mudar de tamanho entre frames
+      const baseHeights = grid[0].map((f) => f.sh).filter((v) => v > 20);
+      const refH = baseHeights.length ? baseHeights.sort((a, b) => a - b)[Math.floor(baseHeights.length / 2)] : h / rows;
+      return { grid, refH };
+    } catch {
+      return { grid: uniform, refH: (h / rows) * 0.78 };
+    }
+  }
+
+  Object.entries(SPRITE_FILES).forEach(([key, cfg]) => {
+    const img = new Image();
+    const entry = { img, loaded: false, failed: false, grid: null, refH: 180, cfg };
+    img.onload = () => {
+      entry.loaded = true;
+      const parsed = analyzeSpriteFrames(img, cfg.cols, cfg.rows, cfg.anchorMode);
+      entry.grid = parsed.grid;
+      entry.refH = parsed.refH;
+      portraitAccum = 1;
+    };
+    img.onerror = () => { entry.failed = true; };
+    img.src = cfg.src;
+    sheets[key] = entry;
+  });
+
+  function drawSheetFrame(ctx, key, row, frameIdx, x, y, targetH, dir, flash = false, alpha = 1) {
+    const s = sheets[key];
+    if (!s || !s.loaded || !s.grid) return false;
+    const r = Math.max(0, Math.min(s.grid.length - 1, row));
+    const fRow = s.grid[r];
+    const f = fRow[Math.max(0, frameIdx % fRow.length)];
+    const scale = targetH / Math.max(1, s.refH);
+    const dw = Math.round(f.sw * scale);
+    const dh = Math.round(f.sh * scale);
+    const ax = f.anchorX * scale;
+    const ay = f.anchorY * scale;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.globalAlpha = alpha;
+    if (flash) ctx.filter = 'brightness(2.8) saturate(0.2)';
+    ctx.translate(Math.round(x), Math.round(y));
+    const flip = (dir < 0 ? -1 : 1) * s.cfg.facing;
+    if (flip < 0) ctx.scale(-1, 1);
+    ctx.drawImage(s.img, f.sx, f.sy, f.sw, f.sh, Math.round(-ax), Math.round(-ay), dw, dh);
+    ctx.restore();
+    return true;
+  }
+
+  // Desenho procedural de reserva caso alguma sheet ainda não tenha sido colocada em assets/
+  function drawProceduralSprite(ctx, key, animState, x, y, targetH, dir, timeSec, flash = false) {
+    const bob = animState === 'walk' ? Math.abs(Math.sin(timeSec * 13)) * 5 : Math.sin(timeSec * 4.5) * 1.5;
+    const swing = animState === 'attack' || animState === 'gather' ? Math.sin(timeSec * 18) * 10 : 0;
+    const sc = targetH / 46;
+
+    ctx.save();
+    ctx.translate(Math.round(x), Math.round(y - bob));
+    ctx.scale((dir < 0 ? -1 : 1) * sc, sc);
+    if (flash) ctx.filter = 'brightness(2.6)';
+
+    if (key === 'dragon') {
+      const wing = Math.sin(timeSec * 6) * 8;
+      ctx.fillStyle = '#1e130b';
+      ctx.beginPath(); ctx.ellipse(0, -18, 22, 14, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#8b1e1e';
+      ctx.beginPath(); ctx.moveTo(-4, -20); ctx.lineTo(-26, -34 + wing); ctx.lineTo(-14, -12); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(4, -20); ctx.lineTo(24, -36 - wing); ctx.lineTo(14, -12); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#2d2d34';
+      ctx.beginPath(); ctx.ellipse(0, -16, 15, 11, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#ff922b';
+      ctx.fillRect(-5, -18, 8, 5);
+      ctx.fillStyle = '#ffd43b';
+      ctx.fillRect(-10, -25, 3, 3);
+    } else if (key === 'goblin') {
+      ctx.fillStyle = '#1e130b';
+      ctx.fillRect(-10, -28, 20, 28);
+      ctx.fillStyle = '#6da644';
+      ctx.fillRect(-7, -26, 14, 11);
+      ctx.fillStyle = '#ffe04a';
+      ctx.fillRect(-4, -23, 3, 3); ctx.fillRect(2, -23, 3, 3);
+      ctx.fillStyle = '#734b28';
+      ctx.fillRect(-7, -15, 14, 12);
+      ctx.fillStyle = '#b9c6d4';
+      ctx.fillRect(-16, -24 + swing * 0.5, 7, 7);
+    } else {
+      const cape = key === 'lyra' ? '#15803d' : key === 'kaelen' ? '#9e2222' : '#c92a2a';
+      const armor = key === 'lyra' ? '#6b4222' : key === 'kaelen' ? '#334155' : '#cbd5e1';
+      ctx.fillStyle = '#1e130b';
+      ctx.fillRect(-10, -34, 20, 34);
+      ctx.fillStyle = cape;
+      ctx.fillRect(-12, -24, 6, 18);
+      ctx.fillStyle = armor;
+      ctx.fillRect(-7, -22, 14, 18);
+      ctx.fillStyle = key === 'kaelen' ? '#334155' : '#f2c79d';
+      ctx.fillRect(-6, -32, 12, 10);
+      ctx.fillStyle = key === 'lyra' ? '#15803d' : key === 'kaelen' ? '#b91c1c' : '#f0b63e';
+      ctx.fillRect(-7, -36, 14, 6);
+      ctx.fillStyle = animState === 'gather' ? '#9aa5b1' : '#e2ebf5';
+      ctx.fillRect(7, -20 + swing * 0.5, 12, 4);
+    }
+    ctx.restore();
+  }
+
+  // Efeitos e estado visual por mapa ('citadel' | 'world')
+  const mapFx = {
+    citadel: {
+      canvasId: 'citadel-fx-canvas',
+      selector: '#citadel-map',
+      w: 0, h: 0,
+      particles: [], coins: [], slashes: [], texts: [], smoke: [],
+      birds: [
+        { x: 0.14, y: 0.14, vx: 0.030, wing: 0, sc: 0.9 },
+        { x: 0.65, y: 0.19, vx: -0.025, wing: 2.1, sc: 0.8 },
+        { x: 0.42, y: 0.11, vx: 0.022, wing: 4.0, sc: 0.7 }
+      ],
+      patrol: { x: 50, y: 36, targetX: 50, targetY: 36, dir: 1, state: 'idle', wait: 2.2, frame: 0, animTime: 0 }
+    },
+    world: {
+      canvasId: 'world-fx-canvas',
+      selector: '.world-frame',
+      w: 0, h: 0,
+      particles: [], coins: [], slashes: [], texts: [], smoke: [],
+      birds: [
+        { x: 0.25, y: 0.13, vx: 0.028, wing: 1.0, sc: 0.85 },
+        { x: 0.78, y: 0.17, vx: -0.032, wing: 3.3, sc: 0.75 }
+      ],
+      dragon: { flash: 0, breathTimer: 0, phase: 0, x: 78, y: 26 },
+      goblins: [
+        { id: 'bandits',   x: 48, y: 56, flash: 0, phase: 0.4 },
+        { id: 'outpost',   x: 66, y: 42, flash: 0, phase: 2.1 },
+        { id: 'bloodfort', x: 82, y: 24, flash: 0, phase: 3.7 }
+      ],
+      idleHero: { x: 20, y: 74, dir: 1, frame: 0, animTime: 0 }
+    }
+  };
+
+  const activeMarches = [];
+  let marchSeq = 1;
+
+  function fxKeyFromSelector(sel) {
+    return sel === '.world-frame' || sel === '#world-frame' ? 'world' : 'citadel';
+  }
+
+  function spawnParticlesPx(fx, x, y, color, count = 8, speed = 65) {
+    if (fx.particles.length > 90) fx.particles.splice(0, fx.particles.length - 70);
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.35 + Math.random() * 0.65) * speed;
+      fx.particles.push({
+        x, y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 28,
+        life: 0.32 + Math.random() * 0.36,
+        maxLife: 0.68,
+        size: 2 + Math.floor(Math.random() * 3),
+        color
+      });
+    }
+  }
+
+  function spawnSlashPx(fx, x, y, dir, color = '#7ff3ff') {
+    fx.slashes.push({ x, y, dir, life: 0.24, maxLife: 0.24, color });
+  }
+
+  function spawnCoinsPx(fx, x, y, count = 4) {
+    for (let i = 0; i < count; i++) {
+      fx.coins.push({
+        x, y,
+        vx: (Math.random() - 0.5) * 95,
+        vy: -105 - Math.random() * 55,
+        groundY: y + 10 + Math.random() * 14,
+        life: 1.35,
+        maxLife: 1.35,
+        spin: Math.random() * 6
+      });
+    }
+  }
+
+  function spawnCanvasText(fx, text, x, y, color = '#ffe066', scale = 1.0) {
+    fx.texts.push({ text, x, y, vy: -38, life: 1.05, maxLife: 1.05, color, scale });
+  }
+
+  function triggerShake(selector) {
+    const el = document.querySelector(selector);
+    if (!el) return;
+    el.classList.remove('fx-shake');
+    void el.offsetWidth;
+    el.classList.add('fx-shake');
+    setTimeout(() => el.classList.remove('fx-shake'), 260);
+  }
+
+  function drawAura(ctx, x, y, colorRgb, timeSec, rx = 24, ry = 8) {
+    const pulse = 0.78 + 0.22 * Math.sin(timeSec * 10);
+    ctx.save();
+    ctx.strokeStyle = `rgba(${colorRgb}, ${0.85 * pulse})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(x), Math.round(y + 2), rx * pulse, ry * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = `rgba(255, 255, 230, ${0.55 * pulse})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(x), Math.round(y + 2), rx * 0.65 * pulse, ry * 0.65 * pulse, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawShadow(ctx, x, y, rx = 18, ry = 6, alpha = 0.38) {
+    ctx.save();
+    ctx.fillStyle = `rgba(0, 0, 0, ${alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(Math.round(x), Math.round(y + 2), rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function syncCanvasSize(fx) {
+    const canvas = document.getElementById(fx.canvasId);
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return null;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.round(rect.width);
+    const h = Math.round(rect.height);
+    if (fx.w !== w || fx.h !== h || canvas.width !== Math.round(w * dpr)) {
+      fx.w = w;
+      fx.h = h;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return ctx;
+  }
+
+  function updateFxLists(fx, dt, w, h, smokePoints) {
+    // Pássaros
+    for (const b of fx.birds) {
+      b.x += b.vx * dt;
+      b.wing += dt * 9;
+      if (b.x > 1.1) b.x = -0.08;
+      if (b.x < -0.1) b.x = 1.08;
+    }
+    // Fumaça / faíscas leves
+    if (smokePoints) {
+      for (const sp of smokePoints) {
+        if (Math.random() < dt * sp.rate) {
+          fx.smoke.push({
+            x: w * sp.x + (Math.random() - 0.5) * 4,
+            y: h * sp.y,
+            vx: 6 + Math.random() * 8,
+            vy: -16 - Math.random() * 10,
+            r: sp.r || 3.5,
+            color: sp.color || '#f1f5f9',
+            life: sp.life || 1.9,
+            maxLife: sp.life || 1.9
+          });
+        }
+      }
+    }
+    for (let i = fx.smoke.length - 1; i >= 0; i--) {
+      const s = fx.smoke[i];
+      s.life -= dt;
+      if (s.life <= 0) { fx.smoke.splice(i, 1); continue; }
+      s.x += s.vx * dt; s.y += s.vy * dt; s.r += dt * 2.2;
+    }
+    // Partículas
+    for (let i = fx.particles.length - 1; i >= 0; i--) {
+      const p = fx.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) { fx.particles.splice(i, 1); continue; }
+      p.vy += 170 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+    // Cortes
+    for (let i = fx.slashes.length - 1; i >= 0; i--) {
+      fx.slashes[i].life -= dt;
+      if (fx.slashes[i].life <= 0) fx.slashes.splice(i, 1);
+    }
+    // Moedas quicando
+    for (let i = fx.coins.length - 1; i >= 0; i--) {
+      const c = fx.coins[i];
+      c.life -= dt;
+      if (c.life <= 0) { fx.coins.splice(i, 1); continue; }
+      c.spin += dt * 14;
+      c.vy += 310 * dt;
+      c.x += c.vx * dt;
+      c.y += c.vy * dt;
+      if (c.y >= c.groundY && c.vy > 0) {
+        c.y = c.groundY;
+        c.vy = -c.vy * 0.45;
+        c.vx *= 0.68;
+      }
+    }
+    // Textos flutuantes
+    for (let i = fx.texts.length - 1; i >= 0; i--) {
+      const t = fx.texts[i];
+      t.life -= dt;
+      if (t.life <= 0) { fx.texts.splice(i, 1); continue; }
+      t.y += t.vy * dt;
+      t.vy *= 0.94;
+    }
+  }
+
+  function drawFxCommon(ctx, fx, w, h) {
+    // Fumaça / brasas
+    for (const s of fx.smoke) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, (s.life / s.maxLife) * 0.55);
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(Math.round(s.x), Math.round(s.y), Math.round(s.r), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    // Pássaros
+    for (const b of fx.birds) {
+      const bx = Math.round(b.x * w);
+      const by = Math.round(b.y * h);
+      const flap = Math.sin(b.wing) * 3.5 * b.sc;
+      ctx.save();
+      ctx.strokeStyle = '#1e130b';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(bx - 6 * b.sc, by + flap);
+      ctx.quadraticCurveTo(bx - 2, by - 2.5, bx, by);
+      ctx.quadraticCurveTo(bx + 2, by - 2.5, bx + 6 * b.sc, by + flap);
+      ctx.stroke();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+    // Arcos de corte
+    for (const s of fx.slashes) {
+      const a = Math.max(0, s.life / s.maxLife);
+      ctx.save();
+      ctx.translate(Math.round(s.x), Math.round(s.y));
+      ctx.scale(s.dir, 1);
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 7 * a + 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, -Math.PI * 0.65, Math.PI * 0.55);
+      ctx.stroke();
+      ctx.strokeStyle = '#fff';
+      ctx.lineWidth = 2.5 * a + 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, -Math.PI * 0.55, Math.PI * 0.45);
+      ctx.stroke();
+      ctx.restore();
+    }
+    // Partículas
+    for (const p of fx.particles) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+      ctx.restore();
+    }
+    // Moedas quicando
+    for (const c of fx.coins) {
+      const cw = Math.max(3, Math.round(Math.abs(Math.cos(c.spin)) * 9));
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, c.life * 2);
+      ctx.fillStyle = '#1e130b';
+      ctx.fillRect(Math.round(c.x - cw / 2 - 1), Math.round(c.y - 5), cw + 2, 10);
+      ctx.fillStyle = '#ffd43b';
+      ctx.fillRect(Math.round(c.x - cw / 2), Math.round(c.y - 4), cw, 8);
+      ctx.restore();
+    }
+    // Textos flutuantes estilo pixel
+    for (const ft of fx.texts) {
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
+      const sz = Math.round(13 * (ft.scale || 1));
+      ctx.font = `900 ${sz}px "Courier New", monospace`;
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = '#160d07';
+      ctx.strokeText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      ctx.fillStyle = ft.color;
+      ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      ctx.restore();
+    }
+  }
+
+  function advanceAnim(entity, animKey, dt) {
+    const cfg = HERO_ANIM[animKey] || HERO_ANIM.idle;
+    entity.animTime = (entity.animTime || 0) + dt;
+    const step = 1 / cfg.fps;
+    while (entity.animTime >= step) {
+      entity.animTime -= step;
+      entity.frame = ((entity.frame || 0) + 1) % cfg.frames;
+    }
+    return { row: cfg.row, frame: entity.frame || 0 };
+  }
+
+  function drawHeroEntity(ctx, heroId, animKey, frameIdx, x, y, targetH, dir, timeSec, showAura, auraRgb, labelText, isAttack) {
+    drawShadow(ctx, x, y, Math.round(targetH * 0.32), Math.round(targetH * 0.1), 0.42);
+    if (showAura) drawAura(ctx, x, y, auraRgb || '255, 200, 60', timeSec, Math.round(targetH * 0.44), Math.round(targetH * 0.14));
+
+    const cfg = HERO_ANIM[animKey] || HERO_ANIM.idle;
+    const ok = drawSheetFrame(ctx, heroId, cfg.row, frameIdx, x, y + 4, targetH, dir, false, 1);
+    if (!ok) drawProceduralSprite(ctx, heroId, animKey, x, y + 4, targetH, dir, timeSec, false);
+
+    if (labelText) {
+      ctx.save();
+      ctx.font = 'bold 9.5px "Inter", sans-serif';
+      const pad = 6;
+      const tw = ctx.measureText(labelText).width;
+      const bw = tw + pad * 2;
+      const viewW = (ctx.canvas && ctx.canvas.getBoundingClientRect().width) || 320;
+      const bx = Math.max(4, Math.min(Math.round(viewW - bw - 4), Math.round(x - bw / 2)));
+      const by = Math.max(4, Math.round(y - targetH - 14));
+      ctx.fillStyle = 'rgba(10, 13, 20, 0.88)';
+      ctx.strokeStyle = isAttack ? 'rgba(248, 113, 113, 0.85)' : 'rgba(74, 222, 128, 0.8)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(bx, by, bw, 15, 8);
+      else ctx.rect(bx, by, bw, 15);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isAttack ? '#fecaca' : '#fde68a';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(labelText, bx + bw / 2, by + 7.5);
+      ctx.restore();
+    }
+  }
+
+  // Loop de animação principal (60 FPS, delta-time)
+  let lastRafTs = performance.now();
+  function tickAnimations(ts) {
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastRafTs) / 1000));
+    lastRafTs = ts;
+    const timeSec = ts / 1000;
+
+    // --- Atualiza marchas ativas ---
+    for (let i = activeMarches.length - 1; i >= 0; i--) {
+      const m = activeMarches[i];
+      m.phaseTime += dt;
+
+      if (m.phase === 'go') {
+        const p = Math.min(1, m.phaseTime / (m.goMs / 1000));
+        m.x = m.fromPos.x + (m.toPos.x - m.fromPos.x) * p;
+        m.y = m.fromPos.y + (m.toPos.y - m.fromPos.y) * p;
+        m.dir = m.toPos.x >= m.fromPos.x ? 1 : -1;
+        m.animState = 'walk';
+        if (Math.random() < dt * 8 && m.fx.w > 0) {
+          spawnParticlesPx(m.fx, (m.x / 100) * m.fx.w, (m.y / 100) * m.fx.h + 4, '#e7d2a8', 1, 24);
+        }
+        if (p >= 1) {
+          m.phase = 'act';
+          m.phaseTime = 0;
+          m.strikeCount = 0;
+          m.nextStrikeAt = 0.25;
+        }
+      } else if (m.phase === 'act') {
+        m.animState = m.isAttack ? 'attack' : (m.isScout ? 'idle' : 'gather');
+        m.dir = m.isAttack ? 1 : (m.toPos.x >= m.fromPos.x ? 1 : -1);
+        const px = (m.toPos.x / 100) * m.fx.w;
+        const py = (m.toPos.y / 100) * m.fx.h;
+
+        if (m.phaseTime >= m.nextStrikeAt) {
+          m.strikeCount += 1;
+          m.nextStrikeAt += 0.42;
+
+          if (m.isAttack) {
+            const hero = HEROES.find((h) => h.id === m.heroId) || HEROES[0];
+            spawnSlashPx(m.fx, px - 6, py - 18, m.dir, hero.slashColor || '#7ff3ff');
+            spawnParticlesPx(m.fx, px, py - 16, m.strikeCount === 2 ? '#ffe066' : (hero.slashColor || '#7ff3ff'), 9, 85);
+            if (m.strikeCount === 1) sfx.slash();
+            if (m.fxKey === 'world') {
+              if (m.isBoss) {
+                mapFx.world.dragon.flash = 0.16;
+                mapFx.world.dragon.breathTimer = 0.55;
+              } else {
+                const gob = mapFx.world.goblins.find((g) => g.id === m.battleId);
+                if (gob) gob.flash = 0.16;
+              }
+            }
+            if (m.strikeCount === 2) {
+              triggerShake(m.containerSelector);
+              sfx.crit();
+              spawnCoinsPx(m.fx, px, py - 12, 5);
+            }
+          } else if (m.isScout) {
+            spawnParticlesPx(m.fx, px, py - 8, '#ffe066', 6, 48);
+          } else {
+            // Coleta com picareta!
+            sfx.pickaxe();
+            spawnParticlesPx(m.fx, px, py - 4, '#f5deb3', 5, 55);
+            spawnParticlesPx(m.fx, px, py - 6, '#ffe066', 3, 45);
+          }
+
+          if (!m.arrived && m.strikeCount >= 2) {
+            m.arrived = true;
+            if (m.onArrive) {
+              const info = m.onArrive();
+              if (info && info.text) {
+                spawnCanvasText(m.fx, info.text, px, py - 48, info.color || '#ffe066', info.scale || 1.05);
+              }
+              if (info && info.coins) {
+                spawnCoinsPx(m.fx, px, py - 14, info.coins);
+              }
+            }
+            if (m.bannerEl) m.bannerEl.textContent = `${m.heroShort} • Retornando`;
+            if (m.titleEl) m.titleEl.textContent = `${m.heroShort} • Retornando`;
+            if (m.lineEl) {
+              m.lineEl.setAttribute('x1', m.toPos.x);
+              m.lineEl.setAttribute('y1', m.toPos.y);
+              m.lineEl.setAttribute('x2', m.fromPos.x);
+              m.lineEl.setAttribute('y2', m.fromPos.y);
+            }
+          }
+        }
+
+        if (m.phaseTime >= m.actMs / 1000) {
+          m.phase = 'return';
+          m.phaseTime = 0;
+        }
+      } else if (m.phase === 'return') {
+        const p = Math.min(1, m.phaseTime / (m.retMs / 1000));
+        m.x = m.toPos.x + (m.fromPos.x - m.toPos.x) * p;
+        m.y = m.toPos.y + (m.fromPos.y - m.toPos.y) * p;
+        m.dir = m.fromPos.x >= m.toPos.x ? 1 : -1;
+        m.animState = 'walk';
+        if (Math.random() < dt * 6 && m.fx.w > 0) {
+          spawnParticlesPx(m.fx, (m.x / 100) * m.fx.w, (m.y / 100) * m.fx.h + 4, '#e7d2a8', 1, 20);
+        }
+        if (p >= 1) {
+          clearInterval(m.hudTick);
+          m.svgEl.style.opacity = '0';
+          m.cardEl.remove();
+          setTimeout(() => { m.svgEl.remove(); }, 300);
+          activeMarches.splice(i, 1);
+          continue;
+        }
+      }
+      advanceAnim(m, m.animState, dt);
+    }
+
+    // --- Renderiza Cidadela (se ativa) ---
+    const citPanel = document.getElementById('tab-citadel');
+    if (citPanel && citPanel.classList.contains('active')) {
+      const fx = mapFx.citadel;
+      const ctx = syncCanvasSize(fx);
+      if (ctx) {
+        ctx.clearRect(0, 0, fx.w, fx.h);
+        const smokePts = [
+          { x: 0.32, y: 0.62, rate: 2.2, color: '#cbd5e1', r: 3.2, life: 1.7 },
+          { x: 0.50, y: 0.21, rate: 1.1, color: '#fef08a', r: 2.0, life: 1.4 }
+        ];
+        if (state.buildQueue && BUILDINGS[state.buildQueue.id]) {
+          const bp = BUILDINGS[state.buildQueue.id].pos;
+          smokePts.push({ x: bp.x / 100, y: bp.y / 100 - 0.03, rate: 4.5, color: '#fde047', r: 2.4, life: 0.9 });
+        }
+        updateFxLists(fx, dt, fx.w, fx.h, smokePts);
+
+        const citMarches = activeMarches.filter((m) => m.fxKey === 'citadel');
+        if (citMarches.length === 0) {
+          // Herói ativo patrulhando suavemente diante da Fortaleza
+          const p = fx.patrol;
+          p.wait -= dt;
+          const dx = p.targetX - p.x;
+          const dy = p.targetY - p.y;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 1.2) {
+            p.state = 'walk';
+            p.dir = dx >= 0 ? 1 : -1;
+            p.x += (dx / dist) * 11 * dt;
+            p.y += (dy / dist) * 11 * dt;
+          } else {
+            p.state = 'idle';
+            if (p.wait <= 0) {
+              const spots = [
+                { x: 46, y: 39 }, { x: 54, y: 40 }, { x: 42, y: 48 }, { x: 56, y: 47 }, { x: 50, y: 37 }
+              ];
+              const pick = spots[Math.floor(Math.random() * spots.length)];
+              p.targetX = pick.x;
+              p.targetY = pick.y;
+              p.wait = 2.8 + Math.random() * 2.5;
+            }
+          }
+          const a = advanceAnim(p, p.state, dt);
+          const hero = getActiveHero();
+          drawHeroEntity(ctx, hero.id, p.state, a.frame, (p.x / 100) * fx.w, (p.y / 100) * fx.h, Math.max(46, Math.round(fx.h * 0.19)), p.dir, timeSec, false, null, null, false);
+        } else {
+          for (const m of citMarches) {
+            const mx = (m.x / 100) * fx.w;
+            const my = (m.y / 100) * fx.h;
+            const showAura = m.phase === 'act';
+            const auraRgb = m.isAttack ? '255, 200, 60' : '163, 230, 53';
+            const lbl = `${m.heroShort} • ${m.phase === 'return' ? 'Retornando' : m.marchLabel}`;
+            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(50, Math.round(fx.h * 0.21)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
+          }
+        }
+        drawFxCommon(ctx, fx, fx.w, fx.h);
+      }
+    }
+
+    // --- Renderiza Mapa do Mundo (se ativo) ---
+    const worldPanel = document.getElementById('tab-world');
+    if (worldPanel && worldPanel.classList.contains('active')) {
+      const fx = mapFx.world;
+      const ctx = syncCanvasSize(fx);
+      if (ctx) {
+        ctx.clearRect(0, 0, fx.w, fx.h);
+        const smokePts = [
+          { x: 0.78, y: 0.25, rate: 2.8, color: '#ff922b', r: 2.5, life: 1.1 },
+          { x: 0.48, y: 0.52, rate: 1.4, color: '#cbd5e1', r: 3.0, life: 1.6 }
+        ];
+        updateFxLists(fx, dt, fx.w, fx.h, smokePts);
+
+        // Desenha Dragão de Cinzas flutuando
+        const dr = fx.dragon;
+        dr.flash = Math.max(0, dr.flash - dt);
+        dr.breathTimer = Math.max(0, dr.breathTimer - dt);
+        const drX = (dr.x / 100) * fx.w;
+        const drY = (dr.y / 100) * fx.h + Math.sin(timeSec * 2.5) * 4;
+        const drRow = dr.breathTimer > 0 ? 1 : 0;
+        const drFrame = dr.breathTimer > 0 ? (dr.breathTimer > 0.28 ? 0 : 1) : (Math.floor(timeSec * 3.2) % 2);
+        const drH = Math.max(66, Math.round(fx.h * 0.29));
+        drawShadow(ctx, drX, (dr.y / 100) * fx.h + drH * 0.42, drH * 0.34, 8, 0.38);
+        if (!drawSheetFrame(ctx, 'dragon', drRow, drFrame, drX, drY, drH, -1, dr.flash > 0, 1)) {
+          drawProceduralSprite(ctx, 'dragon', 'idle', drX, drY + 18, drH * 0.8, -1, timeSec, dr.flash > 0);
+        }
+        // Plaqueta compacta do chefe
+        ctx.save();
+        ctx.font = 'bold 9px "Inter", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = '#120806';
+        ctx.strokeText(`Dragão Nv.${state.boss.level}`, drX, drY - drH * 0.48);
+        ctx.fillStyle = '#fca5a5';
+        ctx.fillText(`Dragão Nv.${state.boss.level}`, drX, drY - drH * 0.48);
+        ctx.restore();
+
+        // Desenha Goblins guardando os acampamentos
+        const gobH = Math.max(40, Math.round(fx.h * 0.16));
+        for (const g of fx.goblins) {
+          g.flash = Math.max(0, g.flash - dt);
+          const gx = (g.x / 100) * fx.w;
+          const gy = (g.y / 100) * fx.h;
+          if (g.id === 'bloodfort') continue; // Forte de sangue é defendido visualmente pelo Dragão logo acima
+          const gRow = g.flash > 0 ? 3 : 0;
+          const gFrame = Math.floor(timeSec * 4.5 + g.phase) % 4;
+          drawShadow(ctx, gx, gy + 2, 13, 5, 0.36);
+          if (!drawSheetFrame(ctx, 'goblin', gRow, gFrame, gx, gy + 3, gobH, -1, g.flash > 0, 1)) {
+            drawProceduralSprite(ctx, 'goblin', 'idle', gx, gy + 3, gobH, -1, timeSec, g.flash > 0);
+          }
+        }
+
+        // Herói em guarda na base ou marchas ativas
+        const worldMarches = activeMarches.filter((m) => m.fxKey === 'world');
+        if (worldMarches.length === 0) {
+          const hero = getActiveHero();
+          const a = advanceAnim(fx.idleHero, 'idle', dt);
+          drawHeroEntity(ctx, hero.id, 'idle', a.frame, (fx.idleHero.x / 100) * fx.w, (fx.idleHero.y / 100) * fx.h, Math.max(48, Math.round(fx.h * 0.20)), 1, timeSec, false, null, null, false);
+        } else {
+          for (const m of worldMarches) {
+            const mx = (m.x / 100) * fx.w - (m.phase === 'act' && m.isAttack ? 28 : 0);
+            const my = (m.y / 100) * fx.h;
+            const showAura = m.phase === 'act';
+            const auraRgb = m.isAttack ? '255, 200, 60' : '163, 230, 53';
+            const lbl = `${m.heroShort} • ${m.phase === 'return' ? 'Retornando' : m.marchLabel}`;
+            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(52, Math.round(fx.h * 0.22)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
+          }
+        }
+        drawFxCommon(ctx, fx, fx.w, fx.h);
+      }
+    }
+
+    // --- Atualiza retratos pixel-art animados nos cartões (~5 fps) ---
+    portraitAccum += dt;
+    if (portraitAccum >= 0.2) {
+      portraitAccum = 0;
+      const pFrame = Math.floor(timeSec * 4.5) % 4;
+      document.querySelectorAll('canvas.portrait-sprite-canvas').forEach((pc) => {
+        const hId = pc.dataset.heroPortrait;
+        const s = sheets[hId];
+        if (!s || !s.loaded || !s.grid) return;
+        const pctx = pc.getContext('2d');
+        const pw = pc.width;
+        const ph = pc.height;
+        pctx.clearRect(0, 0, pw, ph);
+        pctx.imageSmoothingEnabled = false;
+        const f = s.grid[0][pFrame % s.grid[0].length];
+        const scale = (ph * 0.94) / Math.max(1, s.refH);
+        const dw = Math.round(f.sw * scale);
+        const dh = Math.round(f.sh * scale);
+        const dx = Math.round((pw - dw) / 2);
+        const dy = Math.round(ph - dh + ph * 0.04);
+        pctx.drawImage(s.img, f.sx, f.sy, f.sw, f.sh, dx, dy, dw, dh);
+        const prevSvg = pc.previousElementSibling;
+        if (prevSvg && prevSvg.tagName && prevSvg.tagName.toLowerCase() === 'svg') {
+          prevSvg.style.display = 'none';
+        }
+      });
+    }
+
+    requestAnimationFrame(tickAnimations);
+  }
+  requestAnimationFrame(tickAnimations);
+
+  // --- Bonecos Medievais SVG (Fallback imediato) + Canvas Pixel Art Animado ---
   function renderHeroPortrait(hero, sizeClass = '') {
     const lv = hero.lv + Math.max(0, state.levels.fortaleza - 1);
     const rarityClass = `rarity-${hero.rarity || 'gold'}`;
@@ -289,31 +1136,35 @@
         </svg>`;
     }
 
+    const useSpriteBg = sheets[hero.id] && sheets[hero.id].loaded;
     return `
       <div class="hero-portrait ${rarityClass} ${sizeClass}">
-        ${art}
+        ${useSpriteBg ? '' : art}
+        <canvas class="portrait-sprite-canvas" data-hero-portrait="${hero.id}" width="64" height="64"></canvas>
         <span class="hero-lv-badge">Nv.${lv}</span>
       </div>
     `;
   }
 
   // --- Áudio ---
-  function playTone(freq, duration = 0.08, type = 'triangle', gainVal = 0.06) {
+  function playTone(freq, duration = 0.08, type = 'triangle', gainVal = 0.06, slideTo = 0) {
     if (!state.soundOn) return;
     try {
       const AudioContextClass = window.AudioContext || window.webkitAudioContext;
       if (!audioCtx) audioCtx = new AudioContextClass();
       if (audioCtx.state === 'suspended') audioCtx.resume();
+      const now = audioCtx.currentTime;
       const osc = audioCtx.createOscillator();
       const gain = audioCtx.createGain();
       osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-      gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+      osc.frequency.setValueAtTime(freq, now);
+      if (slideTo > 0) osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+      gain.gain.setValueAtTime(gainVal, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
       osc.connect(gain);
       gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + duration);
+      osc.start(now);
+      osc.stop(now + duration);
     } catch {}
   }
 
@@ -322,7 +1173,10 @@
     collect: () => { playTone(660, 0.07, 'sine', 0.05); setTimeout(() => playTone(880, 0.09, 'sine', 0.05), 60); },
     build: () => { playTone(220, 0.09, 'square', 0.04); setTimeout(() => playTone(330, 0.12, 'triangle', 0.05), 80); },
     done: () => { playTone(523, 0.09, 'triangle', 0.06); setTimeout(() => playTone(659, 0.09, 'triangle', 0.06), 90); setTimeout(() => playTone(784, 0.16, 'triangle', 0.06), 180); },
-    error: () => playTone(160, 0.14, 'sawtooth', 0.04)
+    error: () => playTone(160, 0.14, 'sawtooth', 0.04),
+    slash: () => playTone(380, 0.09, 'sawtooth', 0.045, 110),
+    crit: () => playTone(720, 0.14, 'square', 0.055, 980),
+    pickaxe: () => playTone(210, 0.065, 'square', 0.035, 90)
   };
 
   // --- Cálculos ---
@@ -410,7 +1264,7 @@
     el.style.top = `${yPct}%`;
     el.style.color = color;
     layer.appendChild(el);
-    setTimeout(() => el.remove(), 1000);
+    setTimeout(() => el.remove(), 1100);
   }
 
   let toastTimer = null;
@@ -454,6 +1308,7 @@
       const id = pin.dataset.building;
       const lvSpan = pin.querySelector('.pin-lv');
       if (lvSpan && state.levels[id]) lvSpan.textContent = state.levels[id];
+      pin.classList.toggle('is-upgrading', !!(state.buildQueue && state.buildQueue.id === id));
     });
 
     document.getElementById('btn-sound').style.opacity = state.soundOn ? '1' : '0.45';
@@ -517,6 +1372,11 @@
       state.buildQueue = null;
       sfx.done();
       spawnFloatText(`Nv.${state.levels[doneId]}!`, BUILDINGS[doneId].pos.x, BUILDINGS[doneId].pos.y, '#fde047');
+      if (mapFx.citadel.w > 0) {
+        const bp = BUILDINGS[doneId].pos;
+        spawnCoinsPx(mapFx.citadel, (bp.x / 100) * mapFx.citadel.w, (bp.y / 100) * mapFx.citadel.h, 5);
+        spawnParticlesPx(mapFx.citadel, (bp.x / 100) * mapFx.citadel.w, (bp.y / 100) * mapFx.citadel.h, '#ffe066', 14, 90);
+      }
       if (selectedBuilding === doneId) renderSheet();
     }
   }
@@ -802,6 +1662,7 @@
         const dmg = Math.max(50, Math.round(getArmyAttackPower() * castleBonus));
         state.boss.hp = Math.max(0, state.boss.hp - dmg);
 
+        let resultFx;
         if (state.boss.hp <= 0) {
           const killGold = 90 + state.boss.level * 40;
           state.resources.gold += killGold;
@@ -812,18 +1673,22 @@
           state.boss = { level: nextLv, hp: nextHp, maxHp: nextHp, cooldownUntil: state.boss.cooldownUntil };
           sfx.done();
           showToast(`Chefe derrotado! +${killGold} Ouro e +2 Aceleradores!`, 'success');
+          resultFx = { text: `ABATIDO! +${killGold}`, color: '#ffe066', scale: 1.15, coins: 8 };
         } else {
           const hitGold = 12 + Math.floor(dmg / 60);
           state.resources.gold += hitGold;
           sfx.build();
           showToast(`Dano no Dragão: -${dmg} HP! (+${hitGold} Ouro)`, 'info');
+          resultFx = { text: `CRÍTICO! -${dmg}`, color: '#ffe066', scale: 1.1, coins: 4 };
         }
 
         saveState();
         renderHUD();
         renderBoss();
+        return resultFx;
       },
-      true
+      true,
+      { isBoss: true }
     );
   }
 
@@ -930,6 +1795,7 @@
       () => {
         const myAtk = getArmyAttackPower();
         const hero = getActiveHero();
+        let resultFx;
 
         if (myAtk >= b.reqPower) {
           const lootMult = hero.lootMult;
@@ -951,18 +1817,22 @@
           sfx.done();
           showToast(`Vitória em ${b.name}! +${g} Ouro saqueado.`, 'success');
           log.innerHTML = `<strong style="color:#86efac;">Vitória em ${b.name}!</strong><br>Comandante: ${hero.name} (ATQ ${myAtk}).<br>Saque: +${g} Ouro, +${f} Comida, +${w} Madeira, +${s} Pedra, +${i} Ferro. Baixas: ${loss} tropa(s).`;
+          resultFx = { text: `CRÍTICO! +${g}g`, color: '#ffe066', scale: 1.12, coins: 6 };
         } else {
           const loss = Math.min(getTotalTroops(), 4);
           applyCasualties(loss);
           sfx.error();
           showToast(`Derrota em ${b.name}! Reforce seu exército.`, 'error');
           log.innerHTML = `<strong style="color:#f87171;">Derrota em ${b.name}!</strong><br>Seu ataque (${myAtk}) ficou abaixo do inimigo (${b.reqPower}). Baixas: ${loss} tropa(s). Recrute mais no Quartel ou pesquise Táticas na Academia!`;
+          resultFx = { text: 'DERROTA!', color: '#ff6b6b', scale: 1.05, coins: 0 };
         }
 
         saveState();
         renderHUD();
+        return resultFx;
       },
-      true
+      true,
+      { battleId }
     );
   }
 
@@ -1196,8 +2066,8 @@
     renderCastles();
   }
 
-  // --- Marcha Animada Estilo SLG (Linha Pontilhada + Painel + Medalhão) ---
-  function dispatchHeroMarch(containerSelector, fromPos, toPos, actionLabel, onArrive, isAttack = false) {
+  // --- Marcha Animada Estilo SLG + Spritesheet 16-bit (walk / gather / attack) ---
+  function dispatchHeroMarch(containerSelector, fromPos, toPos, actionLabel, onArrive, isAttack = false, extraOpts = {}) {
     const container = document.querySelector(containerSelector);
     if (!container) {
       if (onArrive) onArrive();
@@ -1207,7 +2077,12 @@
     const hero = getActiveHero();
     const troopCount = getTotalTroops();
     const marchLabel = isAttack ? `${actionLabel} • ${troopCount} tropas` : actionLabel;
-    const travelMs = 2200;
+    const goMs = 1750;
+    const actMs = 1150;
+    const retMs = 1650;
+    const totalDuration = goMs + actMs + retMs;
+    const fxKey = fxKeyFromSelector(containerSelector);
+    const fx = mapFx[fxKey];
 
     // 1) Linha pontilhada animada (SVG)
     const svgNS = 'http://www.w3.org/2000/svg';
@@ -1246,65 +2121,52 @@
     hud.appendChild(card);
 
     const timerEl = card.querySelector('.march-card-timer');
+    const titleEl = card.querySelector('.march-card-title');
     const miniFill = card.querySelector('.march-mini-fill');
     const startedAt = Date.now();
-    const totalDuration = travelMs * 2 + 500;
-    const tick = setInterval(() => {
+    const hudTick = setInterval(() => {
       const elapsed = Date.now() - startedAt;
       const rem = Math.max(0, Math.ceil((totalDuration - elapsed) / 1000));
       const pct = Math.min(100, Math.round((elapsed / totalDuration) * 100));
       if (timerEl) timerEl.textContent = `00:0${rem}`;
       if (miniFill) miniFill.style.width = `${pct}%`;
-    }, 180);
+    }, 150);
 
-    // 3) Medalhão do herói andando sobre a linha
-    const el = document.createElement('div');
-    el.className = `hero-march${isAttack ? ' attack' : ''}`;
-    el.style.left = `${fromPos.x}%`;
-    el.style.top = `${fromPos.y}%`;
-    el.innerHTML = `
-      <span class="hero-march-banner">${hero.short} • ${marchLabel}</span>
-      <div class="hero-march-row">
-        <div class="hero-march-token">${renderHeroPortrait(hero, 'march-lg')}</div>
-        <span class="hero-convoy-badge">${isAttack ? `⚔ ${troopCount}` : '🌾'}</span>
-      </div>
-    `;
-    container.appendChild(el);
-
-    requestAnimationFrame(() => {
-      requestAnimationFrame(() => {
-        el.style.left = `${toPos.x}%`;
-        el.style.top = `${toPos.y}%`;
-      });
+    // 3) Registra a marcha no motor de Canvas pixel art (herói real caminhando, golpeando ou coletando!)
+    activeMarches.push({
+      id: marchSeq++,
+      fxKey,
+      fx,
+      containerSelector,
+      heroId: hero.id,
+      heroShort: hero.short,
+      marchLabel,
+      fromPos: { ...fromPos },
+      toPos: { ...toPos },
+      x: fromPos.x,
+      y: fromPos.y,
+      dir: toPos.x >= fromPos.x ? 1 : -1,
+      phase: 'go',
+      phaseTime: 0,
+      goMs, actMs, retMs,
+      animState: 'walk',
+      frame: 0,
+      animTime: 0,
+      strikeCount: 0,
+      nextStrikeAt: 0.25,
+      arrived: false,
+      isAttack,
+      isBoss: !!extraOpts.isBoss,
+      isScout: !!extraOpts.isScout,
+      battleId: extraOpts.battleId || null,
+      onArrive,
+      svgEl: svg,
+      lineEl: line,
+      cardEl: card,
+      titleEl,
+      bannerEl: null,
+      hudTick
     });
-
-    setTimeout(() => {
-      if (onArrive) onArrive();
-      const banner = el.querySelector('.hero-march-banner');
-      if (banner) banner.textContent = `${hero.short} • Retornando`;
-      const title = card.querySelector('.march-card-title');
-      if (title) title.textContent = `${hero.short} • Retornando`;
-      line.setAttribute('x1', toPos.x);
-      line.setAttribute('y1', toPos.y);
-      line.setAttribute('x2', fromPos.x);
-      line.setAttribute('y2', fromPos.y);
-    }, travelMs);
-
-    setTimeout(() => {
-      el.style.left = `${fromPos.x}%`;
-      el.style.top = `${fromPos.y}%`;
-    }, travelMs + 450);
-
-    setTimeout(() => {
-      clearInterval(tick);
-      el.style.opacity = '0';
-      svg.style.opacity = '0';
-      card.remove();
-      setTimeout(() => {
-        el.remove();
-        svg.remove();
-      }, 300);
-    }, totalDuration);
   }
 
   // --- Coleta & Reconhecimento ---
@@ -1326,7 +2188,8 @@
         sfx.collect();
         saveState();
         renderHUD();
-        spawnFloatText(`+${amount}`, BUILDINGS[bId].pos.x, BUILDINGS[bId].pos.y);
+        spawnFloatText(`+${amount}`, BUILDINGS[bId].pos.x, BUILDINGS[bId].pos.y, '#a3e635');
+        return { text: `+${amount}`, color: '#a3e635', scale: 1.0, coins: 3 };
       },
       false
     );
@@ -1356,8 +2219,10 @@
         saveState();
         renderHUD();
         log.textContent = `Inteligência ativa: Patrulha concluída! +${goldFound} Ouro saqueado.`;
+        return { text: `+${goldFound} Ouro`, color: '#ffd43b', scale: 1.05, coins: 4 };
       },
-      false
+      false,
+      { isScout: true }
     );
   }
 
@@ -1385,7 +2250,7 @@
       document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
       btn.classList.add('active');
       document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
-      if (btn.dataset.tab === 'world') renderWorld();
+      if (btn.dataset.tab === 'world') { renderWorld(); portraitAccum = 1; }
       if (btn.dataset.tab === 'kingdom') renderKingdom();
       if (btn.dataset.tab === 'shop') renderShop();
     });

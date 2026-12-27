@@ -252,7 +252,7 @@
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch {}
   }
 
-  // --- Retratos SVG Estilo SLG ---
+  // --- Bonecos Medievais SVG (Busto + Armadura/Capacete + Capa) ---
   function renderHeroPortrait(hero, sizeClass = '') {
     const lv = hero.lv + Math.max(0, state.levels.fortaleza - 1);
     const rarityClass = `rarity-${hero.rarity || 'gold'}`;
@@ -260,21 +260,32 @@
 
     if (hero.id === 'aldric') {
       art = `
-        <svg viewBox="0 0 40 40" width="28" height="28">
-          <path d="M20 5 L31 11 L29 25 L20 35 L11 25 L9 11 Z" fill="#f59e0b" stroke="#fffbeb" stroke-width="1.6"/>
-          <path d="M20 11 V28 M14 17 H26" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>
+        <svg viewBox="0 0 48 48">
+          <path d="M7 46 C9 34 15 30 24 30 C33 30 39 34 41 46 Z" fill="#b45309"/>
+          <path d="M13 46 C14 35 18 31 24 31 C30 31 34 35 35 46 Z" fill="#cbd5e1"/>
+          <path d="M24 32 V46" stroke="#fde047" stroke-width="2.2"/>
+          <path d="M14 17 C14 10 34 10 34 17 V27 L24 32 L14 27 Z" fill="#e2e8f0" stroke="#475569" stroke-width="1.4"/>
+          <path d="M24 5 L28 12 H20 Z" fill="#facc15"/>
+          <path d="M17 20 H31 M24 17 V29" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
         </svg>`;
     } else if (hero.id === 'lyra') {
       art = `
-        <svg viewBox="0 0 40 40" width="28" height="28">
-          <path d="M11 31 C11 16 20 9 30 9 C29 20 22 29 11 31 Z" fill="none" stroke="#86efac" stroke-width="2.4"/>
-          <path d="M10 30 L31 9 M25 9 H31 V15" stroke="#bbf7d0" stroke-width="2" stroke-linecap="round"/>
+        <svg viewBox="0 0 48 48">
+          <path d="M8 46 C10 34 16 31 24 31 C32 31 38 34 40 46 Z" fill="#15803d"/>
+          <path d="M12 24 C12 11 20 7 24 7 C28 7 36 11 36 24 L32 29 H16 Z" fill="#166534" stroke="#86efac" stroke-width="1.3"/>
+          <circle cx="24" cy="21" r="6.5" fill="#fde68a"/>
+          <circle cx="21.5" cy="20.5" r="1.2" fill="#0f172a"/>
+          <circle cx="26.5" cy="20.5" r="1.2" fill="#0f172a"/>
+          <path d="M36 13 C42 20 42 29 36 36" fill="none" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/>
         </svg>`;
     } else {
       art = `
-        <svg viewBox="0 0 40 40" width="28" height="28">
-          <path d="M20 6 L25 18 L20 34 L15 18 Z" fill="#f87171" stroke="#fecaca" stroke-width="1.4"/>
-          <path d="M11 23 H29" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>
+        <svg viewBox="0 0 48 48">
+          <path d="M6 46 C9 32 15 29 24 29 C33 29 39 32 42 46 Z" fill="#7f1d1d"/>
+          <path d="M13 46 L17 32 H31 L35 46 Z" fill="#1e293b" stroke="#f87171" stroke-width="1.2"/>
+          <path d="M14 15 L24 6 L34 15 L31 28 L24 32 L17 28 Z" fill="#334155" stroke="#fca5a5" stroke-width="1.4"/>
+          <path d="M18 20 L22 21.5 M30 20 L26 21.5" stroke="#fde047" stroke-width="2.2" stroke-linecap="round"/>
+          <path d="M24 9 V27" stroke="#ef4444" stroke-width="1.8"/>
         </svg>`;
     }
 
@@ -829,7 +840,7 @@
       card.className = `feature-card${active ? ' active-card' : ''}`;
       card.innerHTML = `
         <div class="hero-card-top">
-          ${renderHeroPortrait(h)}
+          ${renderHeroPortrait(h, "lg")}
           <div style="flex:1;">
             <div class="card-row">
               <span class="card-title">${h.name}</span>
@@ -1253,7 +1264,10 @@
     el.style.top = `${fromPos.y}%`;
     el.innerHTML = `
       <span class="hero-march-banner">${hero.short} • ${marchLabel}</span>
-      <div class="hero-march-token">${renderHeroPortrait(hero, 'sm')}</div>
+      <div class="hero-march-row">
+        <div class="hero-march-token">${renderHeroPortrait(hero, 'march-lg')}</div>
+        <span class="hero-convoy-badge">${isAttack ? `⚔ ${troopCount}` : '🌾'}</span>
+      </div>
     `;
     container.appendChild(el);
 

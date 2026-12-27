@@ -83,10 +83,10 @@
         <button class="map-pin" data-building="mina" style="left: 87%; top: 65%;">
           <span class="pin-name">Mina</span><span class="pin-lv">1</span>
         </button>
-        <button class="map-pin" data-building="forja" style="left: 35%; top: 76%;">
+        <button class="map-pin" data-building="forja" style="left: 32%; top: 66%;">
           <span class="pin-name">Forja</span><span class="pin-lv">1</span>
         </button>
-        <button class="map-pin" data-building="moeda" style="left: 63%; top: 70%;">
+        <button class="map-pin" data-building="moeda" style="left: 68%; top: 63%;">
           <span class="pin-name">Casa Moeda</span><span class="pin-lv">1</span>
         </button>
         <button class="map-pin" data-building="muralha" style="left: 48%; top: 88%;">
@@ -103,6 +103,30 @@
         <button class="action-btn" data-collect="wood">Colher Serraria</button>
         <button class="action-btn" data-collect="stone">Colher Pedreira</button>
         <button class="action-btn" data-collect="iron">Colher Mina</button>
+      </div>
+
+      <!-- Painel de Poder & Progresso de Obra -->
+      <div class="kingdom-dashboard">
+        <div class="stat-grid">
+          <div class="stat-card">
+            <span class="stat-label">Poder do Reino</span>
+            <strong class="stat-value" id="hud-power">1.200</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">Cap. de Marcha</span>
+            <strong class="stat-value" id="hud-march">20 tropas</strong>
+          </div>
+        </div>
+
+        <div class="build-progress-card">
+          <div class="progress-header">
+            <span id="progress-title">Fila de Construção Livre</span>
+            <span id="progress-time" class="progress-time">Pronto</span>
+          </div>
+          <div class="progress-track">
+            <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+          </div>
+        </div>
       </div>
     </section>
 

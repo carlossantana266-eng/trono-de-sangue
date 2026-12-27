@@ -52,7 +52,7 @@
     },
     quartel: {
       name: 'Quartel',
-      desc: 'Treina infantaria e arqueiros para defender a Cidadela e atacar fortes inimigos.',
+      desc: 'Treina infantaria, arqueiros e cavalaria para defender a Cidadela e vencer batalhas no Mundo.',
       pos: { x: 30, y: 56 },
       baseCost: { food: 90, wood: 80, stone: 70, iron: 50 },
       baseTime: 7,
@@ -68,7 +68,7 @@
     },
     forja: {
       name: 'Forja Real',
-      desc: 'Tempera aço de alta qualidade para equipamentos de heróis.',
+      desc: 'Tempera aço de alta qualidade para equipamentos de heróis e tropas.',
       pos: { x: 32, y: 66 },
       baseCost: { food: 65, wood: 85, stone: 75, iron: 65 },
       baseTime: 6,

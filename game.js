@@ -97,9 +97,42 @@
   ];
 
   const HEROES = [
-    { id: 'aldric', name: 'Sir Aldric, o Baluarte', bonus: '+15% Ataque em Batalha', atkMult: 1.15, lootMult: 1.0, cost: 0 },
-    { id: 'lyra', name: 'Lady Lyra, Caçadora', bonus: '+10% Ataque • +35% Saque', atkMult: 1.1, lootMult: 1.35, cost: 90 },
-    { id: 'kaelen', name: 'Lorde Kaelen, Sangue Frio', bonus: '+35% Ataque • +20% Saque', atkMult: 1.35, lootMult: 1.2, cost: 180 }
+    {
+      id: 'aldric',
+      name: 'Sir Aldric, o Baluarte',
+      short: 'Sir Aldric',
+      role: 'Guardião',
+      rarity: 'gold',
+      lv: 12,
+      bonus: '+15% Ataque em Batalha',
+      atkMult: 1.15,
+      lootMult: 1.0,
+      cost: 0
+    },
+    {
+      id: 'lyra',
+      name: 'Lady Lyra, Caçadora',
+      short: 'Lady Lyra',
+      role: 'Batedora',
+      rarity: 'rare',
+      lv: 15,
+      bonus: '+10% Ataque • +35% Saque',
+      atkMult: 1.1,
+      lootMult: 1.35,
+      cost: 90
+    },
+    {
+      id: 'kaelen',
+      name: 'Lorde Kaelen, Sangue Frio',
+      short: 'Lorde Kaelen',
+      role: 'Assalto',
+      rarity: 'epic',
+      lv: 18,
+      bonus: '+35% Ataque • +20% Saque',
+      atkMult: 1.35,
+      lootMult: 1.2,
+      cost: 180
+    }
   ];
 
   const BATTLES = [
@@ -217,6 +250,40 @@
 
   function saveState() {
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch {}
+  }
+
+  // --- Retratos SVG Estilo SLG ---
+  function renderHeroPortrait(hero, sizeClass = '') {
+    const lv = hero.lv + Math.max(0, state.levels.fortaleza - 1);
+    const rarityClass = `rarity-${hero.rarity || 'gold'}`;
+    let art = '';
+
+    if (hero.id === 'aldric') {
+      art = `
+        <svg viewBox="0 0 40 40" width="28" height="28">
+          <path d="M20 5 L31 11 L29 25 L20 35 L11 25 L9 11 Z" fill="#f59e0b" stroke="#fffbeb" stroke-width="1.6"/>
+          <path d="M20 11 V28 M14 17 H26" stroke="#0f172a" stroke-width="3" stroke-linecap="round"/>
+        </svg>`;
+    } else if (hero.id === 'lyra') {
+      art = `
+        <svg viewBox="0 0 40 40" width="28" height="28">
+          <path d="M11 31 C11 16 20 9 30 9 C29 20 22 29 11 31 Z" fill="none" stroke="#86efac" stroke-width="2.4"/>
+          <path d="M10 30 L31 9 M25 9 H31 V15" stroke="#bbf7d0" stroke-width="2" stroke-linecap="round"/>
+        </svg>`;
+    } else {
+      art = `
+        <svg viewBox="0 0 40 40" width="28" height="28">
+          <path d="M20 6 L25 18 L20 34 L15 18 Z" fill="#f87171" stroke="#fecaca" stroke-width="1.4"/>
+          <path d="M11 23 H29" stroke="#fde047" stroke-width="2.6" stroke-linecap="round"/>
+        </svg>`;
+    }
+
+    return `
+      <div class="hero-portrait ${rarityClass} ${sizeClass}">
+        ${art}
+        <span class="hero-lv-badge">Nv.${lv}</span>
+      </div>
+    `;
   }
 
   // --- Áudio ---
@@ -643,7 +710,36 @@
     spawnFloatText('Em obra!', BUILDINGS[id].pos.x, BUILDINGS[id].pos.y, '#fde047');
   }
 
-  // --- Mundo: Chefe Mundial, Heróis & Batalhas ---
+  // --- Mundo: Prévia de Esquadrão, Chefe Mundial, Heróis & Batalhas ---
+  function renderSquadPreview() {
+    const el = document.getElementById('squad-preview');
+    if (!el) return;
+    const active = getActiveHero();
+    el.innerHTML = `
+      <div class="squad-preview-header">
+        <span>Esquadrão de Marcha</span>
+        <span>ATQ ${getArmyAttackPower().toLocaleString('pt-BR')}</span>
+      </div>
+      <div class="squad-slots">
+        ${HEROES.map((h) => {
+          const unlocked = state.unlockedHeroes.includes(h.id);
+          const isActive = active.id === h.id;
+          return `
+            <button class="squad-slot${isActive ? ' active' : ''}" data-squad-hero="${h.id}">
+              ${renderHeroPortrait(h, 'sm')}
+              <span class="squad-slot-name">${h.short}</span>
+              <span class="squad-slot-tag">${isActive ? 'Ativo' : unlocked ? h.role : `${h.cost} Ouro`}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    `;
+
+    el.querySelectorAll('[data-squad-hero]').forEach((btn) => {
+      btn.addEventListener('click', () => handleHero(btn.dataset.squadHero));
+    });
+  }
+
   function renderBoss() {
     const el = document.getElementById('boss-card');
     if (!el) return;
@@ -689,7 +785,7 @@
       '.world-frame',
       { x: 20, y: 74 },
       { x: 78, y: 26 },
-      'Atacando Dragão',
+      'Dragão',
       () => {
         const castleBonus = state.equippedCastle === 'bastiao-obsidiana' ? 1.25 : 1;
         const dmg = Math.max(50, Math.round(getArmyAttackPower() * castleBonus));
@@ -721,6 +817,7 @@
   }
 
   function renderWorld() {
+    renderSquadPreview();
     renderBoss();
 
     const hGrid = document.getElementById('heroes-grid');
@@ -731,11 +828,16 @@
       const card = document.createElement('div');
       card.className = `feature-card${active ? ' active-card' : ''}`;
       card.innerHTML = `
-        <div class="card-row">
-          <span class="card-title">${h.name}</span>
-          ${active ? '<span class="tag-green">Em Comando</span>' : ''}
+        <div class="hero-card-top">
+          ${renderHeroPortrait(h)}
+          <div style="flex:1;">
+            <div class="card-row">
+              <span class="card-title">${h.name}</span>
+              ${active ? '<span class="tag-green">Em Comando</span>' : `<span class="tag-gold">${h.role}</span>`}
+            </div>
+            <div class="card-sub">${h.bonus}</div>
+          </div>
         </div>
-        <div class="card-sub">${h.bonus}</div>
         <button class="${active ? 'action-btn' : 'primary-btn'}" style="width:100%;padding:8px;" data-hero="${h.id}">
           ${active ? '✓ Herói Ativo' : unlocked ? 'Selecionar Herói' : `Recrutar (${h.cost} Ouro)`}
         </button>
@@ -775,6 +877,7 @@
     if (state.unlockedHeroes.includes(h.id)) {
       state.activeHero = h.id;
       sfx.done();
+      showToast(`${h.short} assumiu o comando!`, 'info');
     } else if (state.resources.gold >= h.cost) {
       state.resources.gold -= h.cost;
       state.unlockedHeroes.push(h.id);
@@ -812,7 +915,7 @@
       '.world-frame',
       { x: 20, y: 74 },
       b.pos || { x: 70, y: 36 },
-      `Ataque: ${b.name.split(' ')[0]}`,
+      b.name.split(' ')[0],
       () => {
         const myAtk = getArmyAttackPower();
         const hero = getActiveHero();
@@ -1082,7 +1185,7 @@
     renderCastles();
   }
 
-  // --- Marcha Animada Estilo SLG (Linha Pontilhada + Painel + Unidade) ---
+  // --- Marcha Animada Estilo SLG (Linha Pontilhada + Painel + Medalhão) ---
   function dispatchHeroMarch(containerSelector, fromPos, toPos, actionLabel, onArrive, isAttack = false) {
     const container = document.querySelector(containerSelector);
     if (!container) {
@@ -1091,8 +1194,8 @@
     }
 
     const hero = getActiveHero();
-    const shortName = hero.name.split(',')[0];
-    const initial = shortName.replace(/^(Sir|Lady|Lorde)\s+/i, '').charAt(0).toUpperCase();
+    const troopCount = getTotalTroops();
+    const marchLabel = isAttack ? `${actionLabel} • ${troopCount} tropas` : actionLabel;
     const travelMs = 2200;
 
     // 1) Linha pontilhada animada (SVG)
@@ -1122,34 +1225,38 @@
     const card = document.createElement('div');
     card.className = `march-card${isAttack ? ' attack' : ''}`;
     card.innerHTML = `
-      <div class="hero-token ${hero.id}" style="width:22px;height:22px;font-size:0.68rem;animation:none;">${initial}</div>
+      ${renderHeroPortrait(hero, 'sm')}
       <div class="march-card-info">
-        <span class="march-card-title">${shortName} • ${actionLabel}</span>
+        <span class="march-card-title">${hero.short} • ${marchLabel}</span>
         <span class="march-card-timer">00:05</span>
+        <div class="march-mini-track"><div class="march-mini-fill"></div></div>
       </div>
     `;
     hud.appendChild(card);
 
     const timerEl = card.querySelector('.march-card-timer');
+    const miniFill = card.querySelector('.march-mini-fill');
     const startedAt = Date.now();
     const totalDuration = travelMs * 2 + 500;
     const tick = setInterval(() => {
-      const rem = Math.max(0, Math.ceil((startedAt + totalDuration - Date.now()) / 1000));
+      const elapsed = Date.now() - startedAt;
+      const rem = Math.max(0, Math.ceil((totalDuration - elapsed) / 1000));
+      const pct = Math.min(100, Math.round((elapsed / totalDuration) * 100));
       if (timerEl) timerEl.textContent = `00:0${rem}`;
-    }, 250);
+      if (miniFill) miniFill.style.width = `${pct}%`;
+    }, 180);
 
-    // 3) Unidade andando sobre a linha
+    // 3) Medalhão do herói andando sobre a linha
     const el = document.createElement('div');
-    el.className = 'hero-march';
+    el.className = `hero-march${isAttack ? ' attack' : ''}`;
     el.style.left = `${fromPos.x}%`;
     el.style.top = `${fromPos.y}%`;
     el.innerHTML = `
-      <div class="hero-token ${hero.id}">${initial}</div>
-      <span class="hero-tag">${actionLabel}</span>
+      <span class="hero-march-banner">${hero.short} • ${marchLabel}</span>
+      <div class="hero-march-token">${renderHeroPortrait(hero, 'sm')}</div>
     `;
     container.appendChild(el);
 
-    // Ida até o destino
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         el.style.left = `${toPos.x}%`;
@@ -1157,26 +1264,23 @@
       });
     });
 
-    // Chegada no alvo
     setTimeout(() => {
       if (onArrive) onArrive();
-      const tag = el.querySelector('.hero-tag');
-      if (tag) tag.textContent = 'Retornando';
+      const banner = el.querySelector('.hero-march-banner');
+      if (banner) banner.textContent = `${hero.short} • Retornando`;
       const title = card.querySelector('.march-card-title');
-      if (title) title.textContent = `${shortName} • Retornando`;
+      if (title) title.textContent = `${hero.short} • Retornando`;
       line.setAttribute('x1', toPos.x);
       line.setAttribute('y1', toPos.y);
       line.setAttribute('x2', fromPos.x);
       line.setAttribute('y2', fromPos.y);
     }, travelMs);
 
-    // Volta para a base
     setTimeout(() => {
       el.style.left = `${fromPos.x}%`;
       el.style.top = `${fromPos.y}%`;
     }, travelMs + 450);
 
-    // Limpa tudo ao retornar
     setTimeout(() => {
       clearInterval(tick);
       el.style.opacity = '0';

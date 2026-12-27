@@ -760,3 +760,41 @@ body {
   from { transform: translateY(0); }
   to { transform: translateY(-3px); }
 }
+
+/* Bonecos Medievais SVG & Marcha Maior (v=13) */
+.hero-portrait svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.hero-portrait.lg {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+}
+
+.hero-portrait.march-lg {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border-width: 2.5px;
+}
+
+.hero-march-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hero-convoy-badge {
+  background: rgba(12, 16, 26, 0.92);
+  border: 1px solid rgba(212, 175, 55, 0.65);
+  color: #fde68a;
+  font-size: 0.56rem;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 7px;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
+}

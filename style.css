@@ -223,6 +223,67 @@ body {
 .full-btn { width: 100%; margin-top: 10px; }
 .muted-note { color: var(--muted); font-size: 0.8rem; margin-top: 8px; text-align: center; }
 
+/* Painel de Poder & Barra de Obras */
+.kingdom-dashboard { margin-top: 12px; display: grid; gap: 10px; }
+.stat-grid, .world-summary {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.world-summary { margin-top: 10px; }
+.stat-card, .world-summary > div {
+  background: var(--surface);
+  border: 1px solid rgba(212, 175, 55, 0.22);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.stat-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.stat-value { font-size: 0.96rem; color: #f6e2a1; font-variant-numeric: tabular-nums; }
+
+.build-progress-card {
+  background: var(--surface);
+  border: 1px solid rgba(212, 175, 55, 0.28);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
+.progress-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.8rem;
+  margin-bottom: 8px;
+}
+
+.progress-time { color: #fde68a; font-weight: 600; font-variant-numeric: tabular-nums; }
+.progress-track {
+  width: 100%;
+  height: 8px;
+  background: #0a0e17;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #b4861e 0%, #fde047 100%);
+  border-radius: 999px;
+  transition: width 0.4s linear;
+}
+
+.speedup-bar {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
 /* Castelos */
 .castles-grid, .heroes-grid, .battles-grid, .shop-grid, .troop-list {
   display: grid;
@@ -255,6 +316,7 @@ body {
   background-repeat: no-repeat;
 }
 
+/* Cartões de Heróis, Batalhas, Loja e Tropas */
 .feature-card {
   background: var(--surface);
   border: 1px solid rgba(212, 175, 55, 0.22);
@@ -386,64 +448,4 @@ body {
   background: var(--surface-2);
   color: #f6e2a1;
   border-color: var(--gold-soft);
-}
-
-.kingdom-dashboard { margin-top: 12px; display: grid; gap: 10px; }
-.stat-grid, .world-summary {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-.world-summary { margin-top: 10px; }
-.stat-card, .world-summary > div {
-  background: var(--surface);
-  border: 1px solid rgba(212, 175, 55, 0.22);
-  border-radius: 10px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.stat-label { font-size: 0.7rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.stat-value { font-size: 0.96rem; color: #f6e2a1; font-variant-numeric: tabular-nums; }
-
-.build-progress-card {
-  background: var(--surface);
-  border: 1px solid rgba(212, 175, 55, 0.28);
-  border-radius: 10px;
-  padding: 10px 12px;
-}
-
-.progress-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 0.8rem;
-  margin-bottom: 8px;
-}
-
-.progress-time { color: #fde68a; font-weight: 600; font-variant-numeric: tabular-nums; }
-.progress-track {
-  width: 100%;
-  height: 8px;
-  background: #0a0e17;
-  border-radius: 999px;
-  overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-
-.progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #b4861e 0%, #fde047 100%);
-  border-radius: 999px;
-  transition: width 0.4s linear;
-}
-
-.speedup-bar {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin-top: 10px;
 }

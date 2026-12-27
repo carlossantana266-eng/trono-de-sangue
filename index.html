@@ -223,10 +223,11 @@
       }
     }
 
-    /* Canvas sizing: crisp realistic illustrated maps (4:3) */
+    /* Canvas sizing: crisp realistic illustrated maps (4:3) with guaranteed WebView height */
     .canvas-stage {
       position: relative;
-      inline-size: 100%;
+      display: block;
+      width: 100%;
       overflow: hidden;
       border-radius: 0.5rem;
       border: 2px solid var(--border, #283548);
@@ -235,15 +236,22 @@
     }
 
     .canvas-stage-map {
+      display: block;
+      width: 100%;
       aspect-ratio: 4 / 3;
-      max-block-size: min(64dvh, 540px);
+      min-height: 300px;
+      max-height: 540px;
     }
 
     canvas.game-canvas {
       display: block;
-      inline-size: 100%;
-      block-size: 100%;
+      width: 100%;
+      height: 100%;
       image-rendering: auto;
+    }
+
+    .canvas-stage-map canvas.game-canvas {
+      min-height: 300px;
     }
 
     canvas.pixel-portrait {
@@ -585,7 +593,7 @@
               </div>
             </div>
             <div class="canvas-stage canvas-stage-map">
-              <canvas id="citadel-canvas" class="game-canvas" aria-label="Mapa visual da Cidadela com 10 construções clicáveis"></canvas>
+              <canvas id="citadel-canvas" width="800" height="600" class="game-canvas" aria-label="Mapa visual da Cidadela com 10 construções clicáveis"></canvas>
             </div>
 
             <!-- Citadel Moving Heroes: Gather & Recon Dispatch -->
@@ -675,7 +683,7 @@
             </div>
 
             <div class="canvas-stage canvas-stage-map">
-              <canvas id="world-canvas" class="game-canvas" aria-label="Mapa estratégico realista do Reino, arrastável e clicável"></canvas>
+              <canvas id="world-canvas" width="800" height="600" class="game-canvas" aria-label="Mapa estratégico realista do Reino, arrastável e clicável"></canvas>
             </div>
             <div class="panel-surface px-3 py-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--muted-foreground)]">
               <span>🏰 Sua Fortaleza</span>
@@ -934,8 +942,8 @@
               </div>
 
               <div class="flex flex-col items-center gap-3 py-1">
-                <div class="relative w-full max-w-[300px] aspect-square">
-                  <canvas id="wheel-canvas" class="game-canvas" aria-label="Roleta de prêmios da Taberna do Rei com 8 recompensas"></canvas>
+                <div class="relative w-full max-w-[300px] aspect-square" style="width: 100%; max-width: 300px; aspect-ratio: 1 / 1; min-height: 280px;">
+                  <canvas id="wheel-canvas" width="300" height="300" class="game-canvas" aria-label="Roleta de prêmios da Taberna do Rei com 8 recompensas"></canvas>
                 </div>
                 <div id="wheel-last-prize" class="text-xs font-semibold text-center text-[var(--muted-foreground)] min-h-4">Clique em Girar Roleta para tentar a sorte!</div>
                 <div class="flex flex-wrap items-center justify-center gap-2 w-full">
@@ -3377,7 +3385,7 @@
     const modalFooter = document.getElementById('dialog-footer');
 
     // Light-dismiss fallback for browsers lacking <dialog closedby="any">
-    if (!('closedBy' in HTMLDialogElement.prototype)) {
+    if (typeof HTMLDialogElement !== 'undefined' && HTMLDialogElement.prototype && !('closedBy' in HTMLDialogElement.prototype)) {
       const outside = (e, d) => {
         const r = d.getBoundingClientRect();
         return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
@@ -3405,11 +3413,15 @@
           : 'btn-touch px-3.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] text-xs font-semibold hover:opacity-90';
         b.addEventListener('click', () => {
           btnCfg.onClick?.();
-          if (btnCfg.close !== false) modal.close();
+          if (btnCfg.close !== false && typeof modal.close === 'function') modal.close();
+          else if (btnCfg.close !== false) modal.removeAttribute('open');
         });
         modalFooter.appendChild(b);
       });
-      if (!modal.open) modal.showModal();
+      if (!modal.open) {
+        if (typeof modal.showModal === 'function') modal.showModal();
+        else modal.setAttribute('open', '');
+      }
     }
 
     // =========================================================================
@@ -3465,22 +3477,46 @@
     const wheelCanvas = document.getElementById('wheel-canvas');
 
     function syncCanvasSize(canvas) {
-      const rect = canvas.parentElement.getBoundingClientRect();
+      const parent = canvas?.parentElement;
+      const rect = parent ? parent.getBoundingClientRect() : { width: 0, height: 0 };
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(200, Math.floor(rect.width));
-      const h = Math.max(200, Math.floor(rect.height));
-      if (canvas.width !== Math.floor(w * dpr) || canvas.height !== Math.floor(h * dpr)) {
-        canvas.width = Math.floor(w * dpr);
-        canvas.height = Math.floor(h * dpr);
+      const isWheel = canvas && canvas.id === 'wheel-canvas';
+      const defW = isWheel ? 300 : 800;
+      const defH = isWheel ? 300 : 600;
+      const cw = rect.width >= 40 ? rect.width : (parent?.clientWidth >= 40 ? parent.clientWidth : defW);
+      const ch = rect.height >= 40 ? rect.height : (parent?.clientHeight >= 40 ? parent.clientHeight : Math.max(isWheel ? 280 : 300, Math.round((cw * defH) / defW)));
+      const w = Math.max(240, Math.floor(cw));
+      const h = Math.max(isWheel ? 240 : 300, Math.floor(ch));
+      const targetW = Math.floor(w * dpr);
+      const targetH = Math.floor(h * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
       }
       const ctx = canvas.getContext('2d');
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (ctx && typeof ctx.setTransform === 'function') {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
       return { ctx, w, h };
     }
 
     function drawRoundedRect(ctx, x, y, w, h, r) {
+      const rad = Math.max(0, Math.min(r || 0, Math.abs(w) / 2, Math.abs(h) / 2));
       ctx.beginPath();
-      ctx.roundRect(x, y, w, h, r);
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(x, y, w, h, rad);
+      } else {
+        ctx.moveTo(x + rad, y);
+        ctx.lineTo(x + w - rad, y);
+        ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+        ctx.lineTo(x + w, y + h - rad);
+        ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+        ctx.lineTo(x + rad, y + h);
+        ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+        ctx.lineTo(x, y + rad);
+        ctx.quadraticCurveTo(x, y, x + rad, y);
+        ctx.closePath();
+      }
     }
 
     const pixelStageCanvas = document.createElement('canvas');
@@ -4088,7 +4124,13 @@
 
     function getMapBackgroundImage(kind) {
       const custom = state?.mapImages?.[kind];
-      const desiredSrc = (custom && custom.trim())
+      const hasCustom = Boolean(custom && custom.trim());
+      const proto = (typeof window !== 'undefined' && window.location && window.location.protocol) ? window.location.protocol : '';
+      const isEphemeral = /^(data:|blob:|about:)$/i.test(proto);
+      if (!hasCustom && isEphemeral) {
+        return null;
+      }
+      const desiredSrc = hasCustom
         ? custom.trim()
         : (kind === 'citadel' ? 'assets/cidadela-bg.png' : 'assets/mapa-mundo-bg.png');
       const slot = MAP_BG_LOADER[kind];
@@ -4171,8 +4213,7 @@
       const rx = Math.round(cx - pw / 2);
       const ry = Math.round(cy - ph / 2);
       ctx.fillStyle = bg;
-      ctx.beginPath();
-      ctx.roundRect(rx, ry, pw, ph, 5);
+      drawRoundedRect(ctx, rx, ry, pw, ph, 5);
       ctx.fill();
       ctx.strokeStyle = border;
       ctx.lineWidth = 1.6;
@@ -4212,38 +4253,112 @@
       return { nx: last[0], ny: last[1], angle: 0 };
     }
 
-    function drawCitadelFallbackBg(ctx, rect, cc) {
+    function drawCitadelFallbackBg(ctx, rect, cc, animate = false, t = 0) {
       const { x, y, w, h } = rect;
-      const grad = ctx.createLinearGradient(x, y, x, y + h);
-      grad.addColorStop(0, cc.skyTop || '#1e293b');
-      grad.addColorStop(0.32, cc.skyBottom || '#334155');
-      grad.addColorStop(0.33, cc.meadow || '#1f3626');
-      grad.addColorStop(1, cc.meadowAlt || '#132117');
-      ctx.fillStyle = grad;
-      ctx.fillRect(x, y, w, h);
+      // 1. Atmospheric Sky & Distant Mountains
+      const sky = ctx.createLinearGradient(x, y, x, y + h * 0.36);
+      sky.addColorStop(0, cc.th?.skyTopDark || '#0f172a');
+      sky.addColorStop(0.65, cc.th?.skyBotDark || '#1e293b');
+      sky.addColorStop(1, '#334155');
+      ctx.fillStyle = sky;
+      ctx.fillRect(x, y, w, h * 0.36);
 
-      // Subtle painted mountains
-      ctx.fillStyle = cc.hillBack || '#1e2b2b';
-      [0.08, 0.25, 0.50, 0.76, 0.92].forEach((mx, i) => {
+      // Sunlit Valley Meadow & Hills
+      const ground = ctx.createLinearGradient(x, y + h * 0.30, x, y + h);
+      ground.addColorStop(0, cc.th?.meadowDark || '#1f3a25');
+      ground.addColorStop(0.55, cc.th?.meadowAltDark || '#162b1c');
+      ground.addColorStop(1, '#0f1e14');
+      ctx.fillStyle = ground;
+      ctx.fillRect(x, y + h * 0.30, w, h * 0.70);
+
+      // Layered Alpine Mountain Peaks
+      const peaks = [
+        [0.06, 0.09, 0.16], [0.22, 0.06, 0.18], [0.42, 0.08, 0.20],
+        [0.64, 0.05, 0.19], [0.83, 0.08, 0.17], [0.96, 0.12, 0.14]
+      ];
+      peaks.forEach(([px, py, span], i) => {
+        const bx = x + px * w;
+        const topY = y + py * h;
+        const baseY = y + 0.34 * h;
+        ctx.fillStyle = i % 2 === 0 ? (cc.th?.hillBackDark || '#1e293b') : '#293548';
         ctx.beginPath();
-        ctx.moveTo(x + (mx - 0.16) * w, y + 0.34 * h);
-        ctx.lineTo(x + mx * w, y + (i % 2 === 0 ? 0.10 : 0.14) * h);
-        ctx.lineTo(x + (mx + 0.16) * w, y + 0.34 * h);
+        ctx.moveTo(bx - span * w, baseY);
+        ctx.lineTo(bx, topY);
+        ctx.lineTo(bx + span * w, baseY);
+        ctx.closePath();
+        ctx.fill();
+        // Snow cap / ridge highlight
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.28)';
+        ctx.beginPath();
+        ctx.moveTo(bx, topY);
+        ctx.lineTo(bx - span * 0.26 * w, topY + 0.065 * h);
+        ctx.lineTo(bx + span * 0.18 * w, topY + 0.075 * h);
         ctx.closePath();
         ctx.fill();
       });
 
-      // River moat & stone bridge
-      ctx.fillStyle = cc.river || '#1d4ed8';
-      ctx.fillRect(x, y + 0.79 * h, w, 0.11 * h);
-      ctx.fillStyle = '#64748b';
-      ctx.fillRect(x + 0.45 * w, y + 0.68 * h, 0.10 * w, 0.28 * h);
+      // Rolling sunlit foothill mound behind Stronghold
+      ctx.fillStyle = 'rgba(34, 84, 61, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(x + 0.5 * w, y + 0.34 * h, w * 0.38, h * 0.11, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
 
-      // Courtyard dirt paths to buildings
+      // Pine Trees along perimeter & foothills
+      const trees = [
+        [0.05, 0.36], [0.09, 0.34], [0.27, 0.31], [0.33, 0.33], [0.68, 0.32],
+        [0.74, 0.30], [0.91, 0.35], [0.95, 0.40], [0.06, 0.72], [0.93, 0.74]
+      ];
+      trees.forEach(([tx, ty]) => {
+        const px = x + tx * w;
+        const py = y + ty * h;
+        const tr = Math.max(7, w * 0.015);
+        ctx.fillStyle = '#064e3b';
+        ctx.beginPath();
+        ctx.moveTo(px, py - tr * 2.1);
+        ctx.lineTo(px - tr, py);
+        ctx.lineTo(px + tr, py);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#0f766e';
+        ctx.beginPath();
+        ctx.moveTo(px, py - tr * 2.1);
+        ctx.lineTo(px, py);
+        ctx.lineTo(px + tr * 0.9, py);
+        ctx.closePath();
+        ctx.fill();
+      });
+
+      // River Moat & Shimmer + Stone South Bridge
+      const riverY = y + 0.80 * h;
+      const riverH = 0.105 * h;
+      const rGrad = ctx.createLinearGradient(x, riverY, x, riverY + riverH);
+      rGrad.addColorStop(0, cc.th?.riverDark || '#0e7490');
+      rGrad.addColorStop(0.5, cc.th?.river || '#0284c7');
+      rGrad.addColorStop(1, '#0c4a6e');
+      ctx.fillStyle = rGrad;
+      ctx.fillRect(x, riverY, w, riverH);
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.38)';
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 6; i++) {
+        const rx = x + ((i * 0.18 + (animate ? (t * 0.025) % 0.18 : 0)) * w);
+        ctx.beginPath();
+        ctx.moveTo(rx, riverY + riverH * (0.35 + (i % 2) * 0.25));
+        ctx.lineTo(rx + w * 0.055, riverY + riverH * (0.35 + (i % 2) * 0.25));
+        ctx.stroke();
+      }
+      // South Bridge
+      ctx.fillStyle = '#64748b';
+      ctx.fillRect(x + 0.445 * w, y + 0.72 * h, 0.11 * w, 0.26 * h);
+      ctx.strokeStyle = '#94a3b8';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(x + 0.445 * w, y + 0.72 * h, 0.11 * w, 0.26 * h);
+
+      // Courtyard Cobblestone Roads connecting Fortaleza to every building
       ctx.save();
-      ctx.strokeStyle = 'rgba(180, 145, 95, 0.55)';
-      ctx.lineWidth = Math.max(4, w * 0.015);
+      ctx.strokeStyle = 'rgba(214, 180, 128, 0.46)';
+      ctx.lineWidth = Math.max(5, w * 0.018);
       ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
       Object.values(CITADEL_ROUTES).forEach((pts) => {
         ctx.beginPath();
         pts.forEach(([px, py], idx) => {
@@ -4254,43 +4369,166 @@
       });
       ctx.restore();
 
-      // Central Keep silhouette
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(x + 0.42 * w, y + 0.18 * h, 0.15 * w, 0.19 * h);
-      ctx.fillStyle = cc.roofMain || '#b91c1c';
-      ctx.beginPath();
-      ctx.moveTo(x + 0.40 * w, y + 0.18 * h);
-      ctx.lineTo(x + 0.495 * w, y + 0.07 * h);
-      ctx.lineTo(x + 0.59 * w, y + 0.18 * h);
-      ctx.closePath();
-      ctx.fill();
-
-      // Mini silhouettes for all buildings
-      Object.values(BUILDINGS).forEach((b) => {
-        if (b.id === 'stronghold') return;
-        const bx = x + b.nx * w;
-        const by = y + b.ny * h;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.fillRect(bx - w * 0.038, by - h * 0.035, w * 0.076, h * 0.065);
-        ctx.strokeStyle = '#64748b';
+      // Detailed Architectural Landmarks at each Building Coordinate
+      const drawHouse = (bx, by, bw, bh, wallCol, roofCol, winLit = true) => {
+        ctx.fillStyle = 'rgba(0,0,0,0.28)';
+        ctx.fillRect(bx - bw * 0.56, by + bh * 0.36, bw * 1.12, bh * 0.22);
+        ctx.fillStyle = wallCol;
+        ctx.fillRect(bx - bw / 2, by - bh * 0.25, bw, bh * 0.72);
+        ctx.strokeStyle = '#0f172a';
         ctx.lineWidth = 1.5;
-        ctx.strokeRect(bx - w * 0.038, by - h * 0.035, w * 0.076, h * 0.065);
-      });
+        ctx.strokeRect(bx - bw / 2, by - bh * 0.25, bw, bh * 0.72);
+        // Pitched gable roof
+        ctx.fillStyle = roofCol;
+        ctx.beginPath();
+        ctx.moveTo(bx - bw * 0.62, by - bh * 0.22);
+        ctx.lineTo(bx, by - bh * 0.78);
+        ctx.lineTo(bx + bw * 0.62, by - bh * 0.22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        // Door & Warm Window
+        ctx.fillStyle = '#451a03';
+        ctx.fillRect(bx - bw * 0.14, by + bh * 0.12, bw * 0.28, bh * 0.35);
+        if (winLit) {
+          ctx.fillStyle = '#fde047';
+          ctx.fillRect(bx - bw * 0.36, by - bh * 0.06, bw * 0.15, bh * 0.16);
+          ctx.fillRect(bx + bw * 0.21, by - bh * 0.06, bw * 0.15, bh * 0.16);
+        }
+      };
+
+      const scX = x + BUILDINGS.stronghold.nx * w;
+      const scY = y + (BUILDINGS.stronghold.ny + 0.055) * h;
+      const pixelScale = Math.max(2, w / 215);
+      const strongholdTheme = getCastleRenderTheme(cc.casDef || getCastleDef('classic'), false);
+      ctx.save();
+      ctx.translate(Math.round(scX), Math.round(scY));
+      ctx.scale(pixelScale, pixelScale);
+      drawDetailedStronghold(ctx, 0, 0, state.buildings.stronghold || 1, strongholdTheme, animate, t, hasThroneCrown(state));
+      ctx.restore();
+
+      const bw = Math.max(36, w * 0.072);
+      const bh = Math.max(26, h * 0.068);
+      // Farm (Golden Wheat Rows + Barn)
+      {
+        const bx = x + BUILDINGS.farm.nx * w, by = y + BUILDINGS.farm.ny * h;
+        ctx.fillStyle = '#ca8a04';
+        ctx.fillRect(bx - bw * 0.72, by + bh * 0.12, bw * 1.44, bh * 0.50);
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.2;
+        for (let i = -2; i <= 2; i++) {
+          ctx.beginPath();
+          ctx.moveTo(bx + i * bw * 0.26, by + bh * 0.15);
+          ctx.lineTo(bx + i * bw * 0.26, by + bh * 0.58);
+          ctx.stroke();
+        }
+        drawHouse(bx, by - bh * 0.06, bw * 0.9, bh * 0.85, '#92400e', '#b45309', true);
+      }
+      // Sawmill (Timber Shed + Logs + Waterwheel)
+      {
+        const bx = x + BUILDINGS.lumber.nx * w, by = y + BUILDINGS.lumber.ny * h;
+        drawHouse(bx, by, bw * 0.95, bh * 0.85, '#78350f', '#57534e', true);
+        ctx.strokeStyle = '#d97706';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(bx - bw * 0.52, by + bh * 0.18, bh * 0.34, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // Quarry (Granite Cliffs & Wooden Hoist)
+      {
+        const bx = x + BUILDINGS.quarry.nx * w, by = y + BUILDINGS.quarry.ny * h;
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(bx - bw * 0.65, by - bh * 0.32, bw * 1.3, bh * 0.78);
+        ctx.fillStyle = '#94a3b8';
+        ctx.fillRect(bx - bw * 0.48, by - bh * 0.52, bw * 0.65, bh * 0.35);
+        ctx.strokeStyle = '#b45309';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(bx + bw * 0.32, by + bh * 0.35);
+        ctx.lineTo(bx + bw * 0.32, by - bh * 0.55);
+        ctx.lineTo(bx - bw * 0.06, by - bh * 0.42);
+        ctx.stroke();
+      }
+      // Iron Mine (Ore Cave & Glowing Lantern)
+      {
+        const bx = x + BUILDINGS.iron.nx * w, by = y + BUILDINGS.iron.ny * h;
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.arc(bx, by + bh * 0.25, bw * 0.58, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#090d14';
+        ctx.beginPath();
+        ctx.arc(bx, by + bh * 0.25, bw * 0.34, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath();
+        ctx.arc(bx, by - bh * 0.06, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Forge (Stone Smithy & Orange Furnace Glow)
+      {
+        const bx = x + BUILDINGS.forge.nx * w, by = y + BUILDINGS.forge.ny * h;
+        drawHouse(bx, by, bw * 0.95, bh * 0.85, '#475569', '#991b1b', false);
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.arc(bx, by + bh * 0.25, bw * 0.18, Math.PI, Math.PI * 2);
+        ctx.fill();
+      }
+      // Barracks (Tents & Palisade)
+      {
+        const bx = x + BUILDINGS.barracks.nx * w, by = y + BUILDINGS.barracks.ny * h;
+        drawHouse(bx, by, bw, bh * 0.9, '#7f1d1d', '#dc2626', true);
+      }
+      // Academy (Blue Scholar Dome)
+      {
+        const bx = x + BUILDINGS.academy.nx * w, by = y + BUILDINGS.academy.ny * h;
+        drawHouse(bx, by, bw * 1.05, bh * 0.95, '#94a3b8', '#2563eb', true);
+      }
+      // Treasury / Mint
+      {
+        const bx = x + BUILDINGS.mint.nx * w, by = y + BUILDINGS.mint.ny * h;
+        drawHouse(bx, by, bw * 0.92, bh * 0.85, '#cbd5e1', '#d97706', true);
+      }
+      // South Gate Wall
+      {
+        const bx = x + BUILDINGS.wall.nx * w, by = y + BUILDINGS.wall.ny * h;
+        ctx.fillStyle = '#64748b';
+        ctx.fillRect(bx - bw * 1.15, by - bh * 0.35, bw * 2.3, bh * 0.78);
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(bx - bw * 1.15, by - bh * 0.35, bw * 2.3, bh * 0.78);
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(bx - bw * 0.24, by - bh * 0.05, bw * 0.48, bh * 0.48);
+      }
     }
 
     function drawWorldFallbackBg(ctx, rect) {
       const { x, y, w, h } = rect;
-      const g = ctx.createRadialGradient(x + w * 0.5, y + h * 0.5, w * 0.08, x + w * 0.5, y + h * 0.5, w * 0.72);
-      g.addColorStop(0, '#1e3322');
-      g.addColorStop(0.55, '#15241b');
+      const g = ctx.createRadialGradient(x + w * 0.5, y + h * 0.5, w * 0.08, x + w * 0.5, y + h * 0.5, w * 0.78);
+      g.addColorStop(0, '#233d28');
+      g.addColorStop(0.55, '#17291e');
       g.addColorStop(1, '#0d1512');
       ctx.fillStyle = g;
       ctx.fillRect(x, y, w, h);
 
-      // Painted highland stone roads connecting forts
+      // Winding strategic river across the realm
       ctx.save();
-      ctx.strokeStyle = 'rgba(161, 136, 98, 0.45)';
-      ctx.lineWidth = Math.max(5, w * 0.014);
+      ctx.strokeStyle = '#0369a1';
+      ctx.lineWidth = Math.max(14, w * 0.036);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x + w * 0.02, y + h * 0.46);
+      ctx.bezierCurveTo(x + w * 0.34, y + h * 0.36, x + w * 0.56, y + h * 0.66, x + w * 0.96, y + h * 0.48);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.35)';
+      ctx.lineWidth = Math.max(4, w * 0.01);
+      ctx.stroke();
+      ctx.restore();
+
+      // Painted highland stone roads connecting Sua Fortaleza to Rival Castles
+      ctx.save();
+      ctx.strokeStyle = 'rgba(180, 152, 108, 0.5)';
+      ctx.lineWidth = Math.max(5, w * 0.015);
       ctx.lineCap = 'round';
       RIVAL_LORDS.forEach((lord) => {
         ctx.beginPath();
@@ -4300,16 +4538,27 @@
       });
       ctx.restore();
 
-      // Central skirmish plain & enemy forts silhouettes
-      ctx.fillStyle = 'rgba(30, 58, 138, 0.75)';
-      ctx.beginPath();
-      ctx.arc(x + PLAYER_POS.nx * w, y + PLAYER_POS.ny * h, Math.max(18, w * 0.035), 0, Math.PI * 2);
-      ctx.fill();
-      RIVAL_LORDS.forEach((lord) => {
-        ctx.fillStyle = lord.isThrone ? 'rgba(185, 28, 28, 0.8)' : 'rgba(153, 27, 27, 0.72)';
+      // Stylized Fortress Keep Silhouettes
+      const drawMiniKeep = (kx, ky, fill, roof) => {
+        const s = Math.max(14, w * 0.026);
+        ctx.fillStyle = 'rgba(0,0,0,0.35)';
         ctx.beginPath();
-        ctx.arc(x + lord.nx * w, y + lord.ny * h, Math.max(16, w * 0.03), 0, Math.PI * 2);
+        ctx.ellipse(kx, ky + s * 0.42, s * 0.95, s * 0.42, 0, 0, Math.PI * 2);
         ctx.fill();
+        ctx.fillStyle = fill;
+        ctx.fillRect(kx - s * 0.6, ky - s * 0.35, s * 1.2, s * 0.78);
+        ctx.fillStyle = roof;
+        ctx.beginPath();
+        ctx.moveTo(kx - s * 0.7, ky - s * 0.35);
+        ctx.lineTo(kx, ky - s * 0.95);
+        ctx.lineTo(kx + s * 0.7, ky - s * 0.35);
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      drawMiniKeep(x + PLAYER_POS.nx * w, y + PLAYER_POS.ny * h, '#475569', '#2563eb');
+      RIVAL_LORDS.forEach((lord) => {
+        drawMiniKeep(x + lord.nx * w, y + lord.ny * h, '#3f3f46', lord.isThrone ? '#eab308' : '#b91c1c');
       });
     }
 
@@ -4382,7 +4631,7 @@
         ctx.drawImage(bgImg, rect.x, rect.y, rect.w, rect.h);
         ctx.restore();
       } else {
-        drawCitadelFallbackBg(ctx, rect, cc);
+        drawCitadelFallbackBg(ctx, rect, cc, animate, t);
       }
 
       // Apply subtle Castle Skin Biome tint overlay without hiding artwork
@@ -8568,19 +8817,29 @@
     setInterval(saveState, 5000);
     window.addEventListener('beforeunload', saveState);
 
-    const ro = new ResizeObserver(() => {
-      if (activeTab === 'panel-citadel') renderCitadelCanvas(performance.now());
-      else if (activeTab === 'panel-map') renderWorldCanvas(performance.now());
+    function redrawActiveCanvases() {
+      const now = performance.now();
+      if (activeTab === 'panel-citadel') renderCitadelCanvas(now);
+      else if (activeTab === 'panel-map') renderWorldCanvas(now);
       else if (activeTab === 'panel-tavern') renderWheelCanvas();
-    });
-    ro.observe(citadelCanvas.parentElement);
-    ro.observe(worldCanvas.parentElement);
-    ro.observe(wheelCanvas.parentElement);
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(() => redrawActiveCanvases());
+      if (citadelCanvas?.parentElement) ro.observe(citadelCanvas.parentElement);
+      if (worldCanvas?.parentElement) ro.observe(worldCanvas.parentElement);
+      if (wheelCanvas?.parentElement) ro.observe(wheelCanvas.parentElement);
+    }
+    window.addEventListener('resize', redrawActiveCanvases);
+    window.addEventListener('orientationchange', () => setTimeout(redrawActiveCanvases, 100));
+    window.addEventListener('load', redrawActiveCanvases);
 
     getMapBackgroundImage('citadel');
     getMapBackgroundImage('world');
     applyMarchPreset('balanced');
     renderAll();
+    requestAnimationFrame(() => redrawActiveCanvases());
+    setTimeout(redrawActiveCanvases, 120);
     requestAnimationFrame(animationLoop);
 
     if (offlineInfo) {

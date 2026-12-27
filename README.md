@@ -1,16 +1,16 @@
-# Trono de Sangue: Crônicas do Rei (v3.1 Castelos & Heróis)
+# Trono de Sangue: Crônicas do Rei (v4.0 Mapas Realistas & Batalha Real)
 
-Jogo de estratégia medieval 4X em **Pixel Art 16-bit**, construído em arquivo único HTML (`index.html`), com gerenciamento de cidadela, 6 estilos e biomas de castelo, mapa tático, exército, invocação de 20 heróis por raridade, loja real com 21 itens e conquista do Trono de Sangue.
+Jogo de estratégia medieval 4X em **Dark Mode** compatível com desktop e mobile (`index.html` + `assets/`), com mapas ilustrados realistas, heróis em movimento na Cidadela, batalhas em tempo real no Mapa do Mundo, Loja com Ouro/Gemas, aceleradores e gerenciamento completo de reino.
 
-## Principais Recursos (v3.1)
+## Principais Recursos (v4.0)
 
-- **6 Castelos & Biomas em Pixel Art:** Desbloqueie e equipe **Fortaleza Real, Bastilha Glacial, Santuário Élfico, Cidadela Solar, Bastião Obsidiana** e **Palácio Celestial**, alterando a arquitetura pixelada do castelo na Cidadela e no Mapa Mundial, o bioma (neve, floresta, oásis com palmeiras, lava vulcânica, santuário celestial) e concedendo bônus permanentes de economia, defesa, ataque ou velocidade.
-- **Visual 16-bit Pixel Art:** Cidadela, mapa tático mundial, Roleta da Fortuna, previews de castelos e retratos dos heróis renderizados em buffer pixelado (`image-rendering: pixelated`) com bordas chanfradas estilo RPG clássico.
-- **20 Heróis por Raridade & Invocação:** 20 campeões colecionáveis em 6 raridades (**Comum, Incomum, Raro, Épico, Lendário e Mítico**), invocação por Ouro ou Pergaminhos, evolução de **Estrelas de Despertar (★1–★5)** via duplicatas ou Fragmento Estelar, bônus passivo de coleção e troca de Líder ativo.
-- **Loja Real com 21 Itens & Mochila:** Pergaminhos de invocação, Selos do Panteão, Relíquias Estelares, Fragmento Estelar, Relógios/Ampulhetas, Banquete do Rei, Contrato Mercenário T2, Estandarte Sangrento, Fogo Dracônico, Baluarte de Ferro, Arca Real do Tesouro, Pergaminho Nobre VIP e muito mais, compráveis com Ouro ou Honra da Aliança.
-- **Estratégia & Combate Completo:** Construção de cidadela (2ª fila no VIP 4 / Academia 3), pesquisa T4, forja de relíquias, mapa interativo com atalhos (`H`, `T`, `M`, `B`, `+`/`-`), espionagem, ralis, Chefes Mundiais e conquista do **Rei Valerius** em `(12, 12)`.
+- **Mapas Realistas & Personalização (`assets/`):** Cidadela e Mapa do Mundo renderizados com ilustrações de alta resolução (`assets/cidadela-bg.png` e `assets/mapa-mundo-bg.png`), fallback elegante caso imagens externas falhem, cantoneiras douradas de seleção sobre os 10 edifícios e modal **🎨 Mapas** para carregar imagens personalizadas via URL, Base64 ou arquivo local.
+- **Heróis em Movimento na Cidadela:** Envie campeões para colher na **Fazenda, Serraria, Pedreira ou Mina** com badge *"Colheita em Andamento"*, animação de deslocamento e retorno de recursos para a Fortaleza, ou envie batedores pela **Ponte Sul** (*"Partindo: Reconhecimento"* com trilha amarela animada) para obter bônus tático na próxima batalha.
+- **Batalha em Tempo Real no Mapa do Mundo:** Ataque **Fortes Inimigos** e **Chefes Mundiais** acompanhando marchas azuis (aliados/reforços) e vermelhas (inimigos) colidindo em combate com espadas cruzadas, faíscas e card interativo **Batalha no Mapa** (barra Verde vs Vermelha, Vantagem Aliada, Moral %, recompensas estimadas em Ouro/Ferro/EXP e botão **Enviar Reforços**).
+- **Loja Real, Gemas, Aceleradores & Mochila:** Acesso rápido via **🛒 Loja** no topo, categorias (**Heróis, Aceleradores e Itens & Recursos**), recrutamento direto de Heróis por raridade (**Comum a Lendário/Mítico**), **Aceleradores (1m, 5m, 15m, 1h)** usáveis pela Mochila ou no botão **⚡ Acelerar** em qualquer cronômetro ativo, Escudo de Paz, Poção de EXP, Bônus de Ataque (+20%) e **6 Skins de Castelo**, com persistência em `localStorage`.
+- **Estratégia 4X & Responsividade Mobile:** Layout adaptável para celular, tropa T1–T4, Academia, Forja, Aliança, Roleta da Taberna, Missões, Mercado Real e atalhos de mapa (`H`, `T`, `M`, `B`, `+`/`-`).
 
 ## Como Jogar / Publicar no GitHub Pages
 
-- **Localmente:** Abra [`index.html`](./index.html) diretamente em qualquer navegador moderno (ou sirva com `python3 -m http.server`).
+- **Localmente:** Sirva a pasta do projeto com um servidor estático (ex.: `python3 -m http.server`) para carregar [`index.html`](./index.html) e as artes em [`assets/`](./assets/).
 - **GitHub Pages:** Em **Settings → Pages** deste repositório, selecione a branch `main` e a pasta `/ (root)` para publicar o jogo online.

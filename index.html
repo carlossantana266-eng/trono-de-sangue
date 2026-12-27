@@ -4091,27 +4091,66 @@
       pxRect(pCtx, cx + 5, poleTopY + 1 + w2, 1, 1, flagTrim);
     }
 
+    const CASTLE_PREVIEW_CACHE = {};
+
     function drawPixelCastlePreview(canvas, cDef) {
       if (!canvas || !cDef) return;
       const ctx = canvas.getContext('2d');
-      ctx.imageSmoothingEnabled = false;
       const W = canvas.width;
       const H = canvas.height;
       const th = cDef.theme;
       const cc = getCastleRenderTheme(cDef, false);
       ctx.clearRect(0, 0, W, H);
 
-      // Sky & biome meadow backdrop
-      ctx.fillStyle = th.skyTopDark;
-      ctx.fillRect(0, 0, W, Math.floor(H * 0.44));
-      ctx.fillStyle = th.skyBotDark;
-      ctx.fillRect(0, Math.floor(H * 0.30), W, Math.floor(H * 0.24));
-      ctx.fillStyle = th.meadowDark;
-      ctx.fillRect(0, Math.floor(H * 0.54), W, Math.ceil(H * 0.46));
-      ctx.fillStyle = th.river;
-      ctx.fillRect(0, Math.floor(H * 0.88), W, Math.ceil(H * 0.12));
+      const paintFallback = () => {
+        ctx.save();
+        ctx.imageSmoothingEnabled = false;
+        ctx.fillStyle = th.skyTopDark;
+        ctx.fillRect(0, 0, W, Math.floor(H * 0.44));
+        ctx.fillStyle = th.skyBotDark;
+        ctx.fillRect(0, Math.floor(H * 0.30), W, Math.floor(H * 0.24));
+        ctx.fillStyle = th.meadowDark;
+        ctx.fillRect(0, Math.floor(H * 0.54), W, Math.ceil(H * 0.46));
+        ctx.fillStyle = th.river;
+        ctx.fillRect(0, Math.floor(H * 0.88), W, Math.ceil(H * 0.12));
+        const sc = Math.max(1, Math.min(2.2, H / 46));
+        ctx.translate(Math.floor(W / 2), H - Math.round(7 * sc));
+        ctx.scale(sc, sc);
+        drawDetailedStronghold(ctx, 0, 0, 10, cc, false, 0, cDef.id === 'celestial');
+        ctx.restore();
+      };
 
-      drawDetailedStronghold(ctx, Math.floor(W / 2), H - 7, 10, cc, false, 0, cDef.id === 'celestial');
+      const proto = (typeof window !== 'undefined' && window.location && window.location.protocol) ? window.location.protocol : '';
+      const isEphemeral = /^(data:|blob:|about:)$/i.test(proto);
+      const slot = CASTLE_PREVIEW_CACHE[cDef.id];
+      if (!isEphemeral && slot?.status === 'ready' && slot.img?.naturalWidth > 0) {
+        const rect = computeContainRect(slot.img.naturalWidth, slot.img.naturalHeight, W, H);
+        ctx.fillStyle = '#18212b';
+        ctx.fillRect(0, 0, W, H);
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(slot.img, rect.x, rect.y, rect.w, rect.h);
+        return;
+      }
+
+      paintFallback();
+      if (!isEphemeral && !slot) {
+        const entry = { status: 'loading', img: null };
+        CASTLE_PREVIEW_CACHE[cDef.id] = entry;
+        const im = new Image();
+        im.decoding = 'async';
+        im.onload = () => {
+          entry.status = 'ready';
+          entry.img = im;
+          document.querySelectorAll(`[data-castle-preview-id="${cDef.id}"]`).forEach((el) => {
+            drawPixelCastlePreview(el, cDef);
+          });
+        };
+        im.onerror = () => {
+          entry.status = 'error';
+        };
+        im.src = `assets/castle-${cDef.id}.png`;
+      }
     }
 
     // =========================================================================
@@ -5486,7 +5525,7 @@
         return `
           <article class="pixel-card castle-card p-3 gap-2 ${!supportsHas && isEq ? 'is-equipped' : ''}">
             <header class="flex items-start gap-2.5 min-w-0">
-              <canvas data-castle-preview-id="${c.id}" width="48" height="48" class="pixel-portrait w-12 h-12 rounded border border-[var(--border)] shrink-0" aria-hidden="true"></canvas>
+              <canvas data-castle-preview-id="${c.id}" width="112" height="74" class="rounded border border-[var(--border)] shrink-0 bg-[#18212b]" style="width: 84px; height: 56px; display: block;" aria-hidden="true"></canvas>
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center justify-between gap-1">
                   <span class="font-bold text-xs">${c.icon} ${c.name}</span>

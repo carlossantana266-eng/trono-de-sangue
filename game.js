@@ -830,7 +830,6 @@
 
   // --- Reino: Missões, Clãs & Ranking ---
   function renderKingdom() {
-    // Missões
     const mGrid = document.getElementById('missions-grid');
     mGrid.innerHTML = '';
     MISSIONS.forEach((m) => {
@@ -861,7 +860,6 @@
       btn.addEventListener('click', () => claimMission(btn.dataset.mission));
     });
 
-    // Clãs
     const cBox = document.getElementById('clan-box');
     cBox.innerHTML = '';
     CLANS.forEach((c) => {
@@ -885,7 +883,6 @@
       btn.addEventListener('click', () => joinClan(btn.dataset.clan));
     });
 
-    // Ranking
     const rList = document.getElementById('ranking-list');
     rList.innerHTML = '';
     const myClan = getActiveClan() ? getActiveClan().name : 'Sem Clã';
@@ -1050,18 +1047,74 @@
     renderCastles();
   }
 
+  // --- Marcha Animada do Herói ---
+  function dispatchHeroMarch(containerSelector, fromPos, toPos, actionLabel, onArrive) {
+    const container = document.querySelector(containerSelector);
+    if (!container) {
+      if (onArrive) onArrive();
+      return;
+    }
+
+    const hero = getActiveHero();
+    const shortName = hero.name.split(',')[0];
+    const initial = shortName.replace(/^(Sir|Lady|Lorde)\s+/i, '').charAt(0).toUpperCase();
+
+    const el = document.createElement('div');
+    el.className = 'hero-march';
+    el.style.left = `${fromPos.x}%`;
+    el.style.top = `${fromPos.y}%`;
+    el.innerHTML = `
+      <div class="hero-token ${hero.id}">${initial}</div>
+      <span class="hero-tag">${shortName} • ${actionLabel}</span>
+    `;
+    container.appendChild(el);
+
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        el.style.left = `${toPos.x}%`;
+        el.style.top = `${toPos.y}%`;
+      });
+    });
+
+    setTimeout(() => {
+      if (onArrive) onArrive();
+      const tag = el.querySelector('.hero-tag');
+      if (tag) tag.textContent = `${shortName} • Retornando...`;
+    }, 1150);
+
+    setTimeout(() => {
+      el.style.left = `${fromPos.x}%`;
+      el.style.top = `${fromPos.y}%`;
+    }, 1650);
+
+    setTimeout(() => {
+      el.style.opacity = '0';
+      setTimeout(() => el.remove(), 300);
+    }, 2750);
+  }
+
   // --- Coleta & Reconhecimento ---
   function collectResource(type) {
     const mapToBuilding = { food: 'fazenda', wood: 'serraria', stone: 'pedreira', iron: 'mina' };
     const bId = mapToBuilding[type];
     const lv = state.levels[bId] || 1;
     const amount = Math.round((25 + lv * 15) * getProductionMult());
-    state.resources[type] += amount;
-    state.stats.collects = (state.stats.collects || 0) + 1;
-    sfx.collect();
-    saveState();
-    renderHUD();
-    spawnFloatText(`+${amount}`, BUILDINGS[bId].pos.x, BUILDINGS[bId].pos.y);
+
+    sfx.click();
+    dispatchHeroMarch(
+      '#citadel-map',
+      BUILDINGS.fortaleza.pos,
+      BUILDINGS[bId].pos,
+      'Colhendo...',
+      () => {
+        state.resources[type] += amount;
+        state.stats.collects = (state.stats.collects || 0) + 1;
+        sfx.collect();
+        saveState();
+        renderHUD();
+        spawnFloatText(`+${amount}`, BUILDINGS[bId].pos.x, BUILDINGS[bId].pos.y);
+      }
+    );
   }
 
   function sendScout() {
@@ -1072,13 +1125,24 @@
       sfx.error();
       return;
     }
-    const goldFound = 18 + Math.floor(Math.random() * 20);
-    state.resources.gold += goldFound;
     state.scoutCooldown = now + 10000;
-    sfx.collect();
-    saveState();
-    renderHUD();
-    log.textContent = `Inteligência ativa: Patrulha na Ponte Sul concluída! +${goldFound} Ouro saqueado.`;
+    log.textContent = 'Partindo: Reconhecimento na Ponte Sul...';
+    sfx.click();
+
+    dispatchHeroMarch(
+      '.world-frame',
+      { x: 22, y: 72 },
+      { x: 76, y: 34 },
+      'Reconhecimento',
+      () => {
+        const goldFound = 18 + Math.floor(Math.random() * 20);
+        state.resources.gold += goldFound;
+        sfx.collect();
+        saveState();
+        renderHUD();
+        log.textContent = `Inteligência ativa: Patrulha concluída! +${goldFound} Ouro saqueado.`;
+      }
+    );
   }
 
   // --- Loop de 1 segundo ---

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=8" />
 </head>
 <body>
 
@@ -87,7 +87,7 @@
         <button class="action-btn" data-collect="stone">Colher Pedreira</button>
         <button class="action-btn" data-collect="iron">Colher Mina</button>
       </div>
-(<script src="game.js?v=7"></script>)
+  <script src="game.js?v=8"></script>
       <!-- Painel de Poder, Exército & Progresso de Obra -->
       <div class="kingdom-dashboard">
         <div class="stat-grid">
@@ -123,7 +123,7 @@
       <div id="castles-grid" class="castles-grid"></div>
     </section>
 
-    <!-- ABA 3: MAPA DO MUNDO (HERÓIS & BATALHAS) -->
+    <!-- ABA 3: MAPA DO MUNDO (CHEFE MUNDIAL, HERÓIS & BATALHAS) -->
     <section id="tab-world" class="tab-panel">
       <h2 class="section-title">Terras Fronteiriças</h2>
       <div class="world-frame">
@@ -138,6 +138,10 @@
       <button class="action-btn full-btn" id="btn-scout">Enviar Reconhecimento (Ponte Sul)</button>
       <p class="muted-note" id="scout-log">Nenhum batedor em campo no momento.</p>
 
+      <!-- Evento: Chefe Mundial -->
+      <h3 class="sub-title">Evento: Chefe Mundial</h3>
+      <div id="boss-card" class="feature-card boss-card"></div>
+
       <h3 class="sub-title">Comandante de Marcha (Heróis)</h3>
       <div id="heroes-grid" class="heroes-grid"></div>
 
@@ -146,7 +150,19 @@
       <div id="battle-log" class="battle-log" hidden></div>
     </section>
 
-    <!-- ABA 4: LOJA REAL -->
+    <!-- ABA 4: REINO (MISSÕES, CLÃ & RANKING) -->
+    <section id="tab-kingdom" class="tab-panel">
+      <h2 class="section-title">Missões &amp; Conquistas</h2>
+      <div id="missions-grid" class="missions-grid"></div>
+
+      <h3 class="sub-title">Aliança / Clã</h3>
+      <div id="clan-box" class="clan-box"></div>
+
+      <h3 class="sub-title">Ranking de Poder do Reino</h3>
+      <div id="ranking-list" class="ranking-list"></div>
+    </section>
+
+    <!-- ABA 5: LOJA REAL -->
     <section id="tab-shop" class="tab-panel">
       <h2 class="section-title">Loja Real &amp; Aceleradores</h2>
       <div class="inventory-strip" id="shop-inventory"></div>
@@ -155,7 +171,7 @@
 
   </main>
 
-  <!-- Gaveta Inferior (Modal de Edifício + Recrutamento no Quartel) -->
+  <!-- Gaveta Inferior (Edifício + Quartel + Academia) -->
   <div id="sheet-backdrop" class="sheet-backdrop" hidden>
     <div class="bottom-sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
@@ -171,22 +187,29 @@
       <div id="sheet-costs" class="sheet-costs"></div>
       <button id="sheet-upgrade" class="primary-btn full-btn">Melhorar Estrutura</button>
 
-      <!-- Seção extra exibida apenas quando o prédio for o Quartel -->
+      <!-- Painel do Quartel -->
       <div id="barracks-panel" class="barracks-panel" hidden>
         <h4 class="sub-title" style="margin-top:14px;">Recrutar Tropas</h4>
         <div id="troop-list" class="troop-list"></div>
       </div>
+
+      <!-- Painel da Academia (Tecnologias) -->
+      <div id="academy-panel" class="academy-panel" hidden>
+        <h4 class="sub-title" style="margin-top:14px;">Pesquisas Tecnológicas</h4>
+        <div id="tech-list" class="troop-list"></div>
+      </div>
     </div>
   </div>
 
-  <!-- Navegação Inferior Fixa -->
+  <!-- Navegação Inferior Fixa (5 abas) -->
   <nav class="hud-bottom">
     <button class="nav-btn active" data-tab="citadel">Cidadela</button>
     <button class="nav-btn" data-tab="castles">Castelos</button>
     <button class="nav-btn" data-tab="world">Mundo</button>
+    <button class="nav-btn" data-tab="kingdom">Reino</button>
     <button class="nav-btn" data-tab="shop">Loja</button>
   </nav>
 
-  <script src="game.js?v=7"></script>
+  <script src="game.js?v=8"></script>
 </body>
 </html>

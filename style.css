@@ -22,6 +22,7 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* Topo Fixo */
 .hud-top {
   position: sticky;
   top: 0;
@@ -64,7 +65,11 @@ body {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
-.resource-bar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; }
+.resource-bar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
 
 .res-pill {
   background: linear-gradient(180deg, #1b2538 0%, #121a29 100%);
@@ -89,6 +94,7 @@ body {
 
 .res-ico { width: 14px; height: 14px; flex-shrink: 0; }
 
+/* Corpo Principal */
 .game-main { padding: 10px 12px 16px; max-width: 620px; margin: 0 auto; }
 .tab-panel { display: none; }
 .tab-panel.active { display: block; }
@@ -113,6 +119,7 @@ body {
   font-weight: 600;
 }
 
+/* Mapas 3D Isométricos (3:4 vertical mobile-first) */
 .citadel-map, .world-frame {
   position: relative;
   width: 100%;
@@ -130,8 +137,15 @@ body {
   background: radial-gradient(circle at 60% 30%, #445339 0%, #24332a 55%, #132128 100%);
 }
 
-.map-bg { width: 100%; height: 100%; object-fit: cover; object-position: center; display: block; }
+.map-bg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+  display: block;
+}
 
+/* Camada de Animações Suaves (sem pixelation) */
 .fx-canvas {
   position: absolute;
   inset: 0;
@@ -141,7 +155,9 @@ body {
   pointer-events: none;
 }
 
-.fx-shake { animation: mapShake 0.22s ease-out; }
+.fx-shake {
+  animation: mapShake 0.22s ease-out;
+}
 
 @keyframes mapShake {
   0%, 100% { transform: translate(0, 0); }
@@ -150,6 +166,7 @@ body {
   70% { transform: translate(-2px, -1px); }
 }
 
+/* Pinos de Edifícios Estilo Mobile SLG */
 .map-pin {
   position: absolute;
   z-index: 18;
@@ -172,7 +189,8 @@ body {
 }
 
 .map-pin:active { transform: translate(-50%, -50%) scale(0.93); }
-.map-pin.is-building {
+
+.map-pin.is-upgrading {
   border-color: #fde047;
   box-shadow: 0 0 14px rgba(250, 204, 21, 0.78), 0 4px 12px rgba(0, 0, 0, 0.6);
   animation: buildPulse 1s ease-in-out infinite alternate;
@@ -205,6 +223,7 @@ body {
 
 .floating-layer { position: absolute; inset: 0; pointer-events: none; z-index: 24; }
 
+/* Bolha flutuante estilo verde esmeralda de coleta */
 .float-pill {
   position: absolute;
   display: inline-flex;
@@ -228,7 +247,13 @@ body {
   100% { opacity: 0; transform: translate(-50%, -46px) scale(0.96); }
 }
 
-.quick-actions { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 11px; }
+/* Botões chanfrados estilo SLG */
+.quick-actions {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 11px;
+}
 
 .action-btn {
   background: linear-gradient(180deg, #1d283f 0%, #121a2a 100%);
@@ -270,10 +295,15 @@ body {
 .full-btn { width: 100%; margin-top: 10px; }
 .muted-note { color: var(--muted); font-size: 0.8rem; margin-top: 8px; text-align: center; }
 
+/* Painel de Poder & Barra de Obras */
 .kingdom-dashboard { margin-top: 11px; display: grid; gap: 9px; }
-.stat-grid, .world-summary { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.world-summary { margin-top: 10px; }
+.stat-grid, .world-summary {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
 
+.world-summary { margin-top: 10px; }
 .stat-card, .world-summary > div {
   background: linear-gradient(180deg, #172136 0%, #101827 100%);
   border: 1px solid rgba(217, 178, 74, 0.28);
@@ -303,6 +333,7 @@ body {
 .speedup-bar { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
 .speedup-bar[hidden] { display: none; }
 
+/* Prévia de Esquadrão */
 .squad-preview {
   margin-top: 12px;
   background: linear-gradient(180deg, #172136 0%, #101827 100%);
@@ -324,12 +355,14 @@ body {
   align-items: center;
   gap: 4px;
   cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
 }
 
 .squad-slot.active { border-color: #fde047; box-shadow: 0 0 14px rgba(250, 204, 21, 0.34); }
 .squad-slot-name { font-size: 0.69rem; font-weight: 700; color: #f3f5fa; white-space: nowrap; }
 .squad-slot-tag { font-size: 0.6rem; color: #fde68a; }
 
+/* Grids e Cartões */
 .castles-grid, .heroes-grid, .battles-grid, .shop-grid, .troop-list, .missions-grid, .clan-box, .ranking-list { display: grid; gap: 10px; }
 
 .castle-card {
@@ -359,10 +392,12 @@ body {
 .inventory-strip { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
 .inv-pill { background: var(--surface-2); border: 1px solid var(--gold-soft); border-radius: 999px; padding: 4px 10px; font-size: 0.74rem; color: #fde68a; }
 
+/* Ranking */
 .rank-row { background: linear-gradient(180deg, #172136 0%, #111928 100%); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 10px 12px; display: flex; justify-content: space-between; align-items: center; font-size: 0.82rem; }
 .rank-row.me { border-color: var(--gold); background: rgba(217, 178, 74, 0.14); }
 .rank-pos { font-weight: 700; color: #fde68a; width: 28px; display: inline-block; }
 
+/* Gaveta Inferior */
 .sheet-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(0, 0, 0, 0.68); backdrop-filter: blur(3px); display: flex; align-items: flex-end; justify-content: center; }
 .sheet-backdrop[hidden] { display: none; }
 .bottom-sheet { width: 100%; max-width: 560px; max-height: 85dvh; overflow-y: auto; background: linear-gradient(180deg, #19243b 0%, #101725 100%); border-top: 2px solid var(--gold); border-radius: 20px 20px 0 0; padding: 12px 16px 24px; }
@@ -373,6 +408,7 @@ body {
 .sheet-stats, .sheet-costs { background: rgba(10, 15, 26, 0.6); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 10px; font-size: 0.82rem; margin-bottom: 10px; }
 .troop-item { background: rgba(10, 15, 26, 0.55); border: 1px solid rgba(217, 178, 74, 0.24); border-radius: 10px; padding: 10px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 
+/* Navegação Inferior com Ícones SVG */
 .hud-bottom {
   position: fixed;
   bottom: 0;
@@ -411,6 +447,7 @@ body {
   box-shadow: inset 0 2px 0 #fde047;
 }
 
+/* Toast */
 .game-toast {
   position: fixed;
   top: 14px;
@@ -437,6 +474,7 @@ body {
 .game-toast.error { border-color: var(--danger); color: #fecaca; }
 .game-toast.success { border-color: var(--success); color: #bbf7d0; }
 
+/* Medalhão / Retrato de Herói (Sprite suave + Fallback SVG elegante) */
 .hero-portrait {
   position: relative;
   width: 48px;
@@ -472,11 +510,13 @@ body {
   border-radius: 999px;
 }
 
+/* Linha Pontilhada Animada (SVG) */
 .march-svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 14; pointer-events: none; transition: opacity 0.3s ease; }
 .march-line { stroke: #4ade80; stroke-width: 1.5; stroke-dasharray: 2.5 2.5; stroke-linecap: round; filter: drop-shadow(0 0 4px rgba(74, 222, 128, 0.85)); animation: marchDash 0.65s linear infinite; }
 .march-line.attack { stroke: #f87171; filter: drop-shadow(0 0 4px rgba(248, 113, 113, 0.85)); }
 @keyframes marchDash { from { stroke-dashoffset: 10; } to { stroke-dashoffset: 0; } }
 
+/* Painel de Marcha Ativa */
 .march-hud { position: absolute; top: 8px; left: 8px; z-index: 25; display: flex; flex-direction: column; gap: 5px; pointer-events: none; }
 .march-card { background: rgba(12, 18, 30, 0.92); backdrop-filter: blur(6px); border: 1px solid rgba(74, 222, 128, 0.65); border-left: 3px solid #4ade80; border-radius: 9px; padding: 5px 8px; display: flex; align-items: center; gap: 7px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.6); min-width: 158px; }
 .march-card.attack { border-color: rgba(248, 113, 113, 0.65); border-left-color: #f87171; }

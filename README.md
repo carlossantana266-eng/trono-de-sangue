@@ -1,16 +1,27 @@
-# Trono de Sangue: Crônicas do Rei (v4.0 Mapas Realistas & Batalha Real)
+# Trono de Sangue — Pacote Completo v15 (Visual 3D Isométrico)
 
-Jogo de estratégia medieval 4X em **Dark Mode** compatível com desktop e mobile (`index.html` + `assets/`), com mapas ilustrados realistas, heróis em movimento na Cidadela, batalhas em tempo real no Mapa do Mundo, Loja com Ouro/Gemas, aceleradores e gerenciamento completo de reino.
+Pacote pronto para subir direto no GitHub Pages (`trono-de-sangue`). Mantém todo o progresso salvo (`SAVE_KEY = 'trono_de_sangue_v2'`), os 10 edifícios, tecnologias, tropas, castelos, clãs, missões, ranking, loja e áudios — agora com o novo visual **3D isométrico semi-realista pintado à mão**, animações suaves (sem pixel art e sem blocos de reserva) e imagens otimizadas em WebP para carregar rápido no celular.
 
-## Principais Recursos (v4.0)
+## O que vem dentro (`trono-de-sangue/`)
+- `index.html` (`?v=15`) — layout vertical 3:4 mobile-first, ícones SVG nos recursos e nas 5 abas inferiores, pinos calibrados sobre os novos mapas.
+- `style.css` (`?v=15`) — interface azul-marinho/dourada chanfrada, renderização suave e pílulas verdes flutuantes de coleta.
+- `game.js` (`?v=15`) — lógica completa + carregador automático `.webp` → `.png` → `.jpg`, medalhão metálico circular durante o carregamento (sem blocos pretos/vermelhos), retratos de busto em 96×96, brilho animado na água dos rios, fumaça alinhada às chaminés/fogueiras, brasas do vulcão, arcos de corte luminosos e moedas douradas quicando.
+- `assets/` (total ~1,21 MB otimizado em WebP):
+  - `cidadela-bg.webp` — mapa da Cidadela (864×1152, limpo sem UI)
+  - `mapa-mundo-bg.webp` — Mapa do Mundo (864×1152, limpo sem UI)
+  - `hero_sheet.webp` — **Sir Aldric** (4×4, fundo transparente, pés alinhados)
+  - `lyra_sheet.webp` — **Lady Lyra** (4×4, fundo transparente, pés alinhados)
+  - `kaelen_sheet.webp` — **Lorde Kaelen** (4×4, fundo transparente, pés alinhados)
+  - `goblin_sheet.webp` — **Bandido Saqueador** (4×4, fundo transparente, pés alinhados)
+  - `dragon_sheet.webp` — **Dragão de Cinzas** (2×2, fundo transparente, centralizado)
 
-- **Mapas Realistas & Personalização (`assets/`):** Cidadela e Mapa do Mundo renderizados com ilustrações de alta resolução (`assets/cidadela-bg.png` e `assets/mapa-mundo-bg.png`), fallback elegante caso imagens externas falhem, cantoneiras douradas de seleção sobre os 10 edifícios e modal **🎨 Mapas** para carregar imagens personalizadas via URL, Base64 ou arquivo local.
-- **Heróis em Movimento na Cidadela:** Envie campeões para colher na **Fazenda, Serraria, Pedreira ou Mina** com badge *"Colheita em Andamento"*, animação de deslocamento e retorno de recursos para a Fortaleza, ou envie batedores pela **Ponte Sul** (*"Partindo: Reconhecimento"* com trilha amarela animada) para obter bônus tático na próxima batalha.
-- **Batalha em Tempo Real no Mapa do Mundo:** Ataque **Fortes Inimigos** e **Chefes Mundiais** acompanhando marchas azuis (aliados/reforços) e vermelhas (inimigos) colidindo em combate com espadas cruzadas, faíscas e card interativo **Batalha no Mapa** (barra Verde vs Vermelha, Vantagem Aliada, Moral %, recompensas estimadas em Ouro/Ferro/EXP e botão **Enviar Reforços**).
-- **Loja Real, Gemas, Aceleradores & Mochila:** Acesso rápido via **🛒 Loja** no topo, categorias (**Heróis, Aceleradores e Itens & Recursos**), recrutamento direto de Heróis por raridade (**Comum a Lendário/Mítico**), **Aceleradores (1m, 5m, 15m, 1h)** usáveis pela Mochila ou no botão **⚡ Acelerar** em qualquer cronômetro ativo, Escudo de Paz, Poção de EXP, Bônus de Ataque (+20%) e **6 Skins de Castelo**, com persistência em `localStorage`.
-- **Estratégia 4X & Responsividade Mobile:** Layout adaptável para celular, tropa T1–T4, Academia, Forja, Aliança, Roleta da Taberna, Missões, Mercado Real e atalhos de mapa (`H`, `T`, `M`, `B`, `+`/`-`).
+## Como atualizar no GitHub Pages (`trono-de-sangue`)
+1. Extraia o ZIP.
+2. Substitua na raiz do repositório: `index.html`, `style.css` e `game.js`.
+3. Copie os **7 arquivos `.webp`** de `assets/` para a pasta `assets/` do repositório — **mantenha** os seus `castle-*.png` existentes. (Os `.webp` têm prioridade automática sobre os `.png` antigos da v14, mas se quiser deixar o repositório limpo pode apagar os `*_sheet.png` e `*-bg.png` antigos depois de confirmar.)
+4. Faça commit e push. No celular, abra em aba anônima ou limpe o cache para carregar a `v=15` imediatamente.
 
-## Como Jogar / Publicar no GitHub Pages
-
-- **Localmente:** Sirva a pasta do projeto com um servidor estático (ex.: `python3 -m http.server`) para carregar [`index.html`](./index.html) e as artes em [`assets/`](./assets/).
-- **GitHub Pages:** Em **Settings → Pages** deste repositório, selecione a branch `main` e a pasta `/ (root)` para publicar o jogo online.
+## Linhas de animação nas spritesheets
+- **Heróis (Sir Aldric, Lady Lyra, Lorde Kaelen — 4×4):** Linha 0 parado (`idle`) • Linha 1 caminhada (`walk`) • Linha 2 golpe (`attack`) • Linha 3 coleta com picareta (`gather`)
+- **Bandido Saqueador (`goblin_sheet.webp` — 4×4):** Linha 0 guarda • Linha 1 patrulha • Linha 2 machadada • Linha 3 dano/recuo
+- **Dragão de Cinzas (`dragon_sheet.webp` — 2×2):** Linha 0 voando • Linha 1 rugindo e cuspindo fogo

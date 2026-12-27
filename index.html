@@ -11,6 +11,7 @@
 </head>
 <body>
 
+  <!-- Barra de Recursos Fixa (Topo) -->
   <header class="hud-top">
     <div class="hud-brand">
       <span class="kingdom-title">Trono de Sangue</span>
@@ -65,32 +66,59 @@
     </div>
   </header>
 
+  <!-- Conteúdo Principal -->
   <main class="game-main">
 
+    <!-- ABA 1: CIDADELA -->
     <section id="tab-citadel" class="tab-panel active">
       <div class="status-strip">
         <span>Fortaleza <strong id="hud-castle-lv">Nv. 1</strong> • <strong id="hud-castle-name">Fortaleza Real</strong></span>
         <span class="queue-badge" id="hud-queue">Obras: 0/1</span>
       </div>
 
+      <!-- Mapa 3D Isométrico da Cidadela -->
       <div class="citadel-map" id="citadel-map">
-        <img src="assets/cidadela-bg.png?v=15" alt="Vale da Cidadela" class="map-bg" data-fallback-base="assets/cidadela-bg" />
+        <img src="assets/cidadela-bg.webp?v=15" alt="Vale da Cidadela" class="map-bg" data-fallback-base="assets/cidadela-bg" />
+
+        <!-- Camada de Animações Suaves (heróis, aura dourada, coleta, água, pássaros e fumaça) -->
         <canvas id="citadel-fx-canvas" class="fx-canvas"></canvas>
 
-        <button class="map-pin pin-castle" data-building="fortaleza" style="left: 50%; top: 34%;"><span class="pin-name">Fortaleza</span><span class="pin-lv">1</span></button>
-        <button class="map-pin" data-building="fazenda" style="left: 17%; top: 36%;"><span class="pin-name">Fazenda</span><span class="pin-lv">1</span></button>
-        <button class="map-pin" data-building="pedreira" style="left: 82%; top: 34%;"><span class="pin-name">Pedreira</span><span class="pin-lv">1</span></button>
-        <button class="map-pin" data-building="quartel" style="left: 28%; top: 51%;"><span class="pin-name">Quartel</span><span class="pin-lv">1</span></button>
-        <button class="map-pin" data-building="academia" style="left: 72%; top: 49%;"><span class="pin-name">Academia</span><span class="pin-lv">1</span></button>
-        <button class="map-pin" data-building="serraria" style="left: 15%; top: 64%;"><span class="pin-name">Serraria</span><span class="pin-lv">1</span></button>
-        <button class="map-pin" data-building="forja" style="left: 34%; top: 73%;"><span class="pin-name">Forja</span><span class="pin-lv">1</span></button>
-        <button class="map-pin" data-building="moeda" style="left: 67%; top: 72%;"><span class="pin-name">Casa Moeda</span><span class="pin-lv">1</span></button>
-        <button class="map-pin" data-building="mina" style="left: 87%; top: 63%;"><span class="pin-name">Mina</span><span class="pin-lv">1</span></button>
-        <button class="map-pin" data-building="muralha" style="left: 50%; top: 86%;"><span class="pin-name">Muralha</span><span class="pin-lv">1</span></button>
+        <!-- Pinos calibrados para o mapa 3:4 isométrico -->
+        <button class="map-pin pin-castle" data-building="fortaleza" style="left: 50%; top: 34%;">
+          <span class="pin-name">Fortaleza</span><span class="pin-lv">1</span>
+        </button>
+        <button class="map-pin" data-building="fazenda" style="left: 15%; top: 31%;">
+          <span class="pin-name">Fazenda</span><span class="pin-lv">1</span>
+        </button>
+        <button class="map-pin" data-building="pedreira" style="left: 83%; top: 29%;">
+          <span class="pin-name">Pedreira</span><span class="pin-lv">1</span>
+        </button>
+        <button class="map-pin" data-building="quartel" style="left: 28%; top: 51%;">
+          <span class="pin-name">Quartel</span><span class="pin-lv">1</span>
+        </button>
+        <button class="map-pin" data-building="academia" style="left: 72%; top: 49%;">
+          <span class="pin-name">Academia</span><span class="pin-lv">1</span>
+        </button>
+        <button class="map-pin" data-building="serraria" style="left: 14%; top: 62%;">
+          <span class="pin-name">Serraria</span><span class="pin-lv">1</span>
+        </button>
+        <button class="map-pin" data-building="forja" style="left: 33%; top: 71%;">
+          <span class="pin-name">Forja</span><span class="pin-lv">1</span>
+        </button>
+        <button class="map-pin" data-building="moeda" style="left: 67%; top: 72%;">
+          <span class="pin-name">Casa Moeda</span><span class="pin-lv">1</span>
+        </button>
+        <button class="map-pin" data-building="mina" style="left: 87%; top: 63%;">
+          <span class="pin-name">Mina</span><span class="pin-lv">1</span>
+        </button>
+        <button class="map-pin" data-building="muralha" style="left: 50%; top: 86%;">
+          <span class="pin-name">Muralha</span><span class="pin-lv">1</span>
+        </button>
 
         <div id="floating-layer" class="floating-layer"></div>
       </div>
 
+      <!-- Ações Rápidas de Coleta -->
       <div class="quick-actions">
         <button class="action-btn" data-collect="food">Colher Fazenda</button>
         <button class="action-btn" data-collect="wood">Colher Serraria</button>
@@ -98,6 +126,7 @@
         <button class="action-btn" data-collect="iron">Colher Mina</button>
       </div>
 
+      <!-- Painel de Poder, Exército & Progresso de Obra -->
       <div class="kingdom-dashboard">
         <div class="stat-grid">
           <div class="stat-card">
@@ -126,15 +155,18 @@
       </div>
     </section>
 
+    <!-- ABA 2: CASTELOS & BIOMAS -->
     <section id="tab-castles" class="tab-panel">
       <h2 class="section-title">Castelos &amp; Biomas do Reino</h2>
       <div id="castles-grid" class="castles-grid"></div>
     </section>
 
+    <!-- ABA 3: MAPA DO MUNDO (CHEFE MUNDIAL, HERÓIS & BATALHAS) -->
     <section id="tab-world" class="tab-panel">
       <h2 class="section-title">Terras Fronteiriças</h2>
       <div class="world-frame" id="world-frame">
-        <img src="assets/mapa-mundo-bg.png?v=15" alt="Mapa do Mundo" class="map-bg" data-fallback-base="assets/mapa-mundo-bg" />
+        <img src="assets/mapa-mundo-bg.webp?v=15" alt="Mapa do Mundo" class="map-bg" data-fallback-base="assets/mapa-mundo-bg" />
+        <!-- Camada de Animações Suaves (combate, dragão, bandidos, cortes, rio e moedas) -->
         <canvas id="world-fx-canvas" class="fx-canvas"></canvas>
       </div>
 
@@ -146,7 +178,10 @@
       <button class="action-btn full-btn" id="btn-scout">Enviar Reconhecimento (Ponte Sul)</button>
       <p class="muted-note" id="scout-log">Nenhum batedor em campo no momento.</p>
 
+      <!-- Prévia de Esquadrão (Estilo SLG) -->
       <div id="squad-preview" class="squad-preview"></div>
+
+      <!-- Evento: Chefe Mundial -->
       <h3 class="sub-title">Evento: Chefe Mundial</h3>
       <div id="boss-card" class="feature-card boss-card"></div>
 
@@ -158,6 +193,7 @@
       <div id="battle-log" class="battle-log" hidden></div>
     </section>
 
+    <!-- ABA 4: REINO (MISSÕES, CLÃ & RANKING) -->
     <section id="tab-kingdom" class="tab-panel">
       <h2 class="section-title">Missões &amp; Conquistas</h2>
       <div id="missions-grid" class="missions-grid"></div>
@@ -169,6 +205,7 @@
       <div id="ranking-list" class="ranking-list"></div>
     </section>
 
+    <!-- ABA 5: LOJA REAL -->
     <section id="tab-shop" class="tab-panel">
       <h2 class="section-title">Loja Real &amp; Aceleradores</h2>
       <div class="inventory-strip" id="shop-inventory"></div>
@@ -177,6 +214,7 @@
 
   </main>
 
+  <!-- Gaveta Inferior (Edifício + Quartel + Academia) -->
   <div id="sheet-backdrop" class="sheet-backdrop" hidden>
     <div class="bottom-sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
@@ -192,11 +230,13 @@
       <div id="sheet-costs" class="sheet-costs"></div>
       <button id="sheet-upgrade" class="primary-btn full-btn">Melhorar Estrutura</button>
 
+      <!-- Painel do Quartel -->
       <div id="barracks-panel" class="barracks-panel" hidden>
         <h4 class="sub-title" style="margin-top:14px;">Recrutar Tropas</h4>
         <div id="troop-list" class="troop-list"></div>
       </div>
 
+      <!-- Painel da Academia (Tecnologias) -->
       <div id="academy-panel" class="academy-panel" hidden>
         <h4 class="sub-title" style="margin-top:14px;">Pesquisas Tecnológicas</h4>
         <div id="tech-list" class="troop-list"></div>
@@ -204,6 +244,7 @@
     </div>
   </div>
 
+  <!-- Navegação Inferior Fixa (5 abas com ícones SVG) -->
   <nav class="hud-bottom">
     <button class="nav-btn active" data-tab="citadel">
       <svg class="nav-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10h3V6h2v4h2V5l1-2 1 2v5h2V6h2v4h3v10H4Zm6 0v-4a2 2 0 1 1 4 0v4" fill="currentColor"/></svg>

@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=3" />
+  <link rel="stylesheet" href="style.css?v=4" />
 </head>
 <body>
 
@@ -24,26 +24,11 @@
     </div>
 
     <div class="resource-bar">
-      <div class="res-pill" data-res="food">
-        <span class="res-dot food"></span>
-        <span class="res-val" id="res-food">450</span>
-      </div>
-      <div class="res-pill" data-res="wood">
-        <span class="res-dot wood"></span>
-        <span class="res-val" id="res-wood">420</span>
-      </div>
-      <div class="res-pill" data-res="stone">
-        <span class="res-dot stone"></span>
-        <span class="res-val" id="res-stone">360</span>
-      </div>
-      <div class="res-pill" data-res="iron">
-        <span class="res-dot iron"></span>
-        <span class="res-val" id="res-iron">210</span>
-      </div>
-      <div class="res-pill gold-pill" data-res="gold">
-        <span class="res-dot gold"></span>
-        <span class="res-val" id="res-gold">150</span>
-      </div>
+      <div class="res-pill" data-res="food"><span class="res-dot food"></span><span class="res-val" id="res-food">450</span></div>
+      <div class="res-pill" data-res="wood"><span class="res-dot wood"></span><span class="res-val" id="res-wood">420</span></div>
+      <div class="res-pill" data-res="stone"><span class="res-dot stone"></span><span class="res-val" id="res-stone">360</span></div>
+      <div class="res-pill" data-res="iron"><span class="res-dot iron"></span><span class="res-val" id="res-iron">210</span></div>
+      <div class="res-pill gold-pill" data-res="gold"><span class="res-dot gold"></span><span class="res-val" id="res-gold">150</span></div>
     </div>
   </header>
 
@@ -61,7 +46,6 @@
       <div class="citadel-map" id="citadel-map">
         <img src="assets/cidadela-bg.png" alt="Vale da Cidadela" class="map-bg" />
 
-        <!-- 10 Prédios Clicáveis alinhados à ilustração -->
         <button class="map-pin pin-castle" data-building="fortaleza" style="left: 50%; top: 27%;">
           <span class="pin-name">Fortaleza</span><span class="pin-lv">1</span>
         </button>
@@ -93,7 +77,6 @@
           <span class="pin-name">Muralha</span><span class="pin-lv">1</span>
         </button>
 
-        <!-- Camada de textos flutuantes (+recurso) -->
         <div id="floating-layer" class="floating-layer"></div>
       </div>
 
@@ -105,7 +88,7 @@
         <button class="action-btn" data-collect="iron">Colher Mina</button>
       </div>
 
-      <!-- Painel de Poder & Progresso de Obra -->
+      <!-- Painel de Poder, Exército & Progresso de Obra -->
       <div class="kingdom-dashboard">
         <div class="stat-grid">
           <div class="stat-card">
@@ -113,8 +96,8 @@
             <strong class="stat-value" id="hud-power">1.200</strong>
           </div>
           <div class="stat-card">
-            <span class="stat-label">Cap. de Marcha</span>
-            <strong class="stat-value" id="hud-march">20 tropas</strong>
+            <span class="stat-label">Exército / Marcha</span>
+            <strong class="stat-value" id="hud-march">15 / 20</strong>
           </div>
         </div>
 
@@ -126,6 +109,10 @@
           <div class="progress-track">
             <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
           </div>
+          <div id="speedup-bar" class="speedup-bar" hidden>
+            <button id="btn-use-speedup15" class="mini-gold-btn">Acelerar -15s (<span id="inv-speedup15">0</span>)</button>
+            <button id="btn-use-finish" class="mini-gold-btn">Concluir Agora (<span id="inv-finish">0</span>)</button>
+          </div>
         </div>
       </div>
     </section>
@@ -136,19 +123,39 @@
       <div id="castles-grid" class="castles-grid"></div>
     </section>
 
-    <!-- ABA 3: MAPA DO MUNDO -->
+    <!-- ABA 3: MAPA DO MUNDO (HERÓIS & BATALHAS) -->
     <section id="tab-world" class="tab-panel">
       <h2 class="section-title">Terras Fronteiriças</h2>
       <div class="world-frame">
         <img src="assets/mapa-mundo-bg.png" alt="Mapa do Mundo" class="map-bg" />
       </div>
-      <button class="primary-btn full-btn" id="btn-scout">Enviar Reconhecimento (Ponte Sul)</button>
+
+      <div class="world-summary">
+        <div><span class="stat-label">Poder de Ataque</span><strong class="stat-value" id="world-atk">0</strong></div>
+        <div><span class="stat-label">Tropas Prontas</span><strong class="stat-value" id="world-troops">0</strong></div>
+      </div>
+
+      <button class="action-btn full-btn" id="btn-scout">Enviar Reconhecimento (Ponte Sul)</button>
       <p class="muted-note" id="scout-log">Nenhum batedor em campo no momento.</p>
+
+      <h3 class="sub-title">Comandante de Marcha (Heróis)</h3>
+      <div id="heroes-grid" class="heroes-grid"></div>
+
+      <h3 class="sub-title">Alvos de Batalha</h3>
+      <div id="battles-grid" class="battles-grid"></div>
+      <div id="battle-log" class="battle-log" hidden></div>
+    </section>
+
+    <!-- ABA 4: LOJA REAL -->
+    <section id="tab-shop" class="tab-panel">
+      <h2 class="section-title">Loja Real &amp; Aceleradores</h2>
+      <div class="inventory-strip" id="shop-inventory"></div>
+      <div id="shop-grid" class="shop-grid"></div>
     </section>
 
   </main>
 
-  <!-- Gaveta Inferior (Modal de Edifício) -->
+  <!-- Gaveta Inferior (Modal de Edifício + Recrutamento no Quartel) -->
   <div id="sheet-backdrop" class="sheet-backdrop" hidden>
     <div class="bottom-sheet" role="dialog" aria-modal="true">
       <div class="sheet-handle"></div>
@@ -163,6 +170,12 @@
       <div id="sheet-stats" class="sheet-stats"></div>
       <div id="sheet-costs" class="sheet-costs"></div>
       <button id="sheet-upgrade" class="primary-btn full-btn">Melhorar Estrutura</button>
+
+      <!-- Seção extra exibida apenas quando o prédio for o Quartel -->
+      <div id="barracks-panel" class="barracks-panel" hidden>
+        <h4 class="sub-title" style="margin-top:14px;">Recrutar Tropas</h4>
+        <div id="troop-list" class="troop-list"></div>
+      </div>
     </div>
   </div>
 
@@ -171,8 +184,9 @@
     <button class="nav-btn active" data-tab="citadel">Cidadela</button>
     <button class="nav-btn" data-tab="castles">Castelos</button>
     <button class="nav-btn" data-tab="world">Mundo</button>
+    <button class="nav-btn" data-tab="shop">Loja</button>
   </nav>
 
-  <script src="game.js?v=2"></script>
+  <script src="game.js?v=4"></script>
 </body>
 </html>

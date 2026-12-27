@@ -124,13 +124,43 @@ body {
   overflow: hidden;
   border: 1.5px solid var(--gold-soft);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
-  background: #0d131f;
+  background: linear-gradient(180deg, #1b364f 0%, #2a5436 42%, #1d3c28 100%);
+}
+.world-frame {
+  background: linear-gradient(180deg, #2b1d20 0%, #3d3124 45%, #1d3024 100%);
 }
 
 .map-bg { width: 100%; height: 100%; object-fit: cover; display: block; }
 
+/* Camada Pixel Art 16-bit sobre os mapas (nunca bloqueia cliques nos pinos) */
+.fx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 18;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Micro-tremor de impacto em golpes críticos */
+.fx-shake {
+  animation: fxImpactShake 0.24s linear;
+}
+
+@keyframes fxImpactShake {
+  0%   { transform: translate(0, 0); }
+  20%  { transform: translate(-4px, 2px); }
+  40%  { transform: translate(4px, -2px); }
+  60%  { transform: translate(-3px, -1px); }
+  80%  { transform: translate(3px, 1px); }
+  100% { transform: translate(0, 0); }
+}
+
 .map-pin {
   position: absolute;
+  z-index: 12;
   transform: translate(-50%, -50%);
   background: rgba(11, 15, 24, 0.84);
   backdrop-filter: blur(4px);
@@ -146,10 +176,21 @@ body {
   white-space: nowrap;
   cursor: pointer;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
-  transition: transform 0.12s ease;
+  transition: transform 0.12s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
 
 .map-pin:active { transform: translate(-50%, -50%) scale(0.93); }
+.map-pin.is-upgrading {
+  border-color: #fde047;
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.7), 0 4px 10px rgba(0, 0, 0, 0.55);
+  animation: pinPulse 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes pinPulse {
+  from { box-shadow: 0 0 8px rgba(250, 204, 21, 0.45); }
+  to   { box-shadow: 0 0 18px rgba(250, 204, 21, 0.92); }
+}
+
 .pin-castle {
   background: linear-gradient(135deg, rgba(161, 98, 7, 0.92), rgba(113, 63, 18, 0.94));
   border-color: #fde047;
@@ -166,16 +207,17 @@ body {
 .floating-layer { position: absolute; inset: 0; pointer-events: none; z-index: 22; }
 .float-text {
   position: absolute;
-  font-weight: 700;
-  font-size: 0.9rem;
+  font-weight: 900;
+  font-size: 0.92rem;
   color: #86efac;
-  text-shadow: 0 2px 6px #000;
-  animation: floatUp 1s ease-out forwards;
+  text-shadow: -1.5px -1.5px 0 #160e08, 1.5px -1.5px 0 #160e08, -1.5px 1.5px 0 #160e08, 1.5px 1.5px 0 #160e08, 0 3px 6px rgba(0,0,0,0.85);
+  animation: floatUp 1.05s ease-out forwards;
 }
 
 @keyframes floatUp {
-  from { opacity: 1; transform: translate(-50%, 0); }
-  to { opacity: 0; transform: translate(-50%, -36px); }
+  0%   { opacity: 0; transform: translate(-50%, 6px) scale(0.8); }
+  15%  { opacity: 1; transform: translate(-50%, -2px) scale(1.1); }
+  100% { opacity: 0; transform: translate(-50%, -40px) scale(0.95); }
 }
 
 /* Botões */
@@ -375,6 +417,8 @@ body {
   border: 1px solid var(--gold-soft);
   background-size: cover;
   background-position: center;
+  background-color: #1f293b;
+  background-image: radial-gradient(circle at 35% 30%, #3b4b63, #172030);
   background-repeat: no-repeat;
 }
 
@@ -575,7 +619,7 @@ body {
 .game-toast.error { border-color: var(--danger); color: #fecaca; }
 .game-toast.success { border-color: var(--success); color: #bbf7d0; }
 
-/* Medalhão / Retrato de Herói (SVG + Moldura de Raridade) */
+/* Medalhão / Retrato de Herói (Sprite Pixel Art animado + Fallback SVG) */
 .hero-portrait {
   position: relative;
   width: 46px;
@@ -587,6 +631,7 @@ body {
   place-items: center;
   flex-shrink: 0;
   box-shadow: 0 0 12px rgba(250, 204, 21, 0.35);
+  overflow: visible;
 }
 
 .hero-portrait.rarity-rare {
@@ -605,10 +650,35 @@ body {
   border-radius: 8px;
 }
 
+.hero-portrait.lg {
+  width: 56px;
+  height: 56px;
+  border-radius: 13px;
+}
+
+.hero-portrait svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  border-radius: inherit;
+}
+
+.hero-portrait canvas.portrait-sprite-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  pointer-events: none;
+}
+
 .hero-lv-badge {
   position: absolute;
   bottom: -4px;
   right: -4px;
+  z-index: 2;
   background: #0a0d14;
   border: 1px solid var(--gold);
   color: #fde68a;
@@ -624,7 +694,7 @@ body {
   inset: 0;
   width: 100%;
   height: 100%;
-  z-index: 15;
+  z-index: 14;
   pointer-events: none;
   transition: opacity 0.3s ease;
 }
@@ -722,7 +792,7 @@ body {
   background: #f87171;
 }
 
-/* Herói / Comboio andando sobre a linha */
+/* Mantidos por compatibilidade com classes antigas */
 .hero-march {
   position: absolute;
   z-index: 20;
@@ -732,7 +802,6 @@ body {
   align-items: center;
   gap: 2px;
   pointer-events: none;
-  transition: left 2.2s linear, top 2.2s linear, opacity 0.3s ease;
 }
 
 .hero-march-banner {
@@ -743,58 +812,6 @@ body {
   font-weight: 700;
   padding: 1px 6px;
   border-radius: 999px;
-  white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
-}
-
-.hero-march.attack .hero-march-banner {
-  border-color: rgba(248, 113, 113, 0.75);
-  color: #fecaca;
-}
-
-.hero-march-token {
-  animation: heroBounce 0.4s ease-in-out infinite alternate;
-}
-
-@keyframes heroBounce {
-  from { transform: translateY(0); }
-  to { transform: translateY(-3px); }
-}
-
-/* Bonecos Medievais SVG & Marcha Maior (v=13) */
-.hero-portrait svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.hero-portrait.lg {
-  width: 56px;
-  height: 56px;
-  border-radius: 13px;
-}
-
-.hero-portrait.march-lg {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  border-width: 2.5px;
-}
-
-.hero-march-row {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.hero-convoy-badge {
-  background: rgba(12, 16, 26, 0.92);
-  border: 1px solid rgba(212, 175, 55, 0.65);
-  color: #fde68a;
-  font-size: 0.56rem;
-  font-weight: 700;
-  padding: 2px 5px;
-  border-radius: 7px;
   white-space: nowrap;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.65);
 }

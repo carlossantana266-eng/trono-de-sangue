@@ -89,4 +89,74 @@ body {
 .res-dot.gold { background: #facc15; }
 
 /* Corpo Principal */
-.game-main { padding: 12px
+.game-main { padding: 12px; }
+
+.kingdom-dashboard {
+  display: grid;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.stat-card,
+.build-progress-card {
+  background: var(--surface);
+  border: 1px solid var(--gold-soft);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.stat-card {
+  display: grid;
+  gap: 5px;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+.stat-value {
+  color: #f6e2a1;
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.build-progress-card {
+  display: grid;
+  gap: 10px;
+}
+
+.progress-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.progress-time {
+  color: #f6e2a1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.progress-track {
+  height: 8px;
+  overflow: hidden;
+  background: var(--surface-2);
+  border-radius: 999px;
+}
+
+.progress-fill {
+  width: 0;
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary), var(--success));
+  border-radius: inherit;
+  transition: width 0.3s ease;
+}

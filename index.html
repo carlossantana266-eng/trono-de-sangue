@@ -181,6 +181,30 @@
       gap: 0.75rem;
     }
 
+    .castle-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+      gap: 0.75rem;
+    }
+
+    .castle-card {
+      --castle-ring: var(--border, #cbd5e1);
+      border-color: var(--castle-ring);
+      transition: border-color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .castle-card:has(.castle-radio:checked) {
+      --castle-ring: var(--success, #16a34a);
+      background-color: color-mix(in oklab, var(--success, #16a34a) 9%, var(--background, #f8fafc));
+    }
+
+    @supports not selector(:has(*)) {
+      .castle-card.is-equipped {
+        --castle-ring: var(--success, #16a34a);
+        background-color: color-mix(in oklab, var(--success, #16a34a) 9%, var(--background, #f8fafc));
+      }
+    }
+
     /* Canvas sizing */
     .canvas-stage {
       position: relative;
@@ -498,7 +522,10 @@
             </div>
             <div class="panel-surface px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span class="font-medium text-[var(--muted-foreground)]">Toque em qualquer edifício no vale para gerenciar</span>
-              <span id="citadel-stronghold-cap" class="font-semibold tabular-nums">Fortaleza Nv. 1 • Limite de Obras: Nv. 1</span>
+              <div class="flex flex-wrap items-center gap-2">
+                <span id="citadel-stronghold-cap" class="font-semibold tabular-nums">Fortaleza Nv. 1 • Limite de Obras: Nv. 1</span>
+                <button id="btn-jump-castles" type="button" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] font-semibold hover:opacity-85">🏰 Castelos (6)</button>
+              </div>
             </div>
             <div class="canvas-stage" style="height: clamp(260px, 44dvh, 440px);">
               <canvas id="citadel-canvas" class="game-canvas" aria-label="Mapa visual da Cidadela com 10 construções clicáveis"></canvas>
@@ -525,6 +552,17 @@
             <div class="panel-surface p-3 space-y-2">
               <h2 class="font-royal text-sm font-bold">Estruturas do Reino</h2>
               <div id="buildings-quick-grid" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
+            </div>
+
+            <div id="castles-showcase-card" class="panel-surface p-3.5 space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 class="font-royal text-sm font-bold">🏰 Castelos &amp; Biomas do Reino</h2>
+                  <p class="text-xs text-[var(--muted-foreground)]">Desbloqueie e equipe novos castelos em pixel art para mudar a Cidadela, o bioma e ganhar bônus permanentes.</p>
+                </div>
+                <span id="castle-active-badge" class="text-xs font-bold px-2.5 py-1 rounded border border-[var(--success)] bg-[var(--background)] text-[var(--success)]">🏰 Fortaleza Real</span>
+              </div>
+              <div id="castle-styles-grid" class="castle-grid"></div>
             </div>
           </div>
         </div>
@@ -686,7 +724,7 @@
                 <p class="text-xs text-[var(--muted-foreground)]">Invoque campeões de raridade <strong>Comum a Mítico</strong>. Cópias evoluem Estrelas (★1→★5) e toda a coleção dá bônus passivo!</p>
               </div>
               <div class="flex flex-wrap items-center gap-2 text-xs">
-                <span id="hero-collection-badge" class="font-bold px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] tabular-nums">1 / 12 Heróis</span>
+                <span id="hero-collection-badge" class="font-bold px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--background)] tabular-nums">1 / 20 Heróis</span>
                 <span id="hero-passive-summary" class="font-semibold text-[var(--success)] tabular-nums">+2% Coleção</span>
               </div>
             </div>
@@ -706,7 +744,9 @@
               <div class="flex flex-wrap items-center gap-1 text-xs">
                 <button type="button" data-hero-filter="all" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold">Todos</button>
                 <button type="button" data-hero-filter="unlocked" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold">Meus</button>
+                <button type="button" data-hero-filter="low" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold">Comum/Raro</button>
                 <button type="button" data-hero-filter="high" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold">Épico+</button>
+                <button type="button" data-hero-filter="legend" class="px-2.5 py-1 rounded border border-[var(--border)] bg-[var(--card)] font-semibold">Lendário+</button>
               </div>
             </div>
 
@@ -1111,6 +1151,99 @@
       storm: { id: 'storm', icon: '⚡', name: 'Édito da Tempestade Real',      desc: '+30% Velocidade de Marcha, Obras e Pesquisas.' }
     };
 
+    const CASTLE_STYLES = [
+      {
+        id: 'classic', name: 'Fortaleza Real', icon: '🏰', sprite: 'stronghold',
+        currency: 'gold', price: 0, unlockText: 'Inicial',
+        desc: 'Arquitetura medieval clássica em pedra clara, gramado verde e telhados reais.',
+        bonusText: '+5% Produção global',
+        bonuses: { prodPct: 5 },
+        theme: {
+          skyTop: '#dce7f3', skyTopDark: '#151924', skyBot: '#f3ead9', skyBotDark: '#212534',
+          hillBack: '#c8d6bd', hillBackDark: '#1f2b26',
+          meadow: '#b4c99b', meadowDark: '#223327', meadowAlt: '#a2bc87', meadowAltDark: '#1c2a21',
+          river: '#6ca8cf', riverDark: '#224766', shimLight: '#e0f2fe', shimDark: '#60a5fa',
+          stone: '#d9d2c5', stoneDark: '#3a3f4b', stoneShade: '#b3aa99', stoneShadeDark: '#262a33',
+          wood: '#8c5a32', woodDark: '#5e3c22', roofMain: '#c98a1e', roofSub: '#a83232', tree: 'pine'
+        }
+      },
+      {
+        id: 'glacial', name: 'Bastilha Glacial', icon: '❄️', sprite: 'stronghold_nordic',
+        currency: 'gold', price: 110, freeReqLord: 'lord_varek', unlockText: '110 🪙 ou vença Varek',
+        desc: 'Torres nórdicas de basalto azulado, pinheiros nevados e fosso congelado.',
+        bonusText: '+12% DEF • +6% Cura Hospital',
+        bonuses: { defPct: 12, healPct: 6 },
+        theme: {
+          skyTop: '#bae6fd', skyTopDark: '#0f172a', skyBot: '#e0f2fe', skyBotDark: '#1e293b',
+          hillBack: '#94a3b8', hillBackDark: '#1e293b',
+          meadow: '#dbeafe', meadowDark: '#1e293b', meadowAlt: '#cbd5e1', meadowAltDark: '#334155',
+          river: '#7dd3fc', riverDark: '#0284c7', shimLight: '#ffffff', shimDark: '#bae6fd',
+          stone: '#e2e8f0', stoneDark: '#475569', stoneShade: '#94a3b8', stoneShadeDark: '#1e293b',
+          wood: '#64748b', woodDark: '#475569', roofMain: '#0284c7', roofSub: '#38bdf8', tree: 'snowpine'
+        }
+      },
+      {
+        id: 'elf', name: 'Santuário Élfico', icon: '🌿', sprite: 'stronghold_elf',
+        currency: 'gold', price: 140, unlockText: '140 🪙 Ouro',
+        desc: 'Pináculos esbeltos de mármore branco, vale esmeralda e águas cristalinas.',
+        bonusText: '+18% Produção • +12% Vel. Coleta',
+        bonuses: { prodPct: 18, gatherPct: 12 },
+        theme: {
+          skyTop: '#bbf7d0', skyTopDark: '#064e3b', skyBot: '#ecfccb', skyBotDark: '#14532d',
+          hillBack: '#86efac', hillBackDark: '#065f46',
+          meadow: '#86efac', meadowDark: '#14532d', meadowAlt: '#4ade80', meadowAltDark: '#166534',
+          river: '#2dd4bf', riverDark: '#0f766e', shimLight: '#ccfbf1', shimDark: '#5eead4',
+          stone: '#f1f5f9', stoneDark: '#475569', stoneShade: '#cbd5e1', stoneShadeDark: '#334155',
+          wood: '#65a30d', woodDark: '#3f6212', roofMain: '#15803d', roofSub: '#0d9488', tree: 'pine'
+        }
+      },
+      {
+        id: 'desert', name: 'Cidadela Solar', icon: '☀️', sprite: 'stronghold_sun',
+        currency: 'gold', price: 180, unlockText: '180 🪙 Ouro',
+        desc: 'Cúpulas de ouro solar, palmeiras reais em pixel art e oásis turquesa.',
+        bonusText: '+20% Ouro • +15% Cap. Marcha',
+        bonuses: { goldPct: 20, capPct: 15 },
+        theme: {
+          skyTop: '#fde68a', skyTopDark: '#451a03', skyBot: '#fef3c7', skyBotDark: '#78350f',
+          hillBack: '#eab308', hillBackDark: '#713f12',
+          meadow: '#e7c582', meadowDark: '#5c4318', meadowAlt: '#d4ab62', meadowAltDark: '#473211',
+          river: '#06b6d4', riverDark: '#0e7490', shimLight: '#cffafe', shimDark: '#22d3ee',
+          stone: '#fef3c7', stoneDark: '#785a28', stoneShade: '#d97706', stoneShadeDark: '#451a03',
+          wood: '#a16207', woodDark: '#713f12', roofMain: '#d97706', roofSub: '#ca8a04', tree: 'palm'
+        }
+      },
+      {
+        id: 'obsidian', name: 'Bastião Obsidiana', icon: '🌋', sprite: 'stronghold_obsidian',
+        currency: 'honor', price: 85, unlockText: '85 🏅 Honra',
+        desc: 'Torres vulcânicas negras cercadas por um fosso de lava incandescente.',
+        bonusText: '+18% ATQ • +25% Dano Feras/Boss',
+        bonuses: { atkPct: 18, monsterPct: 25 },
+        theme: {
+          skyTop: '#fecaca', skyTopDark: '#2a0808', skyBot: '#fed7aa', skyBotDark: '#450a0a',
+          hillBack: '#78716c', hillBackDark: '#1c1917',
+          meadow: '#a8a29e', meadowDark: '#1c1917', meadowAlt: '#78716c', meadowAltDark: '#292524',
+          river: '#f97316', riverDark: '#ea580c', shimLight: '#fef08a', shimDark: '#facc15',
+          stone: '#57534e', stoneDark: '#3f3f46', stoneShade: '#27272a', stoneShadeDark: '#18181b',
+          wood: '#44403c', woodDark: '#292524', roofMain: '#dc2626', roofSub: '#f97316', tree: 'deadtree'
+        }
+      },
+      {
+        id: 'celestial', name: 'Palácio Celestial', icon: '🏛️', sprite: 'stronghold_celestial',
+        currency: 'gold', price: 300, freeReqThrone: true, unlockText: '300 🪙 ou Trono de Sangue',
+        desc: 'Santuário estelar dos antigos soberanos em alabastro, safira e ouro.',
+        bonusText: '+15% ATQ/DEF/Prod • +20% Obras/Pesq.',
+        bonuses: { atkPct: 15, defPct: 15, prodPct: 15, buildPct: 20, resPct: 20 },
+        theme: {
+          skyTop: '#ddd6fe', skyTopDark: '#1e1b4b', skyBot: '#e0e7ff', skyBotDark: '#312e81',
+          hillBack: '#a5b4fc', hillBackDark: '#312e81',
+          meadow: '#c7d2fe', meadowDark: '#1e1b4b', meadowAlt: '#a5b4fc', meadowAltDark: '#312e81',
+          river: '#38bdf8', riverDark: '#0369a1', shimLight: '#f0f9ff', shimDark: '#7dd3fc',
+          stone: '#f8fafc', stoneDark: '#475569', stoneShade: '#cbd5e1', stoneShadeDark: '#1e293b',
+          wood: '#6366f1', woodDark: '#4338ca', roofMain: '#4f46e5', roofSub: '#eab308', tree: 'pine'
+        }
+      }
+    ];
+
     const HERO_RARITIES = {
       comum:    { id: 'comum',    order: 0, label: 'Comum',    color: '#94a3b8', rate: 42, epicRate: 0,  passivePct: 1 },
       incomum:  { id: 'incomum',  order: 1, label: 'Incomum',  color: '#16a34a', rate: 26, epicRate: 0,  passivePct: 2 },
@@ -1121,33 +1254,50 @@
     };
 
     const HERO_ROSTER = [
-      { id: 'aldric',    name: 'Lorde Aldric',      rarity: 'incomum',  role: 'Comandante',  skillName: 'Vontade da Coroa',  skillDesc: '+8% DEF e +8% Produção global',     armor: '#475569', cloak: '#2563eb', trim: '#eab308', hair: '#92400e', hat: 'circlet', bonuses: { defPct: 8, prodPct: 8 } },
-      { id: 'breno',     name: 'Breno Machado',     rarity: 'comum',    role: 'Pioneiro',    skillName: 'Fartura da Floresta', skillDesc: '+12% Produção e +10% Coleta',    armor: '#78350f', cloak: '#15803d', trim: '#cbd5e1', hair: '#451a03', hat: 'hood',    bonuses: { prodPct: 12, gatherPct: 10 } },
-      { id: 'vespera',   name: 'Vespera Falcão',    rarity: 'comum',    role: 'Batedora',    skillName: 'Passo Veloz',       skillDesc: '+10% ATQ e +14% Vel. Marcha',      armor: '#3f6212', cloak: '#1e293b', trim: '#94a3b8', hair: '#f59e0b', hat: 'hood',    bonuses: { atkPct: 10, marchPct: 14 } },
-      { id: 'merek',     name: 'Merek Alvenar',     rarity: 'incomum',  role: 'Engenheiro',  skillName: 'Mãos de Granito',   skillDesc: '+15% Vel. Obras e +12% Carga',     armor: '#57534e', cloak: '#b45309', trim: '#fbbf24', hair: '#d6d3d1', hat: 'helm',    bonuses: { buildPct: 15, gatherPct: 12 } },
-      { id: 'lyra',      name: 'Lyra da Lua',       rarity: 'raro',     role: 'Caçadora',    skillName: 'Flecha Lunar',      skillDesc: '+16% ATQ e +20% Dano Monstros',    armor: '#1e3a8a', cloak: '#0f172a', trim: '#93c5fd', hair: '#e2e8f0', hat: 'circlet', bonuses: { atkPct: 16, monsterPct: 20 } },
-      { id: 'gareth',    name: 'Sir Gareth Prata',  rarity: 'raro',     role: 'Cavaleiro',   skillName: 'Carga Templária',   skillDesc: '+18% ATQ e +14% Cap. Marcha',      armor: '#94a3b8', cloak: '#1d4ed8', trim: '#f8fafc', hair: '#78350f', hat: 'helm',    bonuses: { atkPct: 18, capPct: 14 } },
-      { id: 'seraphina', name: 'Seraphina Arcana',  rarity: 'raro',     role: 'Estratega',   skillName: 'Selo Alquímico',    skillDesc: '+20% Pesquisa e +12% Taxa Mercado', armor: '#312e81', cloak: '#2563eb', trim: '#38bdf8', hair: '#7c2d12', hat: 'wizard',  bonuses: { resPct: 20, marketPct: 12 } },
-      { id: 'thorin',    name: 'Thorin Muralha',    rarity: 'epico',    role: 'Paladino',    skillName: 'Égide Indestrutível', skillDesc: '+22% DEF, +16% ATQ e +18% Rali', armor: '#581c87', cloak: '#7e22ce', trim: '#facc15', hair: '#ea580c', hat: 'helm',    bonuses: { defPct: 22, atkPct: 16, rallyPct: 18 } },
-      { id: 'nyx',       name: 'Nyx Sombra Real',   rarity: 'epico',    role: 'Assassina',   skillName: 'Emboscada Letal',   skillDesc: '+24% ATQ e +20% Golpe Espião',     armor: '#1e1b4b', cloak: '#6b21a8', trim: '#e879f9', hair: '#1e293b', hat: 'hood',    bonuses: { atkPct: 24, spyPct: 20 } },
-      { id: 'aurelia',   name: 'Rainha Aurélia',    rarity: 'lendario', role: 'Soberana',    skillName: 'Aura Dourada',      skillDesc: '+28% Produção e +22% ATQ/DEF',     armor: '#b45309', cloak: '#d97706', trim: '#fef08a', hair: '#fde047', hat: 'crown',   bonuses: { prodPct: 28, atkPct: 22, defPct: 22 } },
-      { id: 'drakon',    name: 'Drakon Abissal',    rarity: 'lendario', role: 'Matador',     skillName: 'Chama Dracônica',   skillDesc: '+26% ATQ e +35% Dano Boss/Monstro', armor: '#7c2d12', cloak: '#b45309', trim: '#f97316', hair: '#0f172a', hat: 'crown',   bonuses: { atkPct: 26, monsterPct: 35 } },
-      { id: 'ignis',     name: 'Imperador Ignis',   rarity: 'mitico',   role: 'Deus Guerra', skillName: 'Trono Carmesim',    skillDesc: '+36% ATQ/DEF, +28% Cap. e +30% Rali', armor: '#7f1d1d', cloak: '#dc2626', trim: '#facc15', hair: '#fef2f2', hat: 'crown', bonuses: { atkPct: 36, defPct: 36, capPct: 28, rallyPct: 30 } }
+      { id: 'aldric',    name: 'Lorde Aldric',          rarity: 'incomum',  role: 'Comandante',     skillName: 'Vontade da Coroa',    skillDesc: '+8% DEF e +8% Produção global',         armor: '#475569', cloak: '#2563eb', trim: '#eab308', hair: '#92400e', hat: 'circlet', bonuses: { defPct: 8, prodPct: 8 } },
+      { id: 'breno',     name: 'Breno Machado',         rarity: 'comum',    role: 'Pioneiro',       skillName: 'Fartura da Floresta', skillDesc: '+12% Produção e +10% Coleta',          armor: '#78350f', cloak: '#15803d', trim: '#cbd5e1', hair: '#451a03', hat: 'hood',    bonuses: { prodPct: 12, gatherPct: 10 } },
+      { id: 'vespera',   name: 'Vespera Falcão',        rarity: 'comum',    role: 'Batedora',       skillName: 'Passo Veloz',         skillDesc: '+10% ATQ e +14% Vel. Marcha',          armor: '#3f6212', cloak: '#1e293b', trim: '#94a3b8', hair: '#f59e0b', hat: 'hood',    bonuses: { atkPct: 10, marchPct: 14 } },
+      { id: 'cedric',    name: 'Cedric Ferreiro',       rarity: 'comum',    role: 'Ferreiro',       skillName: 'Chama da Bigorna',    skillDesc: '+10% Produção e +10% Vel. Obras',      armor: '#57534e', cloak: '#9a3412', trim: '#f59e0b', hair: '#292524', hat: 'helm',    bonuses: { prodPct: 10, buildPct: 10 } },
+      { id: 'merek',     name: 'Merek Alvenar',         rarity: 'incomum',  role: 'Engenheiro',     skillName: 'Mãos de Granito',     skillDesc: '+15% Vel. Obras e +12% Carga',         armor: '#57534e', cloak: '#b45309', trim: '#fbbf24', hair: '#d6d3d1', hat: 'helm',    bonuses: { buildPct: 15, gatherPct: 12 } },
+      { id: 'kael',      name: 'Kael Arqueiro',         rarity: 'incomum',  role: 'Atirador',       skillName: 'Chuva de Flechas',    skillDesc: '+12% ATQ e +12% Vel. Marcha',          armor: '#166534', cloak: '#14532d', trim: '#fde047', hair: '#78350f', hat: 'hood',    bonuses: { atkPct: 12, marchPct: 12 } },
+      { id: 'freya',     name: 'Freya das Geadas',      rarity: 'incomum',  role: 'Escudeira',      skillName: 'Muralha Nórdica',     skillDesc: '+14% DEF e +10% Dano Monstros',        armor: '#334155', cloak: '#0284c7', trim: '#e2e8f0', hair: '#fef08a', hat: 'viking',  bonuses: { defPct: 14, monsterPct: 10 } },
+      { id: 'lyra',      name: 'Lyra da Lua',           rarity: 'raro',     role: 'Caçadora',       skillName: 'Flecha Lunar',        skillDesc: '+16% ATQ e +20% Dano Monstros',        armor: '#1e3a8a', cloak: '#0f172a', trim: '#93c5fd', hair: '#e2e8f0', hat: 'circlet', bonuses: { atkPct: 16, monsterPct: 20 } },
+      { id: 'gareth',    name: 'Sir Gareth Prata',      rarity: 'raro',     role: 'Cavaleiro',      skillName: 'Carga Templária',     skillDesc: '+18% ATQ e +14% Cap. Marcha',          armor: '#94a3b8', cloak: '#1d4ed8', trim: '#f8fafc', hair: '#78350f', hat: 'helm',    bonuses: { atkPct: 18, capPct: 14 } },
+      { id: 'seraphina', name: 'Seraphina Arcana',      rarity: 'raro',     role: 'Estratega',      skillName: 'Selo Alquímico',      skillDesc: '+20% Pesquisa e +12% Taxa Mercado',    armor: '#312e81', cloak: '#2563eb', trim: '#38bdf8', hair: '#7c2d12', hat: 'wizard',  bonuses: { resPct: 20, marketPct: 12 } },
+      { id: 'tariq',     name: 'Tariq das Dunas',       rarity: 'raro',     role: 'Mercador',       skillName: 'Rota do Ouro',        skillDesc: '+18% Produção, +16% Mercado e Coleta', armor: '#b45309', cloak: '#0e7490', trim: '#facc15', hair: '#1c1917', hat: 'turban',  bonuses: { prodPct: 18, marketPct: 16, gatherPct: 12 } },
+      { id: 'thorin',    name: 'Thorin Muralha',        rarity: 'epico',    role: 'Paladino',       skillName: 'Égide Indestrutível', skillDesc: '+22% DEF, +16% ATQ e +18% Rali',       armor: '#581c87', cloak: '#7e22ce', trim: '#facc15', hair: '#ea580c', hat: 'helm',    bonuses: { defPct: 22, atkPct: 16, rallyPct: 18 } },
+      { id: 'nyx',       name: 'Nyx Sombra Real',       rarity: 'epico',    role: 'Assassina',      skillName: 'Emboscada Letal',     skillDesc: '+24% ATQ e +20% Golpe Espião',         armor: '#1e1b4b', cloak: '#6b21a8', trim: '#e879f9', hair: '#1e293b', hat: 'hood',    bonuses: { atkPct: 24, spyPct: 20 } },
+      { id: 'sylphie',   name: 'Sylphie Vento Prata',   rarity: 'epico',    role: 'Patrulheira',    skillName: 'Sopro Élfico',        skillDesc: '+22% Marcha, +20% Produção e Coleta',  armor: '#065f46', cloak: '#0f766e', trim: '#a7f3d0', hair: '#f1f5f9', hat: 'circlet', bonuses: { marchPct: 22, prodPct: 20, gatherPct: 18 } },
+      { id: 'malakor_h', name: 'Malakor Renegado',      rarity: 'epico',    role: 'Cav. Sombrio',   skillName: 'Lâmina do Eclipse',   skillDesc: '+24% ATQ, +18% Dano Feras e +15% Cap.', armor: '#27272a', cloak: '#7f1d1d', trim: '#f97316', hair: '#09090b', hat: 'horned',  bonuses: { atkPct: 24, monsterPct: 18, capPct: 15 } },
+      { id: 'aurelia',   name: 'Rainha Aurélia',        rarity: 'lendario', role: 'Soberana',       skillName: 'Aura Dourada',        skillDesc: '+28% Produção e +22% ATQ/DEF',         armor: '#b45309', cloak: '#d97706', trim: '#fef08a', hair: '#fde047', hat: 'crown',   bonuses: { prodPct: 28, atkPct: 22, defPct: 22 } },
+      { id: 'drakon',    name: 'Drakon Abissal',        rarity: 'lendario', role: 'Matador',        skillName: 'Chama Dracônica',     skillDesc: '+26% ATQ e +35% Dano Boss/Monstro',    armor: '#7c2d12', cloak: '#b45309', trim: '#f97316', hair: '#0f172a', hat: 'horned',  bonuses: { atkPct: 26, monsterPct: 35 } },
+      { id: 'valeria',   name: 'Valéria Aegis Dourada', rarity: 'lendario', role: 'Arquiduquesa',   skillName: 'Juramento Real',      skillDesc: '+28% DEF, +24% Rali e +22% Obras',     armor: '#ca8a04', cloak: '#1d4ed8', trim: '#fef9c3', hair: '#fffbeb', hat: 'crown',   bonuses: { defPct: 28, rallyPct: 24, buildPct: 22 } },
+      { id: 'ignis',     name: 'Imperador Ignis',       rarity: 'mitico',   role: 'Deus Guerra',    skillName: 'Trono Carmesim',      skillDesc: '+36% ATQ/DEF, +28% Cap. e +30% Rali',  armor: '#7f1d1d', cloak: '#dc2626', trim: '#facc15', hair: '#fef2f2', hat: 'crown',   bonuses: { atkPct: 36, defPct: 36, capPct: 28, rallyPct: 30 } },
+      { id: 'aetherion', name: 'Aetherion Astral',      rarity: 'mitico',   role: 'Arcano Supremo', skillName: 'Domínio Celestial',   skillDesc: '+34% Produção, +32% ATQ/DEF e +30% Pesq.', armor: '#312e81', cloak: '#4f46e5', trim: '#38bdf8', hair: '#e0f2fe', hat: 'crown',   bonuses: { prodPct: 34, atkPct: 32, defPct: 32, resPct: 30, monsterPct: 35 } }
     ];
 
     const SHOP_ITEMS = [
-      { id: 'scroll_summon', cat: 'heroes',  icon: '📜', name: 'Pergaminho de Invocação', currency: 'gold',  price: 55,  desc: 'Invoca 1 Herói aleatório (Comum a Mítico) no Salão.' },
-      { id: 'seal_pantheon', cat: 'heroes',  icon: '💠', name: 'Selo do Panteão',         currency: 'gold',  price: 165, desc: 'Invoca 1 Herói Épico, Lendário ou Mítico garantido!' },
-      { id: 'hero_tome',     cat: 'heroes',  icon: '📘', name: 'Grimório do Soberano',    currency: 'gold',  price: 45,  desc: 'Ao usar, concede +260 XP para o Herói subir de nível.' },
-      { id: 'speed_pack',    cat: 'accel',   icon: '⏳', name: 'Pacote Acelerador (3x)',  currency: 'gold',  price: 40,  desc: 'Adiciona +3 Aceleradores de 30s para obras e Academia.' },
-      { id: 'chrono_3m',     cat: 'accel',   icon: '⌛', name: 'Ampulheta Suprema',       currency: 'gold',  price: 75,  desc: 'Reduz 3 min (180s) de todas as obras e pesquisa ativas.' },
-      { id: 'elixir_energy', cat: 'accel',   icon: '⚡', name: 'Elixir do Caçador',       currency: 'gold',  price: 35,  desc: 'Restaura +55 de Energia para caçar Monstros e Chefes.' },
-      { id: 'war_banner',    cat: 'war',     icon: '🚩', name: 'Estandarte Sangrento',    currency: 'gold',  price: 65,  desc: 'Buff por 3 min: +25% Ataque e Defesa em todas as batalhas!' },
-      { id: 'rally_horn',    cat: 'war',     icon: '📯', name: 'Corneta da Ordem',        currency: 'honor', price: 35,  desc: 'Zera recarga do Rali e dá +25% Vel. Marcha por 3 min!' },
-      { id: 'peace_scroll',  cat: 'war',     icon: '🛡️', name: 'Égide de Paz (8m)',       currency: 'honor', price: 25,  desc: 'Estende o Escudo da Paz em +8 minutos contra invasões.' },
-      { id: 'harvest_seal',  cat: 'economy', icon: '🌾', name: 'Bênção da Colheita',      currency: 'gold',  price: 50,  desc: 'Buff por 3 min: +40% na produção de todos os recursos!' },
-      { id: 'forge_chest',   cat: 'economy', icon: '🧰', name: 'Baú de Forja Épico',      currency: 'gold',  price: 80,  desc: 'Abre materiais raros: Aço Negro, Escama e Cristal Arcano.' },
-      { id: 'tavern_pouch',  cat: 'economy', icon: '🎡', name: 'Bolsa de 3 Fichas',       currency: 'gold',  price: 65,  desc: 'Concede 3 Fichas com desconto para girar a Roleta.' }
+      { id: 'scroll_summon',      cat: 'heroes',  icon: '📜', name: 'Pergaminho de Invocação',  currency: 'gold',  price: 55,  desc: 'Invoca 1 Herói aleatório (Comum a Mítico) no Salão.' },
+      { id: 'seal_pantheon',      cat: 'heroes',  icon: '💠', name: 'Selo do Panteão',          currency: 'gold',  price: 165, desc: 'Invoca 1 Herói Épico, Lendário ou Mítico garantido!' },
+      { id: 'hero_tome',          cat: 'heroes',  icon: '📘', name: 'Grimório do Soberano',     currency: 'gold',  price: 45,  desc: 'Ao usar, concede +260 XP para o Herói subir de nível.' },
+      { id: 'mythic_relic',       cat: 'heroes',  icon: '👑', name: 'Relíquia Estelar',         currency: 'honor', price: 95,  desc: 'Invoca 1 Herói Épico+ garantido e concede +450 XP!' },
+      { id: 'star_crystal',       cat: 'heroes',  icon: '🌟', name: 'Fragmento Estelar',        currency: 'gold',  price: 120, desc: 'Concede +1 cópia direta para despertar o Líder ativo.' },
+      { id: 'speed_pack',         cat: 'accel',   icon: '⏳', name: 'Pacote Acelerador (3x)',   currency: 'gold',  price: 40,  desc: 'Adiciona +3 Aceleradores de 30s para obras e Academia.' },
+      { id: 'chrono_3m',          cat: 'accel',   icon: '⌛', name: 'Ampulheta Suprema (3m)',   currency: 'gold',  price: 75,  desc: 'Reduz 3 min (180s) de todas as obras e pesquisa ativas.' },
+      { id: 'chrono_15m',         cat: 'accel',   icon: '⏰', name: 'Relógio Real (15m)',       currency: 'gold',  price: 150, desc: 'Reduz 15 min (900s) de obras, pesquisa e treino!' },
+      { id: 'elixir_energy',      cat: 'accel',   icon: '⚡', name: 'Elixir do Caçador',        currency: 'gold',  price: 35,  desc: 'Restaura +55 de Energia para caçar Monstros e Chefes.' },
+      { id: 'royal_feast',        cat: 'accel',   icon: '🍖', name: 'Banquete do Rei',          currency: 'honor', price: 45,  desc: 'Restaura +100 Energia e adiciona +1.200 Comida ao reino!' },
+      { id: 'war_banner',         cat: 'war',     icon: '🚩', name: 'Estandarte Sangrento',     currency: 'gold',  price: 65,  desc: 'Buff por 3 min: +25% Ataque e Defesa em todas as batalhas!' },
+      { id: 'rally_horn',         cat: 'war',     icon: '📯', name: 'Corneta da Ordem',         currency: 'honor', price: 35,  desc: 'Zera recarga do Rali e dá +25% Vel. Marcha por 3 min!' },
+      { id: 'peace_scroll',       cat: 'war',     icon: '🛡️', name: 'Égide de Paz (8m)',        currency: 'honor', price: 25,  desc: 'Estende o Escudo da Paz em +8 minutos contra invasões.' },
+      { id: 'mercenary_contract', cat: 'war',     icon: '⚔️', name: 'Contrato Mercenário T2',   currency: 'gold',  price: 90,  desc: 'Recruta imediatamente +10 Alabardeiros e +8 Besteiros T2!' },
+      { id: 'dragon_fire',        cat: 'war',     icon: '🔥', name: 'Fogo Dracônico (3m)',      currency: 'gold',  price: 130, desc: 'Buff 3 min: +40% Dano Monstros/Boss e +20% Saque!' },
+      { id: 'stone_bastion',      cat: 'war',     icon: '🧱', name: 'Baluarte de Ferro (4m)',   currency: 'honor', price: 55,  desc: 'Buff 4 min: +35% DEF e cura todos os feridos do Hospital!' },
+      { id: 'harvest_seal',       cat: 'economy', icon: '🌾', name: 'Bênção da Colheita',       currency: 'gold',  price: 50,  desc: 'Buff por 3 min: +40% na produção de todos os recursos!' },
+      { id: 'forge_chest',        cat: 'economy', icon: '🧰', name: 'Baú de Forja Épico',       currency: 'gold',  price: 80,  desc: 'Abre materiais raros: Aço Negro, Escama e Cristal Arcano.' },
+      { id: 'tavern_pouch',       cat: 'economy', icon: '🎡', name: 'Bolsa de 3 Fichas',        currency: 'gold',  price: 65,  desc: 'Concede 3 Fichas com desconto para girar a Roleta.' },
+      { id: 'royal_treasury',     cat: 'economy', icon: '💰', name: 'Arca Real do Tesouro',     currency: 'honor', price: 60,  desc: 'Abre +1.400 Comida/Mad., +1.200 Pedra, +1.000 Ferro e +1 Ficha!' },
+      { id: 'vip_scroll',         cat: 'economy', icon: '💎', name: 'Pergaminho Nobre VIP',     currency: 'gold',  price: 110, desc: 'Concede +150 Pontos VIP instantâneos para desbloquear filas!' }
     ];
 
     const WHEEL_PRIZES = [
@@ -1353,7 +1503,7 @@
     function createInitialState() {
       const now = Date.now();
       return {
-        version: 3,
+        version: 4,
         kingdomName: 'Trono de Sangue',
         heroName: 'Lorde Aldric',
         resources: { food: 480, wood: 480, stone: 360, iron: 260, gold: 130 },
@@ -1368,6 +1518,10 @@
         buildings: {
           stronghold: 1, farm: 1, lumber: 1, quarry: 1, iron: 1,
           mint: 1, barracks: 1, academy: 1, forge: 1, wall: 1
+        },
+        castles: {
+          activeId: 'classic',
+          unlocked: { classic: true }
         },
         buildQueue: [], // { buildingId, targetLv, totalSec, remainSec, helped }
         trainQueue: [], // { troopId, count, totalSec, remainSec }
@@ -1385,7 +1539,7 @@
           owned: { aldric: { stars: 1, shards: 0 } }
         },
         inventory: { scroll_summon: 1, forge_chest: 1 },
-        activeBuffs: { warBannerSec: 0, harvestSec: 0, marchHornSec: 0 },
+        activeBuffs: { warBannerSec: 0, harvestSec: 0, marchHornSec: 0, dragonFireSec: 0, ironBastionSec: 0 },
         vip: { points: 0, dailyCooldown: 0 },
         activeEdict: 'war',
         talents: {
@@ -1430,6 +1584,10 @@
           ...parsed,
           resources: { ...base.resources, ...(parsed.resources || {}) },
           buildings: { ...base.buildings, ...(parsed.buildings || {}) },
+          castles: {
+            activeId: parsed.castles?.activeId || base.castles.activeId,
+            unlocked: { ...base.castles.unlocked, ...(parsed.castles?.unlocked || {}) }
+          },
           troops: { ...base.troops, ...(parsed.troops || {}) },
           wounded: { ...(parsed.wounded || {}) },
           hero: { ...base.hero, ...(parsed.hero || {}) },
@@ -1486,6 +1644,21 @@
     // =========================================================================
     function getTechLv(s, id) { return s.techs[id] || 0; }
     function getTalentLv(s, id) { return s.talents[id] || 0; }
+    function getCastleDef(id) {
+      return CASTLE_STYLES.find((c) => c.id === id) || CASTLE_STYLES[0];
+    }
+    function isCastleUnlocked(s, cDef) {
+      if (!cDef) return false;
+      if (s?.castles?.unlocked?.[cDef.id]) return true;
+      if (cDef.freeReqLord && s?.conqueredLords?.includes(cDef.freeReqLord)) return true;
+      if (cDef.freeReqThrone && hasThroneCrown(s)) return true;
+      return false;
+    }
+    function getCastleBonuses(s) {
+      const activeId = s?.castles?.activeId || 'classic';
+      const cDef = getCastleDef(activeId);
+      return cDef.bonuses || {};
+    }
     function getHeroDef(id) {
       return HERO_ROSTER.find((h) => h.id === id) || HERO_ROSTER[0];
     }
@@ -1619,11 +1792,13 @@
       const vip = getVipInfo(s).cur;
       const edict = getActiveEdict(s);
       const heroB = getHeroBonuses(s);
+      const casB = getCastleBonuses(s);
       const econTalent = 1 + getTalentLv(s, 'econ_harvest') * 0.12;
       const relicBonus = 1 + getGearBonus(s, 'relic') / 100;
       const allyBonus = 1 + (s.alliance.lv - 1) * 0.04;
       const vipBonus = 1 + vip.prodPct / 100;
-      const heroBonus = 1 + heroB.prodPct / 100;
+      const heroBonus = 1 + (heroB.prodPct + (casB.prodPct || 0)) / 100;
+      const goldMult = 1 + (casB.goldPct || 0) / 100;
       const buffBonus = (s.activeBuffs?.harvestSec || 0) > 0 ? 1.40 : 1.0;
       const edictBonus = edict && edict.id === 'econ' ? 1.35 : 1.0;
       const agri = 1 + getTechLv(s, 'agri') * 0.15;
@@ -1634,7 +1809,7 @@
         wood:  Math.round(36 * Math.pow(1.36, s.buildings.lumber - 1) * mining * globalMult),
         stone: Math.round(28 * Math.pow(1.36, s.buildings.quarry - 1) * mining * globalMult),
         iron:  Math.round(24 * Math.pow(1.36, s.buildings.iron - 1) * mining * globalMult),
-        gold:  Math.round(8  * Math.pow(1.30, s.buildings.mint - 1) * mining * globalMult)
+        gold:  Math.round(8  * Math.pow(1.30, s.buildings.mint - 1) * mining * globalMult * goldMult)
       };
     }
 
@@ -1642,13 +1817,15 @@
       const vip = getVipInfo(s).cur;
       const edict = getActiveEdict(s);
       const heroB = getHeroBonuses(s);
-      return 1 + getTalentLv(s, 'econ_builder') * 0.10 + getTechLv(s, 'mason') * 0.12 + (s.alliance.lv - 1) * 0.04 + vip.speedPct / 100 + heroB.buildPct / 100 + (edict?.id === 'storm' ? 0.30 : 0);
+      const casB = getCastleBonuses(s);
+      return 1 + getTalentLv(s, 'econ_builder') * 0.10 + getTechLv(s, 'mason') * 0.12 + (s.alliance.lv - 1) * 0.04 + vip.speedPct / 100 + heroB.buildPct / 100 + (casB.buildPct || 0) / 100 + (edict?.id === 'storm' ? 0.30 : 0);
     }
     function getResearchSpeedMult(s) {
       const vip = getVipInfo(s).cur;
       const edict = getActiveEdict(s);
       const heroB = getHeroBonuses(s);
-      return 1 + getTalentLv(s, 'econ_scholar') * 0.12 + (s.alliance.lv - 1) * 0.04 + vip.speedPct / 100 + heroB.resPct / 100 + (edict?.id === 'storm' ? 0.30 : 0);
+      const casB = getCastleBonuses(s);
+      return 1 + getTalentLv(s, 'econ_scholar') * 0.12 + (s.alliance.lv - 1) * 0.04 + vip.speedPct / 100 + heroB.resPct / 100 + (casB.resPct || 0) / 100 + (edict?.id === 'storm' ? 0.30 : 0);
     }
     function getTrainSpeedMult(s) {
       const vip = getVipInfo(s).cur;
@@ -1663,13 +1840,15 @@
     }
     function getGatherSpeedMult(s) {
       const heroB = getHeroBonuses(s);
-      return 1 + getTalentLv(s, 'econ_caravan') * 0.18 + heroB.gatherPct / 100;
+      const casB = getCastleBonuses(s);
+      return 1 + getTalentLv(s, 'econ_caravan') * 0.18 + heroB.gatherPct / 100 + (casB.gatherPct || 0) / 100;
     }
     function getMarchCapacity(s) {
       const vip = getVipInfo(s).cur;
       const heroB = getHeroBonuses(s);
+      const casB = getCastleBonuses(s);
       const base = 30 + s.buildings.stronghold * 20;
-      const mult = 1 + getTechLv(s, 'logistics') * 0.25 + getTalentLv(s, 'war_command') * 0.15 + getGearBonus(s, 'helm') / 100 + vip.marchCapPct / 100 + heroB.capPct / 100;
+      const mult = 1 + getTechLv(s, 'logistics') * 0.25 + getTalentLv(s, 'war_command') * 0.15 + getGearBonus(s, 'helm') / 100 + vip.marchCapPct / 100 + heroB.capPct / 100 + (casB.capPct || 0) / 100;
       return Math.round(base * mult);
     }
     function getMaxMarches(s) {
@@ -1682,7 +1861,8 @@
       return getVipInfo(s).cur.freeSec;
     }
     function getHospitalSaveRate(s) {
-      return Math.min(0.92, 0.63 + s.buildings.wall * 0.02 + getTechLv(s, 'medicine') * 0.04);
+      const casB = getCastleBonuses(s);
+      return Math.min(0.95, 0.63 + s.buildings.wall * 0.02 + getTechLv(s, 'medicine') * 0.04 + (casB.healPct || 0) / 100);
     }
     function getMarketRatePct(s) {
       const vip = getVipInfo(s).cur;
@@ -1766,7 +1946,8 @@
       for (const m of s.marches) tPower += getTroopPowerMap(m.troops);
       let techPower = 0;
       for (const lv of Object.values(s.techs)) techPower += lv * 95;
-      const heroPower = s.hero.lv * 120 + getHeroPowerScore(s) + Object.values(s.gear).reduce((acc, v) => acc + v * 140, 0) + (getVipInfo(s).cur.lv - 1) * 180;
+      const castlePower = CASTLE_STYLES.reduce((acc, c) => acc + (isCastleUnlocked(s, c) ? 250 : 0), 0);
+      const heroPower = s.hero.lv * 120 + getHeroPowerScore(s) + Object.values(s.gear).reduce((acc, v) => acc + v * 140, 0) + (getVipInfo(s).cur.lv - 1) * 180 + castlePower;
       return Math.round(bPower + tPower + techPower + heroPower);
     }
 
@@ -1915,13 +2096,17 @@
         const vip = getVipInfo(s).cur;
         const edict = getActiveEdict(s);
         const heroB = getHeroBonuses(s);
+        const casB = getCastleBonuses(s);
         const edictWar = edict && edict.id === 'war' ? 0.20 : 0;
         const bannerWar = (s.activeBuffs?.warBannerSec || 0) > 0 ? 0.25 : 0;
-        atkMult += getTechLv(s, 'weapons') * 0.10 + getTalentLv(s, 'war_fury') * 0.08 + getGearBonus(s, 'weapon') / 100 + (s.alliance.lv - 1) * 0.04 + vip.atkDefPct / 100 + heroB.atkPct / 100 + edictWar + bannerWar;
-        defMult += getTechLv(s, 'armor') * 0.10 + getTalentLv(s, 'war_command') * 0.06 + getGearBonus(s, 'armor') / 100 + (s.alliance.lv - 1) * 0.04 + vip.atkDefPct / 100 + heroB.defPct / 100 + edictWar + bannerWar;
+        const dragonBuff = (s.activeBuffs?.dragonFireSec || 0) > 0 ? 0.40 : 0;
+        const bastionDef = (s.activeBuffs?.ironBastionSec || 0) > 0 ? 0.35 : 0;
+        const dragonLoad = (s.activeBuffs?.dragonFireSec || 0) > 0 ? 0.20 : 0;
+        atkMult += getTechLv(s, 'weapons') * 0.10 + getTalentLv(s, 'war_fury') * 0.08 + getGearBonus(s, 'weapon') / 100 + (s.alliance.lv - 1) * 0.04 + vip.atkDefPct / 100 + heroB.atkPct / 100 + (casB.atkPct || 0) / 100 + edictWar + bannerWar;
+        defMult += getTechLv(s, 'armor') * 0.10 + getTalentLv(s, 'war_command') * 0.06 + getGearBonus(s, 'armor') / 100 + (s.alliance.lv - 1) * 0.04 + vip.atkDefPct / 100 + heroB.defPct / 100 + (casB.defPct || 0) / 100 + edictWar + bannerWar + bastionDef;
         hpMult  += getTechLv(s, 'armor') * 0.10 + getGearBonus(s, 'armor') / 100;
-        if (isMonster) monsterMult += getTalentLv(s, 'war_beast') * 0.14 + heroB.monsterPct / 100;
-        loadMult += getTalentLv(s, 'econ_caravan') * 0.18 + heroB.gatherPct / 100;
+        if (isMonster) monsterMult += getTalentLv(s, 'war_beast') * 0.14 + heroB.monsterPct / 100 + (casB.monsterPct || 0) / 100 + dragonBuff;
+        loadMult += getTalentLv(s, 'econ_caravan') * 0.18 + heroB.gatherPct / 100 + dragonLoad;
       } else {
         defMult += wallBonusPct / 100;
       }
@@ -2442,6 +2627,8 @@
         if (s.activeBuffs.warBannerSec > 0) s.activeBuffs.warBannerSec = Math.max(0, s.activeBuffs.warBannerSec - seconds);
         if (s.activeBuffs.harvestSec > 0) s.activeBuffs.harvestSec = Math.max(0, s.activeBuffs.harvestSec - seconds);
         if (s.activeBuffs.marchHornSec > 0) s.activeBuffs.marchHornSec = Math.max(0, s.activeBuffs.marchHornSec - seconds);
+        if (s.activeBuffs.dragonFireSec > 0) s.activeBuffs.dragonFireSec = Math.max(0, s.activeBuffs.dragonFireSec - seconds);
+        if (s.activeBuffs.ironBastionSec > 0) s.activeBuffs.ironBastionSec = Math.max(0, s.activeBuffs.ironBastionSec - seconds);
       }
 
       if (s.eventState) {
@@ -2835,6 +3022,66 @@
         'SSSS#DD#SSSS',
         'SSSS#DD#SSSS'
       ],
+      stronghold_nordic: [
+        '.....GG.....',
+        '.#..RRRR..#.',
+        '.R..RRRR..R.',
+        'RRR#WWWW#RRR',
+        'SSS.SSSS.SSS',
+        'SS#SSSSSS#SS',
+        'SSSSSSSSSSSS',
+        'SS##SSSS##SS',
+        'SSSS#DD#SSSS',
+        'SSSS#DD#SSSS'
+      ],
+      stronghold_elf: [
+        '.#...GG...#.',
+        '.R..RRRR..R.',
+        '.R.#WWWW#.R.',
+        'SRS.SSSS.SRS',
+        'SSSSSSSSSSSS',
+        'SWSSSSSSSSWS',
+        'SS##SSSS##SS',
+        'SSSS####SSSS',
+        'SSSS#GG#SSSS',
+        'SSSS#DD#SSSS'
+      ],
+      stronghold_sun: [
+        '....GGGG....',
+        '...GRRRRG...',
+        '..RRRRRRRR..',
+        '#.WWWWWWWW.#',
+        'R#SSSSSSSS#R',
+        'SS#SSSSSS#SS',
+        'SSSSSSSSSSSS',
+        'SS##SSSS##SS',
+        'SSSS#GG#SSSS',
+        'SSSS#DD#SSSS'
+      ],
+      stronghold_obsidian: [
+        '#...GGGG...#',
+        '#R..RRRR..R#',
+        '###.RRRR.###',
+        'DRD#DDDD#DRD',
+        'DDDD#RR#DDDD',
+        'DDDDDDDDDDDD',
+        'DD##DDDD##DD',
+        'DDDD####DDDD',
+        'DDDD#RR#DDDD',
+        'DDDD#GG#DDDD'
+      ],
+      stronghold_celestial: [
+        '.....GG.....',
+        '...#GGGG#...',
+        '.G.RRRRRR.G.',
+        'SRS#WWWW#SRS',
+        'SSSSSSSSSSSS',
+        'SW#SSSSSS#WS',
+        'SS##GGGG##SS',
+        'SSSS####SSSS',
+        'SSSS#DD#SSSS',
+        'SSSS#GG#SSSS'
+      ],
       house: [
         '....####....',
         '..##RRRR##..',
@@ -2854,6 +3101,24 @@
         'CCCCCCC',
         '...W...',
         '...W...'
+      ],
+      palm: [
+        '.CC..CC.',
+        'CCCCCCCC',
+        '.CCWWCC.',
+        '...WW...',
+        '...WW...',
+        '...WW...',
+        '..WWWW..'
+      ],
+      deadtree: [
+        '.#...#.',
+        '..#.#..',
+        '...W...',
+        '.#WWW#.',
+        '...W...',
+        '...W...',
+        '..WWW..'
       ],
       mountain: [
         '....###....',
@@ -2990,6 +3255,20 @@
         p(8, 1, 1, 2, '#facc15');
         p(3, 2, 6, 1, '#eab308');
         p(5, 1, 2, 1, '#ef4444');
+      } else if (heroDef.hat === 'horned') {
+        p(1, 0, 1, 2, '#f8fafc');
+        p(10, 0, 1, 2, '#f8fafc');
+        p(2, 1, 8, 2, '#1e293b');
+        p(5, 2, 2, 2, heroDef.trim);
+      } else if (heroDef.hat === 'viking') {
+        p(1, 1, 1, 2, '#f1f5f9');
+        p(10, 1, 1, 2, '#f1f5f9');
+        p(2, 2, 8, 1, '#94a3b8');
+        p(3, 1, 6, 1, '#64748b');
+      } else if (heroDef.hat === 'turban') {
+        p(3, 1, 6, 2, heroDef.cloak);
+        p(2, 2, 8, 1, heroDef.trim);
+        p(5, 1, 2, 1, '#ef4444');
       } else if (heroDef.hat === 'helm') {
         p(3, 1, 6, 3, '#cbd5e1');
         p(5, 2, 2, 3, '#64748b');
@@ -3010,20 +3289,70 @@
       }
     }
 
+    function drawPixelCastlePreview(canvas, cDef) {
+      if (!canvas || !cDef) return;
+      const ctx = canvas.getContext('2d');
+      ctx.imageSmoothingEnabled = false;
+      const W = canvas.width;
+      const H = canvas.height;
+      const th = cDef.theme;
+      ctx.clearRect(0, 0, W, H);
+      // Sky and meadow preview stripes
+      ctx.fillStyle = th.skyTopDark;
+      ctx.fillRect(0, 0, W, Math.floor(H * 0.45));
+      ctx.fillStyle = th.skyBotDark;
+      ctx.fillRect(0, Math.floor(H * 0.30), W, Math.floor(H * 0.25));
+      ctx.fillStyle = th.meadowDark;
+      ctx.fillRect(0, Math.floor(H * 0.55), W, Math.ceil(H * 0.45));
+      ctx.fillStyle = th.river;
+      ctx.fillRect(0, Math.floor(H * 0.86), W, Math.ceil(H * 0.14));
+
+      const unit = Math.max(2, Math.floor(W / 16));
+      drawPixelSprite(ctx, cDef.sprite, Math.floor(W / 2), Math.floor(H * 0.50), unit, {
+        '#': '#111827',
+        R: th.roofMain,
+        S: th.stone,
+        D: th.stoneShadeDark,
+        W: th.wood,
+        G: th.roofSub
+      });
+    }
+
+    function getActiveCastleColors() {
+      const casDef = getCastleDef(state.castles?.activeId);
+      const th = casDef.theme;
+      const L = palette.isLight;
+      return {
+        casDef,
+        th,
+        skyTop: L ? th.skyTop : th.skyTopDark,
+        skyBottom: L ? th.skyBot : th.skyBotDark,
+        hillBack: L ? th.hillBack : th.hillBackDark,
+        meadow: L ? th.meadow : th.meadowDark,
+        meadowAlt: L ? th.meadowAlt : th.meadowAltDark,
+        river: L ? th.river : th.riverDark,
+        shim: L ? th.shimLight : th.shimDark,
+        stone: L ? th.stone : th.stoneDark,
+        stoneDark: L ? th.stoneShade : th.stoneShadeDark,
+        wood: L ? th.wood : th.woodDark,
+        roofMain: th.roofMain,
+        roofSub: th.roofSub
+      };
+    }
+
     function renderCitadelCanvas(ts) {
       if (document.getElementById('panel-citadel').hidden) return;
       const { ctx, w, h } = syncCanvasSize(citadelCanvas);
       const animate = !state.settings.reducedMotion;
       const t = animate ? ts * 0.001 : 0;
+      const cc = getActiveCastleColors();
 
       const { pCtx, lw, lh, scale } = beginPixelBuffer(w, h, PIXEL_SCALE);
 
       // Stepped 16-bit Pixel Sky Bands
       const skyBands = 4;
-      const skyTopCol = palette.skyTop;
-      const skyBotCol = palette.skyBottom;
       for (let i = 0; i < skyBands; i++) {
-        pxRect(pCtx, 0, Math.floor((lh * 0.34 * i) / skyBands), lw, Math.ceil((lh * 0.34) / skyBands) + 1, i < 2 ? skyTopCol : skyBotCol);
+        pxRect(pCtx, 0, Math.floor((lh * 0.34 * i) / skyBands), lw, Math.ceil((lh * 0.34) / skyBands) + 1, i < 2 ? cc.skyTop : cc.skyBottom);
       }
 
       // Drifting stepped pixel clouds
@@ -3043,14 +3372,14 @@
         const baseY = Math.floor(lh * 0.30);
         for (let row = 0; row < peakH; row++) {
           const span = Math.floor((row / peakH) * 28) + 2;
-          pxRect(pCtx, peakX - span, baseY - peakH + row, span * 2, 1, palette.hillBack);
-          if (row < 4) pxRect(pCtx, peakX - Math.floor(span * 0.6), baseY - peakH + row, span + 1, 1, palette.isLight ? '#e2e8f0' : '#475569');
+          pxRect(pCtx, peakX - span, baseY - peakH + row, span * 2, 1, cc.hillBack);
+          if (row < 4) pxRect(pCtx, peakX - Math.floor(span * 0.6), baseY - peakH + row, span + 1, 1, cc.casDef.id === 'obsidian' ? '#f97316' : (palette.isLight ? '#f8fafc' : '#64748b'));
         }
       });
 
       // Valley Meadow + Pixel Checker Dither
-      pxRect(pCtx, 0, Math.floor(lh * 0.28), lw, Math.ceil(lh * 0.72), palette.meadow);
-      pCtx.fillStyle = palette.meadowAlt;
+      pxRect(pCtx, 0, Math.floor(lh * 0.28), lw, Math.ceil(lh * 0.72), cc.meadow);
+      pCtx.fillStyle = cc.meadowAlt;
       for (let gx = 0; gx < lw; gx += 4) {
         for (let gy = Math.floor(lh * 0.30); gy < lh; gy += 4) {
           if (((gx >> 2) + (gy >> 2)) % 3 === 0) {
@@ -3061,54 +3390,70 @@
 
       // Crenellated Outer Stone Curtain Wall
       const wallY = Math.floor(lh * 0.27);
-      pxRect(pCtx, Math.floor(lw * 0.08), wallY, Math.floor(lw * 0.84), 4, palette.stoneDark);
-      pxRect(pCtx, Math.floor(lw * 0.08), wallY + 1, Math.floor(lw * 0.84), 2, palette.stone);
+      pxRect(pCtx, Math.floor(lw * 0.08), wallY, Math.floor(lw * 0.84), 4, cc.stoneDark);
+      pxRect(pCtx, Math.floor(lw * 0.08), wallY + 1, Math.floor(lw * 0.84), 2, cc.stone);
       for (let mx = Math.floor(lw * 0.08); mx < Math.floor(lw * 0.92); mx += 6) {
-        pxRect(pCtx, mx, wallY - 2, 3, 2, palette.stone);
+        pxRect(pCtx, mx, wallY - 2, 3, 2, cc.stone);
       }
 
-      // Pixelated River Moat + Stone Plank Bridge
+      // Pixelated River / Lava Moat + Stone Plank Bridge
       const riverY = Math.floor(lh * 0.82);
       for (let rx = 0; rx < lw; rx += 2) {
         const dy = Math.round(Math.sin(rx * 0.06) * 2);
-        pxRect(pCtx, rx, riverY + dy - 4, 2, 10, palette.river);
-        pxRect(pCtx, rx, riverY + dy - 5, 2, 1, palette.stoneDark);
+        pxRect(pCtx, rx, riverY + dy - 4, 2, 10, cc.river);
+        pxRect(pCtx, rx, riverY + dy - 5, 2, 1, cc.stoneDark);
       }
-      // Animated pixel water glint
-      const shimCol = palette.isLight ? '#e0f2fe' : '#60a5fa';
       for (let i = 0; i < 6; i++) {
         const sx = Math.floor(((i * 38 + t * 8) % (lw - 8)));
         const sy = riverY + Math.round(Math.sin(sx * 0.06) * 2);
-        pxRect(pCtx, sx, sy, 5, 1, shimCol);
+        pxRect(pCtx, sx, sy, 5, 1, cc.shim);
       }
       // Moat Bridge
       const brX = Math.floor(lw * 0.45);
-      pxRect(pCtx, brX, Math.floor(lh * 0.74), Math.floor(lw * 0.10), Math.floor(lh * 0.18), palette.stoneDark);
-      pxRect(pCtx, brX + 1, Math.floor(lh * 0.74) + 1, Math.floor(lw * 0.10) - 2, Math.floor(lh * 0.18) - 2, palette.stone);
+      pxRect(pCtx, brX, Math.floor(lh * 0.74), Math.floor(lw * 0.10), Math.floor(lh * 0.18), cc.stoneDark);
+      pxRect(pCtx, brX + 1, Math.floor(lh * 0.74) + 1, Math.floor(lw * 0.10) - 2, Math.floor(lh * 0.18) - 2, cc.stone);
 
       // Pixel Cobblestone Paths
       const shPx = BUILDINGS.stronghold.nx * lw;
       const shPy = BUILDINGS.stronghold.ny * lh + 5;
       Object.values(BUILDINGS).forEach((b) => {
         if (b.id === 'stronghold') return;
-        pxLine(pCtx, shPx, shPy, b.nx * lw, b.ny * lh + 4, 2, palette.stoneDark);
-        pxLine(pCtx, shPx, shPy, b.nx * lw, b.ny * lh + 4, 1, palette.stone);
+        pxLine(pCtx, shPx, shPy, b.nx * lw, b.ny * lh + 4, 2, cc.stoneDark);
+        pxLine(pCtx, shPx, shPy, b.nx * lw, b.ny * lh + 4, 1, cc.stone);
       });
-      pxLine(pCtx, lw * 0.50, lh * 0.65, lw * 0.50, lh * 0.88, 2, palette.stone);
+      pxLine(pCtx, lw * 0.50, lh * 0.65, lw * 0.50, lh * 0.88, 2, cc.stone);
 
       // Inner Pixel Courtyard Ring
       for (let a = 0; a < 48; a++) {
         const rad = (a / 48) * Math.PI * 2;
         const rx = lw * 0.50 + Math.cos(rad) * lw * 0.27;
         const ry = lh * 0.49 + Math.sin(rad) * lh * 0.23;
-        pxRect(pCtx, rx, ry, 2, 2, a % 2 === 0 ? palette.stoneDark : palette.stone);
+        pxRect(pCtx, rx, ry, 2, 2, a % 2 === 0 ? cc.stoneDark : cc.stone);
       }
 
-      // Pixel Pine Trees
+      // Biome Scenery Pixel Trees
       const trees = [[0.06, 0.42], [0.08, 0.70], [0.21, 0.76], [0.79, 0.77], [0.94, 0.44], [0.93, 0.69], [0.39, 0.77], [0.61, 0.78]];
+      const treeType = cc.th.tree === 'snowpine' ? 'pine' : cc.th.tree;
+      const treeColors = cc.th.tree === 'snowpine'
+        ? { C: '#cbd5e1', W: '#475569', '#': '#f8fafc' }
+        : cc.th.tree === 'palm'
+        ? { C: '#16a34a', W: cc.wood, '#': '#0f2916' }
+        : cc.th.tree === 'deadtree'
+        ? { C: '#44403c', W: '#292524', '#': '#ef4444' }
+        : { C: cc.meadowAlt, W: cc.wood, '#': '#0f2916' };
       trees.forEach(([tx, ty]) => {
-        drawPixelSprite(pCtx, 'pine', tx * lw, ty * lh, 1, { C: palette.meadowAlt, W: palette.wood, '#': '#0f2916' });
+        drawPixelSprite(pCtx, treeType, tx * lw, ty * lh, 1, treeColors);
       });
+
+      // Biome Atmospheric Pixel Particles (Snowflakes / Volcanic Embers / Celestial Stars)
+      if (animate && (cc.casDef.id === 'glacial' || cc.casDef.id === 'obsidian' || cc.casDef.id === 'celestial')) {
+        const pCol = cc.casDef.id === 'glacial' ? '#ffffff' : cc.casDef.id === 'obsidian' ? '#f97316' : '#fef08a';
+        for (let i = 0; i < 12; i++) {
+          const pxp = Math.floor((i * 23 + t * (cc.casDef.id === 'obsidian' ? 3 : 6)) % lw);
+          const pyp = Math.floor((i * 19 + (cc.casDef.id === 'obsidian' ? -t * 10 : t * 7) + lh * 4) % lh);
+          pxRect(pCtx, pxp, pyp, 1, 1, pCol);
+        }
+      }
 
       // Peace Shield Pixel Dome
       if (state.peaceShieldSec > 0) {
@@ -3152,26 +3497,26 @@
         }
 
         const roofCol =
-          b.id === 'stronghold' || b.id === 'mint' ? palette.roofGold :
-          b.id === 'barracks' || b.id === 'forge' ? palette.roofRed :
+          b.id === 'stronghold' || b.id === 'mint' ? cc.roofMain :
+          b.id === 'barracks' || b.id === 'forge' ? cc.roofSub :
           b.id === 'academy' || b.id === 'iron' ? palette.roofBlue :
-          palette.wood;
+          cc.wood;
 
         const cMap = {
           '#': '#1e1b18',
           R: roofCol,
-          S: palette.stone,
-          D: palette.stoneDark,
-          W: palette.wood,
-          G: palette.roofGold
+          S: cc.stone,
+          D: cc.stoneDark,
+          W: cc.wood,
+          G: cc.roofSub
         };
 
         if (isStronghold) {
-          drawPixelSprite(pCtx, 'stronghold', lbx, lby, 2, cMap);
+          drawPixelSprite(pCtx, cc.casDef.sprite, lbx, lby, 2, cMap);
           // Waving pixel banner
           const waveY = animate ? (Math.floor(t * 4) % 2) : 0;
           pxRect(pCtx, lbx, lby - 17, 1, 8, '#1e1b18');
-          pxRect(pCtx, lbx + 1, lby - 17 + waveY, 5, 3, hasThroneCrown(state) ? palette.warning : palette.error);
+          pxRect(pCtx, lbx + 1, lby - 17 + waveY, 5, 3, hasThroneCrown(state) ? palette.warning : cc.roofSub);
         } else {
           drawPixelSprite(pCtx, 'house', lbx, lby, 2, cMap);
         }
@@ -3363,6 +3708,7 @@
       {
         const p = worldToScreen(PLAYER_POS.x, PLAYER_POS.y, w, h);
         const px0 = toBufX(p.x), py0 = toBufY(p.y);
+        const cc = getActiveCastleColors();
         const rad = Math.round(lTile * 0.9);
         for (let i = -rad; i <= rad; i += 3) {
           pxRect(pCtx, px0 + i, py0 - rad, 2, 1, palette.primary);
@@ -3370,8 +3716,8 @@
           pxRect(pCtx, px0 - rad, py0 + i, 1, 2, palette.primary);
           pxRect(pCtx, px0 + rad, py0 + i, 1, 2, palette.primary);
         }
-        drawPixelSprite(pCtx, 'stronghold', px0, py0 - 1, 1, {
-          '#': '#111827', R: palette.roofGold, S: palette.stone, D: palette.stoneDark, W: palette.wood, G: palette.primary
+        drawPixelSprite(pCtx, cc.casDef.sprite, px0, py0 - 1, 1, {
+          '#': '#111827', R: cc.roofMain, S: cc.stone, D: cc.stoneDark, W: cc.wood, G: cc.roofSub
         });
       }
 
@@ -3451,7 +3797,7 @@
         ctx.font = '700 11px system-ui, sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const lbl = state.kingdomName.slice(0, 14);
+        const lbl = state.kingdomName.slice(0, 18);
         const lwlbl = ctx.measureText(lbl).width + 10;
         ctx.fillStyle = palette.card;
         ctx.fillRect(Math.round(hp.x - lwlbl / 2), Math.round(hp.y + tileSize * 0.24), Math.round(lwlbl), 16);
@@ -3630,6 +3976,8 @@
         if ((state.activeBuffs?.warBannerSec || 0) > 0) parts.push(`🚩${fmtTime(state.activeBuffs.warBannerSec)}`);
         if ((state.activeBuffs?.harvestSec || 0) > 0) parts.push(`🌾${fmtTime(state.activeBuffs.harvestSec)}`);
         if ((state.activeBuffs?.marchHornSec || 0) > 0) parts.push(`📯${fmtTime(state.activeBuffs.marchHornSec)}`);
+        if ((state.activeBuffs?.dragonFireSec || 0) > 0) parts.push(`🔥${fmtTime(state.activeBuffs.dragonFireSec)}`);
+        if ((state.activeBuffs?.ironBastionSec || 0) > 0) parts.push(`🧱${fmtTime(state.activeBuffs.ironBastionSec)}`);
         buffPill.hidden = parts.length === 0;
         if (parts.length > 0) buffPill.textContent = parts.join(' ');
       }
@@ -3772,11 +4120,65 @@
           el.classList.toggle('font-semibold', !ok);
         });
       }
+      document.querySelectorAll('[data-unlock-castle]').forEach((cBtn) => {
+        const cDef = getCastleDef(cBtn.dataset.unlockCastle);
+        const canBuy = cDef.currency === 'honor' ? state.alliance.honor >= cDef.price : state.resources.gold >= cDef.price;
+        cBtn.disabled = !canBuy;
+      });
+    }
+
+    function renderCastleSelector() {
+      const activeId = state.castles?.activeId || 'classic';
+      const activeDef = getCastleDef(activeId);
+      const badgeEl = document.getElementById('castle-active-badge');
+      if (badgeEl) badgeEl.textContent = `${activeDef.icon} ${activeDef.name} (${activeDef.bonusText})`;
+
+      const gridEl = document.getElementById('castle-styles-grid');
+      if (!gridEl) return;
+      const supportsHas = window.CSS && CSS.supports && CSS.supports('selector(:has(*))');
+
+      gridEl.innerHTML = CASTLE_STYLES.map((c) => {
+        const unlocked = isCastleUnlocked(state, c);
+        const isEq = activeId === c.id;
+        const canBuy = c.currency === 'honor' ? state.alliance.honor >= c.price : state.resources.gold >= c.price;
+        return `
+          <article class="pixel-card castle-card p-3 gap-2 ${!supportsHas && isEq ? 'is-equipped' : ''}">
+            <header class="flex items-start gap-2.5 min-w-0">
+              <canvas data-castle-preview-id="${c.id}" width="48" height="48" class="pixel-portrait w-12 h-12 rounded border border-[var(--border)] shrink-0" aria-hidden="true"></canvas>
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center justify-between gap-1">
+                  <span class="font-bold text-xs">${c.icon} ${c.name}</span>
+                  <span class="text-[11px] font-bold px-1.5 py-0.5 rounded border ${isEq ? 'border-[var(--success)] text-[var(--success)]' : unlocked ? 'border-[var(--primary)] text-[var(--primary)]' : 'border-[var(--border)] text-[var(--muted-foreground)]'}">${isEq ? 'Ativo' : unlocked ? 'Livre' : c.unlockText}</span>
+                </div>
+                <div class="text-[11px] font-semibold text-[var(--success)] mt-0.5">${c.bonusText}</div>
+              </div>
+            </header>
+            <p class="text-xs text-[var(--muted-foreground)]">${c.desc}</p>
+            <footer class="pt-1">
+              ${unlocked ? `
+                <label class="btn-touch w-full py-1.5 px-2.5 rounded text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${isEq ? 'btn-success-royal' : 'btn-primary-royal'}">
+                  <input type="radio" name="active-castle-skin" value="${c.id}" class="visually-hidden castle-radio" ${isEq ? 'checked' : ''} />
+                  <span>${isEq ? '✓ Castelo Equipado' : 'Equipar Castelo'}</span>
+                </label>
+              ` : `
+                <button type="button" data-unlock-castle="${c.id}" class="btn-touch btn-warning-royal w-full py-1.5 px-2.5 rounded text-xs font-bold disabled:opacity-45" ${canBuy ? '' : 'disabled'}>
+                  Desbloquear (${c.price} ${c.currency === 'honor' ? '🏅 Honra' : '🪙 Ouro'})
+                </button>
+              `}
+            </footer>
+          </article>
+        `;
+      }).join('');
+
+      gridEl.querySelectorAll('[data-castle-preview-id]').forEach((cvs) => {
+        drawPixelCastlePreview(cvs, getCastleDef(cvs.dataset.castlePreviewId));
+      });
     }
 
     function renderCitadelPanel() {
       const shLv = state.buildings.stronghold;
-      document.getElementById('citadel-stronghold-cap').textContent = `Fortaleza Nv. ${shLv} • Limite de Obras: Nv. ${shLv}`;
+      const activeCas = getCastleDef(state.castles?.activeId);
+      document.getElementById('citadel-stronghold-cap').textContent = `Fortaleza Nv. ${shLv} · ${activeCas.icon} ${activeCas.name} • Limite Nv. ${shLv}`;
       const stepInfo = getNextGuidedStep(state);
       document.getElementById('guided-step-text').textContent = stepInfo.text;
       document.getElementById('btn-guide-jump').textContent = stepInfo.btnLabel;
@@ -3798,6 +4200,8 @@
           </button>
         `;
       }).join('');
+
+      renderCastleSelector();
 
       // Inspector
       const b = BUILDINGS[selectedBuildingId];
@@ -4309,8 +4713,11 @@
 
       const visibleHeroes = [...HERO_ROSTER]
         .filter((h) => {
+          const ord = HERO_RARITIES[h.rarity]?.order || 0;
           if (heroFilter === 'unlocked') return Boolean(ownedMap[h.id]);
-          if (heroFilter === 'high') return (HERO_RARITIES[h.rarity]?.order || 0) >= 3;
+          if (heroFilter === 'low') return ord <= 2;
+          if (heroFilter === 'high') return ord >= 3;
+          if (heroFilter === 'legend') return ord >= 4;
           return true;
         })
         .sort((a, b) => {
@@ -4889,6 +5296,44 @@
     });
 
     document.getElementById('panel-citadel').addEventListener('click', (e) => {
+      if (e.target.id === 'btn-jump-castles') {
+        const card = document.getElementById('castles-showcase-card');
+        if (card) card.scrollIntoView({ behavior: state.settings.reducedMotion ? 'auto' : 'smooth', block: 'start' });
+        playSound('click');
+        return;
+      }
+
+      const unlockCasBtn = e.target.closest('[data-unlock-castle]');
+      if (unlockCasBtn) {
+        const cid = unlockCasBtn.dataset.unlockCastle;
+        const cDef = getCastleDef(cid);
+        if (!cDef) return;
+        if (!isCastleUnlocked(state, cDef)) {
+          if (cDef.currency === 'honor') {
+            if ((state.alliance.honor || 0) < cDef.price) {
+              notify(`Requer ${cDef.price} Honra da Aliança.`, 'error');
+              return;
+            }
+            state.alliance.honor -= cDef.price;
+          } else {
+            if (state.resources.gold < cDef.price) {
+              notify(`Requer ${cDef.price} Ouro para desbloquear ${cDef.name}.`, 'error');
+              return;
+            }
+            state.resources.gold -= cDef.price;
+          }
+          if (!state.castles) state.castles = { activeId: 'classic', unlocked: { classic: true } };
+          state.castles.unlocked[cid] = true;
+          addEventPoints(state, 40, 'build');
+        }
+        state.castles.activeId = cid;
+        playSound('victory');
+        notify(`${cDef.icon} Castelo ${cDef.name} desbloqueado e equipado!`, 'success');
+        saveState();
+        renderAll();
+        return;
+      }
+
       if (e.target.id === 'btn-guide-jump') {
         const g = getNextGuidedStep(state).guide || { tab: 'tab-citadel' };
         if (g.building) selectedBuildingId = g.building;
@@ -4946,6 +5391,20 @@
         } else if (actBtn.dataset.action === 'speed-build') {
           handleSpeedupBuilding(id);
         }
+      }
+    });
+
+    document.getElementById('panel-citadel').addEventListener('change', (e) => {
+      if (e.target.classList.contains('castle-radio')) {
+        const cid = e.target.value;
+        const cDef = getCastleDef(cid);
+        if (!cDef || !isCastleUnlocked(state, cDef)) return;
+        if (!state.castles) state.castles = { activeId: 'classic', unlocked: { classic: true } };
+        state.castles.activeId = cid;
+        playSound('coin');
+        notify(`${cDef.icon} ${cDef.name} ativado na Cidadela e no Mapa!`, 'success');
+        saveState();
+        renderAll();
       }
     });
 
@@ -5502,6 +5961,10 @@
       if (itemId === 'seal_pantheon') {
         return performHeroSummon(1, 3, 'seal_pantheon');
       }
+      if (itemId === 'mythic_relic') {
+        grantHeroXP(state, 450);
+        return performHeroSummon(1, 3, 'mythic_relic');
+      }
       if (itemId === 'chrono_3m') {
         if (state.buildQueue.length === 0 && !state.activeResearch) {
           notify('Inicie uma construção ou pesquisa antes de usar a Ampulheta!', 'info');
@@ -5513,6 +5976,31 @@
         simulateSeconds(state, 0.1);
         playSound('build');
         notify('⌛ Ampulheta Suprema aplicada (-3 min nas filas)!', 'success');
+      } else if (itemId === 'chrono_15m') {
+        if (state.buildQueue.length === 0 && !state.activeResearch && state.trainQueue.length === 0) {
+          notify('Inicie uma construção, pesquisa ou treino antes de usar o Relógio Real!', 'info');
+          return false;
+        }
+        state.inventory[itemId] -= 1;
+        state.buildQueue.forEach((q) => { q.remainSec = Math.max(0, q.remainSec - 900); });
+        if (state.activeResearch) state.activeResearch.remainSec = Math.max(0, state.activeResearch.remainSec - 900);
+        let trainPool = 900;
+        while (trainPool > 0 && state.trainQueue.length > 0) {
+          const head = state.trainQueue[0];
+          if (trainPool >= head.remainSec) {
+            trainPool -= head.remainSec;
+            state.troops[head.troopId] = (state.troops[head.troopId] || 0) + head.count;
+            const tr = TROOPS.find((x) => x.id === head.troopId);
+            addEventPoints(state, Math.max(5, head.count * (tr ? tr.tier : 1)), 'build');
+            state.trainQueue.shift();
+          } else {
+            head.remainSec -= trainPool;
+            trainPool = 0;
+          }
+        }
+        simulateSeconds(state, 0.1);
+        playSound('build');
+        notify('⏰ Relógio Real aplicado (-15 min em obras, pesquisa e treino)!', 'success');
       } else if (itemId === 'elixir_energy') {
         if (state.energy >= state.maxEnergy + 110) {
           notify('Energia já atingiu a reserva máxima!', 'info');
@@ -5528,17 +6016,29 @@
           grantHeroXP(state, 260);
           playSound('victory');
           notify('📘 Grimório lido: +260 XP para o Soberano!', 'coin');
+        } else if (itemId === 'star_crystal') {
+          const activeId = state.heroes?.activeId || 'aldric';
+          const up = unlockOrUpgradeHero(state, activeId);
+          playSound('jackpot');
+          if (up.leveledStar) notify(`🌟 ${up.hero.name} despertou para ★${up.newStars}!`, 'success');
+          else if (up.maxGold > 0) notify(`🌟 ${up.hero.name} já no máximo ★5! Convertido em +${up.maxGold} Ouro.`, 'coin');
+          else notify(`🌟 +1 Fragmento Estelar aplicado em ${up.hero.name} (${up.shardsLeft}/${up.newStars})!`, 'coin');
         } else if (itemId === 'speed_pack') {
           state.speedups += 3;
           playSound('coin');
           notify('⏳ +3 Aceleradores (30s) adicionados!', 'coin');
+        } else if (itemId === 'royal_feast') {
+          state.energy = Math.min(state.maxEnergy + 150, state.energy + 100);
+          state.resources.food += 1200;
+          playSound('victory');
+          notify('🍖 Banquete servido: +100 Energia e +1.200 Comida!', 'coin');
         } else if (itemId === 'war_banner') {
-          state.activeBuffs.warBannerSec += 180;
+          state.activeBuffs.warBannerSec = (state.activeBuffs.warBannerSec || 0) + 180;
           playSound('rally');
           notify('🚩 Estandarte Sangrento ativado (+25% ATQ/DEF por 3m)!', 'success');
         } else if (itemId === 'rally_horn') {
           state.rallyCooldown = 0;
-          state.activeBuffs.marchHornSec += 180;
+          state.activeBuffs.marchHornSec = (state.activeBuffs.marchHornSec || 0) + 180;
           playSound('horn');
           notify('📯 Corneta da Ordem soou: Rali zerado e +25% Marcha por 3m!', 'success');
         } else if (itemId === 'peace_scroll') {
@@ -5550,8 +6050,29 @@
           }
           playSound('victory');
           notify('🛡️ Égide de Paz estendida (+8 min de Escudo)!', 'success');
+        } else if (itemId === 'mercenary_contract') {
+          state.troops.inf2 = (state.troops.inf2 || 0) + 10;
+          state.troops.arc2 = (state.troops.arc2 || 0) + 8;
+          playSound('horn');
+          notify('⚔️ Contrato cumprido: +10 Alabardeiros e +8 Besteiros T2 prontos!', 'success');
+        } else if (itemId === 'dragon_fire') {
+          state.activeBuffs.dragonFireSec = (state.activeBuffs.dragonFireSec || 0) + 180;
+          playSound('rally');
+          notify('🔥 Fogo Dracônico ativo (+40% Dano Monstros/Boss & +20% Saque por 3m)!', 'success');
+        } else if (itemId === 'stone_bastion') {
+          state.activeBuffs.ironBastionSec = (state.activeBuffs.ironBastionSec || 0) + 240;
+          let healedCount = 0;
+          for (const [tid, cnt] of Object.entries(state.wounded || {})) {
+            if (cnt > 0) {
+              state.troops[tid] = (state.troops[tid] || 0) + cnt;
+              healedCount += cnt;
+            }
+          }
+          state.wounded = {};
+          playSound('victory');
+          notify(`🧱 Baluarte de Ferro ativo (+35% DEF por 4m)${healedCount > 0 ? ` e ${healedCount} feridos curados!` : '!'}`, 'success');
         } else if (itemId === 'harvest_seal') {
-          state.activeBuffs.harvestSec += 180;
+          state.activeBuffs.harvestSec = (state.activeBuffs.harvestSec || 0) + 180;
           playSound('coin');
           notify('🌾 Bênção da Colheita ativa (+40% Produção por 3m)!', 'success');
         } else if (itemId === 'forge_chest') {
@@ -5565,6 +6086,14 @@
           state.tokens = (state.tokens || 0) + 3;
           playSound('coin');
           notify('🎡 Bolsa aberta: +3 Fichas da Taberna!', 'coin');
+        } else if (itemId === 'royal_treasury') {
+          addResources(state, { food: 1400, wood: 1400, stone: 1200, iron: 1000, tokens: 1 });
+          playSound('jackpot');
+          notify('💰 Arca Real aberta: +1.400 Comida/Mad., +1.200 Pedra, +1.000 Ferro e +1 Ficha!', 'coin');
+        } else if (itemId === 'vip_scroll') {
+          grantVipPoints(state, 150);
+          playSound('jackpot');
+          notify('💎 Pergaminho Nobre ativado: +150 Pontos VIP!', 'coin');
         }
       }
 
@@ -6019,13 +6548,13 @@
     });
 
     document.getElementById('btn-help').addEventListener('click', () => {
-      openModal('Guia Rápido do Rei (v3.0 Pixel Edition)', `
+      openModal('Guia Rápido do Rei (v3.1 Castelos & Heróis)', `
         <ol class="list-decimal pl-5 space-y-2 text-xs leading-relaxed">
-          <li><strong>Cidadela em Pixel Art &amp; VIP:</strong> Evolua a <em>Fortaleza Real</em> e acompanhe o <em>Próximo Marco</em> no topo. Níveis VIP aceleram obras, liberam 2ª fila de construção (VIP 4), extra-marchas e conclusão instantânea gratuita.</li>
-          <li><strong>Heróis por Raridade &amp; Invocação:</strong> Na aba <em>Heróis &amp; VIP</em>, use <strong>Ouro</strong> ou <strong>Pergaminhos de Invocação</strong> para invocar campeões (Comum a Mítico). Duplicatas dão <em>Estrelas de Despertar</em>; equipe o Líder ativo para ativar seus bônus reais de combate, produção e velocidade.</li>
-          <li><strong>Loja Real, Mochila &amp; Taverna:</strong> Na aba <em>Loja &amp; Taverna</em>, compre pergaminhos, aceleradores, estandartes e baús com Ouro ou Honra, ative bônus temporários pela <em>Mochila Real</em>, gire a <em>Roleta da Fortuna</em> e troque excedentes no Mercado.</li>
+          <li><strong>6 Castelos &amp; Biomas em Pixel Art:</strong> Na Cidadela, desbloqueie e equipe novos castelos (<em>Fortaleza Real, Bastilha Glacial, Santuário Élfico, Cidadela Solar, Bastião Obsidiana e Palácio Celestial</em>) para transformar o visual da Cidadela/Mapa e ganhar bônus permanentes!</li>
+          <li><strong>20 Heróis por Raridade &amp; Invocação:</strong> Na aba <em>Heróis &amp; VIP</em>, use <strong>Ouro</strong> ou <strong>Pergaminhos</strong> para invocar 20 campeões (Comum a Mítico). Duplicatas ou o <em>Fragmento Estelar</em> evoluem Estrelas de Despertar; toda a coleção dá bônus passivo global.</li>
+          <li><strong>Loja Real (21 Itens), Mochila &amp; Taverna:</strong> Na aba <em>Loja &amp; Taverna</em>, compre pergaminhos, relíquias, contratos mercenários T2, estandartes, fogo dracônico, baluarte de ferro e arcas do tesouro com Ouro ou Honra, ative pela <em>Mochila Real</em> ou gire a Roleta.</li>
           <li><strong>Mapa Tático, Atalhos &amp; Formações:</strong> Arraste o mapa ou use a roda do mouse / teclas <kbd class="px-1 rounded border border-[var(--border)]">H</kbd> (Casa), <kbd class="px-1 rounded border border-[var(--border)]">T</kbd> (Trono), <kbd class="px-1 rounded border border-[var(--border)]">M</kbd> (Monstros), <kbd class="px-1 rounded border border-[var(--border)]">B</kbd> (Chefes) e <kbd class="px-1 rounded border border-[var(--border)]">+</kbd>/<kbd class="px-1 rounded border border-[var(--border)]">-</kbd> (Zoom). Espione alvos e salve escalações em <kbd class="px-1 rounded border border-[var(--border)]">F1–F3</kbd>.</li>
-          <li><strong>Rali, Tropas T4 &amp; Trono de Sangue:</strong> Convoque Ralis contra Senhores ou 👹 Chefes Mundiais (que também dropam Pergaminhos!), pesquise <em>Lendas da Coroa (T4)</em> no Quartel Nv.10 e derrote o <strong>Rei Valerius</strong> em (12, 12) para proclamar <em>Éditos Reais</em>!</li>
+          <li><strong>Rali, Tropas T4 &amp; Trono de Sangue:</strong> Convoque Ralis contra Senhores ou 👹 Chefes Mundiais, pesquise <em>Lendas da Coroa (T4)</em> no Quartel Nv.10 e derrote o <strong>Rei Valerius</strong> em (12, 12) para proclamar <em>Éditos Reais</em>!</li>
         </ol>
       `);
     });

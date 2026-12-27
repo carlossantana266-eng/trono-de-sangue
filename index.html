@@ -3011,76 +3011,76 @@
 
     const PIXEL_SPRITES = {
       stronghold: [
-        '....GGGG....',
-        '..#.RRRR.#..',
-        '###.RRRR.###',
-        'SRS.WWWW.SRS',
-        'SRS######SRS',
-        'SSSSSSSSSSSS',
-        'SS##SSSS##SS',
-        'SSSS####SSSS',
-        'SSSS#DD#SSSS',
-        'SSSS#DD#SSSS'
+        '.....GG.....',
+        '....#RR#....',
+        '.#..#RR#..#.',
+        '.R.#LLLL#.R.',
+        '###MLYYLM###',
+        'MRM#LLLL#MRM',
+        'MLMLLLLLLMLM',
+        'MYMLLDDLLMYM',
+        'MLLLDWWLDDLM',
+        '############'
       ],
       stronghold_nordic: [
         '.....GG.....',
-        '.#..RRRR..#.',
-        '.R..RRRR..R.',
-        'RRR#WWWW#RRR',
-        'SSS.SSSS.SSS',
-        'SS#SSSSSS#SS',
-        'SSSSSSSSSSSS',
-        'SS##SSSS##SS',
-        'SSSS#DD#SSSS',
-        'SSSS#DD#SSSS'
+        '.#..#RR#..#.',
+        '.R..#RR#..R.',
+        '.R.#LLLL#.R.',
+        'RRR#LYYL#RRR',
+        'MLMLLLLLLMLM',
+        'MYMLLDDLLMYM',
+        'MLLLDWWLDDLM',
+        'MLMLLLLLLMLM',
+        '############'
       ],
       stronghold_elf: [
-        '.#...GG...#.',
-        '.R..RRRR..R.',
-        '.R.#WWWW#.R.',
-        'SRS.SSSS.SRS',
-        'SSSSSSSSSSSS',
-        'SWSSSSSSSSWS',
-        'SS##SSSS##SS',
-        'SSSS####SSSS',
-        'SSSS#GG#SSSS',
-        'SSSS#DD#SSSS'
+        '.....GG.....',
+        '.#..#RR#..#.',
+        '.R..#GG#..R.',
+        '###.LLLL.###',
+        'MRM#LYYL#MRM',
+        'MLMLLLLLLMLM',
+        'MYMLLGGLLMYM',
+        'MLLLDWWDLLLM',
+        'MLMLLDDLLMLM',
+        '############'
       ],
       stronghold_sun: [
         '....GGGG....',
-        '...GRRRRG...',
-        '..RRRRRRRR..',
-        '#.WWWWWWWW.#',
-        'R#SSSSSSSS#R',
-        'SS#SSSSSS#SS',
-        'SSSSSSSSSSSS',
-        'SS##SSSS##SS',
-        'SSSS#GG#SSSS',
-        'SSSS#DD#SSSS'
+        '...#RRRR#...',
+        '..#GRRRRG#..',
+        '.#.LLLLLL.#.',
+        'R#MLLYYLLM#R',
+        'MLMLLLLLLMLM',
+        'MYMLLGGLLMYM',
+        'MLLLDWWDLLLM',
+        'MLMLLDDLLMLM',
+        '############'
       ],
       stronghold_obsidian: [
-        '#...GGGG...#',
-        '#R..RRRR..R#',
-        '###.RRRR.###',
-        'DRD#DDDD#DRD',
-        'DDDD#RR#DDDD',
-        'DDDDDDDDDDDD',
-        'DD##DDDD##DD',
-        'DDDD####DDDD',
-        'DDDD#RR#DDDD',
-        'DDDD#GG#DDDD'
+        '.....GG.....',
+        '#...#RR#...#',
+        '#R..#RR#..R#',
+        '###.DDDD.###',
+        'DRD#DYYD#DRD',
+        'DDD#DDDD#DDD',
+        'DYDDDRRDDDMD',
+        'DDDDDWWDDDDD',
+        'DDDDDGGDDDDD',
+        '############'
       ],
       stronghold_celestial: [
         '.....GG.....',
-        '...#GGGG#...',
-        '.G.RRRRRR.G.',
-        'SRS#WWWW#SRS',
-        'SSSSSSSSSSSS',
-        'SW#SSSSSS#WS',
-        'SS##GGGG##SS',
-        'SSSS####SSSS',
-        'SSSS#DD#SSSS',
-        'SSSS#GG#SSSS'
+        '....GGGG....',
+        '.G.#RRRR#.G.',
+        '###.LLLL.###',
+        'MRM#LYYL#MRM',
+        'MLMLLLLLLMLM',
+        'MYMLLGGLLMYM',
+        'MLLLDWWDLLLM',
+        'MLMLLDDLLMLM',
+        '############'
       ],
       house: [
         '....####....',
@@ -3289,6 +3289,268 @@
       }
     }
 
+    function getCastleRenderTheme(casDef, isLightMode = true) {
+      const th = casDef.theme;
+      const isClassic = casDef.id === 'classic';
+      const isObsidian = casDef.id === 'obsidian';
+      const isDesert = casDef.id === 'desert';
+      return {
+        casDef,
+        th,
+        skyTop: isLightMode ? th.skyTop : th.skyTopDark,
+        skyBottom: isLightMode ? th.skyBot : th.skyBotDark,
+        hillBack: isLightMode ? th.hillBack : th.hillBackDark,
+        meadow: isLightMode ? th.meadow : th.meadowDark,
+        meadowAlt: isLightMode ? th.meadowAlt : th.meadowAltDark,
+        river: isLightMode ? th.river : th.riverDark,
+        shim: isLightMode ? th.shimLight : th.shimDark,
+        stone: isLightMode ? th.stone : th.stoneDark,
+        stoneDark: isLightMode ? th.stoneShade : th.stoneShadeDark,
+        wood: isLightMode ? th.wood : th.woodDark,
+        roofMain: isClassic ? '#b91c1c' : th.roofMain,
+        roofSub: isClassic ? '#eab308' : th.roofSub,
+        frontStone: isObsidian ? '#6b7280' : isDesert ? '#fef3c7' : isClassic ? '#e2e8f0' : '#f1f5f9',
+        frontTop: isObsidian ? '#9ca3af' : isDesert ? '#fffbeb' : '#f8fafc',
+        sideStone: isObsidian ? '#3f3f46' : isDesert ? '#d97706' : '#94a3b8',
+        baseStone: isObsidian ? '#27272a' : isDesert ? '#92400e' : '#475569',
+        roofShade: isClassic ? '#7f1d1d' : casDef.id === 'glacial' ? '#0369a1' : casDef.id === 'elf' ? '#065f46' : casDef.id === 'desert' ? '#92400e' : casDef.id === 'obsidian' ? '#7f1d1d' : '#312e81'
+      };
+    }
+
+    function getActiveCastleColors() {
+      const casDef = getCastleDef(state.castles?.activeId);
+      return getCastleRenderTheme(casDef, palette.isLight);
+    }
+
+    function getStrongholdVisualTier(lv) {
+      if (lv >= 15) return { tier: 4, label: 'Cidadela Lendária Dourada (Nv.15)' };
+      if (lv >= 10) return { tier: 3, label: 'Fortaleza Real Detalhada (Nv.10–14)' };
+      if (lv >= 5)  return { tier: 2, label: 'Castelo com Torres Laterais (Nv.5–9)' };
+      return { tier: 1, label: 'Forte Inicial (Nv.1–4)' };
+    }
+
+    function drawDetailedStronghold(pCtx, cx, baseY, lv, cc, animate, t, isCrowned = false) {
+      const tier = lv >= 15 ? 4 : lv >= 10 ? 3 : lv >= 5 ? 2 : 1;
+      const O = '#18181b';
+      const F = cc.frontStone;
+      const H = cc.frontTop;
+      const M = cc.sideStone;
+      const D = cc.baseStone;
+      const R = cc.roofMain;
+      const Rs = cc.roofShade;
+      const G = tier === 4 ? '#facc15' : '#eab308';
+      const Gb = '#fef08a';
+      const Y = '#fde047';
+      const Ya = '#f59e0b';
+      const W = '#92400e';
+      const Wd = '#451a03';
+      const R2 = tier === 4 ? '#eab308' : R;
+
+      // 1. Ground shadow & courtyard apron beneath base
+      const span = tier >= 3 ? 19 : tier === 2 ? 15 : 13;
+      pxRect(pCtx, cx - span - 2, baseY - 1, (span + 2) * 2, 3, 'rgba(0,0,0,0.34)');
+      pxRect(pCtx, cx - span, baseY + 1, span * 2, 1, 'rgba(0,0,0,0.22)');
+      pxRect(pCtx, cx - 6, baseY, 12, 2, D);
+      pxRect(pCtx, cx - 5, baseY, 10, 1, M);
+
+      // Helper for crenellated battlement row
+      const drawMerlons = (x0, count, step, yTop, capCol) => {
+        for (let i = 0; i < count; i++) {
+          const mx = x0 + i * step;
+          pxRect(pCtx, mx, yTop, 2, 2, O);
+          pxRect(pCtx, mx, yTop, 2, 1, capCol);
+        }
+      };
+
+      // Helper for pointed pyramidal roof (odd width tapering to spire tip)
+      const drawPointedRoof = (rcx, rBaseY, halfW, height, mainCol, shadeCol, finialCol) => {
+        pxRect(pCtx, rcx - halfW - 1, rBaseY, (halfW + 1) * 2, 1, O);
+        for (let row = 0; row < height; row++) {
+          const cw = Math.max(1, Math.round(halfW * (1 - row / height)));
+          const ry = rBaseY - row;
+          pxRect(pCtx, rcx - cw - 1, ry, cw * 2 + 2, 1, O);
+          pxRect(pCtx, rcx - cw, ry, Math.max(1, cw + 1), 1, mainCol);
+          if (cw > 1) pxRect(pCtx, rcx + 1, ry, cw - 1, 1, shadeCol);
+        }
+        const tipY = rBaseY - height;
+        pxRect(pCtx, rcx, tipY, 1, 1, O);
+        pxRect(pCtx, rcx, tipY - 1, 1, 2, finialCol);
+        return tipY - 1;
+      };
+
+      // Helper for glowing yellow window
+      const drawLitWin = (wx, wy, tall = false) => {
+        pxRect(pCtx, wx - 1, wy - 1, 3, tall ? 4 : 3, O);
+        pxRect(pCtx, wx, wy, 1, tall ? 2 : 1, Y);
+        pxRect(pCtx, wx, wy + (tall ? 2 : 1) - 1, 1, 1, Ya);
+      };
+
+      // 2. Stepped Outer Bastion Wings (Tier 3 & Tier 4)
+      if (tier >= 3) {
+        [-1, 1].forEach((dir) => {
+          const bx = dir < 0 ? cx - 18 : cx + 10;
+          const bH = 10;
+          const bTop = baseY - bH;
+          pxRect(pCtx, bx, bTop, 8, bH, O);
+          if (dir < 0) {
+            pxRect(pCtx, bx + 1, bTop + 1, 3, bH - 3, M);
+            pxRect(pCtx, bx + 4, bTop + 1, 3, bH - 3, F);
+          } else {
+            pxRect(pCtx, bx + 1, bTop + 1, 3, bH - 3, F);
+            pxRect(pCtx, bx + 4, bTop + 1, 3, bH - 3, M);
+          }
+          pxRect(pCtx, bx + 1, baseY - 2, 6, 1, D);
+          pxRect(pCtx, bx + 1, bTop + 1, 6, 1, tier === 4 ? Gb : H);
+          drawMerlons(bx + 1, 2, 4, bTop - 2, tier === 4 ? Gb : H);
+          drawLitWin(bx + (dir < 0 ? 4 : 2), baseY - 6, false);
+        });
+      }
+
+      // 3. Central Keep Curtain Wall (22px wide x 14px tall)
+      const wallTop = baseY - 13;
+      pxRect(pCtx, cx - 11, wallTop, 22, 13, O);
+      pxRect(pCtx, cx - 10, wallTop + 1, 3, 10, M);
+      pxRect(pCtx, cx + 7, wallTop + 1, 3, 10, M);
+      pxRect(pCtx, cx - 7, wallTop + 1, 14, 10, F);
+      pxRect(pCtx, cx - 10, baseY - 2, 20, 1, D);
+      // Light stone masonry texture pixels
+      pxRect(pCtx, cx - 5, wallTop + 4, 1, 1, M);
+      pxRect(pCtx, cx + 5, wallTop + 3, 1, 1, M);
+      // Top cornice & battlements (ameias)
+      pxRect(pCtx, cx - 10, wallTop + 1, 20, 1, tier === 4 ? G : H);
+      drawMerlons(cx - 8, 5, 4, wallTop - 2, tier === 4 ? Gb : H);
+
+      // Curtain crimson/gold tapestries (Tier 2+)
+      if (tier >= 2) {
+        [-7, 6].forEach((offX) => {
+          pxRect(pCtx, cx + offX, wallTop + 3, 2, 5, O);
+          pxRect(pCtx, cx + offX, wallTop + 3, 2, 4, R);
+          pxRect(pCtx, cx + offX, wallTop + 6, 2, 1, G);
+        });
+      }
+
+      // Curtain upper windows (Tier 1+)
+      drawLitWin(cx - 8, wallTop + 4, false);
+      drawLitWin(cx + 7, wallTop + 4, false);
+
+      // 4. Two Flanking Side Towers (height evolves strongly with level)
+      const sideH = tier >= 3 ? 20 : tier === 2 ? 18 : 15;
+      const sideTop = baseY - sideH;
+      [-11, 11].forEach((offX, idx) => {
+        const tx = cx + offX;
+        const isLeft = idx === 0;
+        pxRect(pCtx, tx - 3, sideTop, 7, sideH, O);
+        if (isLeft) {
+          pxRect(pCtx, tx - 2, sideTop + 1, 2, sideH - 3, M);
+          pxRect(pCtx, tx, sideTop + 1, 3, sideH - 3, F);
+        } else {
+          pxRect(pCtx, tx - 2, sideTop + 1, 3, sideH - 3, F);
+          pxRect(pCtx, tx + 1, sideTop + 1, 2, sideH - 3, M);
+        }
+        pxRect(pCtx, tx - 2, baseY - 2, 5, 1, D);
+        pxRect(pCtx, tx - 2, sideTop + 1, 5, 1, tier === 4 ? G : H);
+
+        // Overhanging battlements (ameias)
+        pxRect(pCtx, tx - 4, sideTop - 1, 9, 2, O);
+        pxRect(pCtx, tx - 3, sideTop - 1, 7, 1, tier === 4 ? Gb : H);
+        drawMerlons(tx - 3, 3, 3, sideTop - 3, tier === 4 ? Gb : H);
+
+        // Roofs: compact pennant turret on Tier 1, tall pointed pyramid roof on Tier 2+
+        if (tier >= 2) {
+          drawPointedRoof(tx, sideTop - 3, 3, 4, R2, Rs, G);
+        } else {
+          pxRect(pCtx, tx - 2, sideTop - 4, 5, 2, O);
+          pxRect(pCtx, tx - 1, sideTop - 4, 3, 1, R);
+          pxRect(pCtx, tx, sideTop - 6, 1, 2, G);
+        }
+
+        // Lit yellow windows on side towers
+        drawLitWin(tx, sideTop + 4, tier >= 2);
+        if (tier >= 3) drawLitWin(tx, sideTop + 10, false);
+      });
+
+      // 5. Soaring Central Pyramidal Spire Keep (well above side towers!)
+      const cHalf = tier >= 3 ? 6 : 5;
+      const cH = tier === 4 ? 30 : tier === 3 ? 28 : tier === 2 ? 25 : 22;
+      const cTop = baseY - cH;
+      pxRect(pCtx, cx - cHalf, cTop, cHalf * 2 + 1, cH - 12, O);
+      // 3D Stone shading: light front center, medium shaded left/right edges
+      pxRect(pCtx, cx - cHalf + 1, cTop + 1, 2, cH - 13, M);
+      pxRect(pCtx, cx + cHalf - 2, cTop + 1, 2, cH - 13, M);
+      pxRect(pCtx, cx - cHalf + 3, cTop + 1, (cHalf - 2) * 2 - 1, cH - 13, F);
+      // Horizontal masonry & gold accent belt
+      pxRect(pCtx, cx - cHalf + 1, cTop + 1, cHalf * 2 - 1, 1, tier >= 3 ? Gb : H);
+      if (tier === 4) {
+        pxRect(pCtx, cx - cHalf + 1, cTop + 7, cHalf * 2 - 1, 1, G);
+      }
+
+      // Overhanging Keep Parapet + Merlons
+      pxRect(pCtx, cx - cHalf - 1, cTop - 1, cHalf * 2 + 3, 2, O);
+      pxRect(pCtx, cx - cHalf, cTop - 1, cHalf * 2 + 1, 1, tier >= 3 ? Gb : H);
+      drawMerlons(cx - cHalf, cHalf >= 6 ? 4 : 3, 4, cTop - 3, tier === 4 ? Gb : H);
+
+      // Tall Pointed Crimson & Gold Central Roof Spire
+      const spireApexY = drawPointedRoof(cx, cTop - 3, cHalf, 6, R, Rs, Gb);
+
+      // Central Keep Glowing Yellow Windows
+      drawLitWin(cx, cTop + 3, true);
+      if (tier >= 2) drawLitWin(cx, cTop + 9, false);
+      if (tier >= 3) {
+        // Golden keep emblem above main wall
+        pxRect(pCtx, cx - 2, wallTop - 4, 5, 3, O);
+        pxRect(pCtx, cx - 1, wallTop - 3, 3, 1, Gb);
+      }
+
+      // 6. Defined Arched Main Gate + Iron Portcullis + 2 Gently Flickering Torches
+      const gateW = tier >= 3 ? 8 : 6;
+      const gateH = 8;
+      const gateLeft = cx - Math.floor(gateW / 2);
+      const gateTop = baseY - gateH;
+      // Heavy stone arch frame
+      pxRect(pCtx, gateLeft - 1, gateTop - 1, gateW + 2, gateH + 1, O);
+      pxRect(pCtx, gateLeft - 1, gateTop - 1, gateW + 2, 1, tier === 4 ? Gb : H);
+      if (tier >= 3) {
+        // Gold arched keystone badge
+        pxRect(pCtx, cx - 1, gateTop - 2, 3, 1, G);
+      }
+      // Twin oak doors & iron detail
+      pxRect(pCtx, gateLeft, gateTop, gateW, gateH, W);
+      pxRect(pCtx, cx, gateTop + 1, 1, gateH - 1, Wd);
+      pxRect(pCtx, gateLeft, gateTop, gateW, 2, D);
+      for (let gx = gateLeft; gx < gateLeft + gateW; gx += 2) {
+        pxRect(pCtx, gx, gateTop + 2, 1, 1, O);
+      }
+
+      // Symmetrical Flickering Torches flanking the gate (WCAG-safe <= 2.4 Hz alternation)
+      [-1, 1].forEach((dir, tIdx) => {
+        const tx = dir < 0 ? gateLeft - 2 : gateLeft + gateW + 1;
+        const ty = baseY - 5;
+        const phase = animate ? (Math.floor(t * 2.2 + tIdx) % 2) : 0;
+        // Soft pixel fire halo
+        pCtx.fillStyle = phase === 0 ? 'rgba(253, 224, 71, 0.30)' : 'rgba(245, 158, 11, 0.22)';
+        pCtx.fillRect(tx - 1, ty - 2, 3, 3);
+        // Sconce bracket & flame
+        pxRect(pCtx, tx, ty, 1, 2, '#334155');
+        pxRect(pCtx, tx, ty - 1, 1, 1, phase === 0 ? '#f59e0b' : '#ea580c');
+        pxRect(pCtx, tx, ty - 2, 1, 1, phase === 0 ? '#fef08a' : '#facc15');
+        if (animate && phase === 0) pxRect(pCtx, tx, ty - 3, 1, 1, 'rgba(254, 240, 138, 0.6)');
+      });
+
+      // 7. Gently Waving Summit Flag
+      const poleBotY = spireApexY - 1;
+      const poleTopY = Math.max(1, poleBotY - 6);
+      pxRect(pCtx, cx, poleTopY, 1, poleBotY - poleTopY + 1, O);
+      pxRect(pCtx, cx, poleTopY - 1, 1, 1, Gb);
+      const w1 = animate ? Math.round(Math.sin(t * 3.0) * 0.55) : 0;
+      const w2 = animate ? Math.round(Math.sin(t * 3.0 - 1.3) * 0.75) : 0;
+      const flagMain = isCrowned ? '#facc15' : '#dc2626';
+      const flagTrim = isCrowned ? '#b91c1c' : '#facc15';
+      pxRect(pCtx, cx + 1, poleTopY + w1, 3, 3, flagMain);
+      pxRect(pCtx, cx + 1, poleTopY + 1 + w1, 2, 1, flagTrim);
+      pxRect(pCtx, cx + 4, poleTopY + w2, 2, 2, flagMain);
+      pxRect(pCtx, cx + 5, poleTopY + 1 + w2, 1, 1, flagTrim);
+    }
+
     function drawPixelCastlePreview(canvas, cDef) {
       if (!canvas || !cDef) return;
       const ctx = canvas.getContext('2d');
@@ -3296,48 +3558,20 @@
       const W = canvas.width;
       const H = canvas.height;
       const th = cDef.theme;
+      const cc = getCastleRenderTheme(cDef, false);
       ctx.clearRect(0, 0, W, H);
-      // Sky and meadow preview stripes
+
+      // Sky & biome meadow backdrop
       ctx.fillStyle = th.skyTopDark;
-      ctx.fillRect(0, 0, W, Math.floor(H * 0.45));
+      ctx.fillRect(0, 0, W, Math.floor(H * 0.44));
       ctx.fillStyle = th.skyBotDark;
-      ctx.fillRect(0, Math.floor(H * 0.30), W, Math.floor(H * 0.25));
+      ctx.fillRect(0, Math.floor(H * 0.30), W, Math.floor(H * 0.24));
       ctx.fillStyle = th.meadowDark;
-      ctx.fillRect(0, Math.floor(H * 0.55), W, Math.ceil(H * 0.45));
+      ctx.fillRect(0, Math.floor(H * 0.54), W, Math.ceil(H * 0.46));
       ctx.fillStyle = th.river;
-      ctx.fillRect(0, Math.floor(H * 0.86), W, Math.ceil(H * 0.14));
+      ctx.fillRect(0, Math.floor(H * 0.88), W, Math.ceil(H * 0.12));
 
-      const unit = Math.max(2, Math.floor(W / 16));
-      drawPixelSprite(ctx, cDef.sprite, Math.floor(W / 2), Math.floor(H * 0.50), unit, {
-        '#': '#111827',
-        R: th.roofMain,
-        S: th.stone,
-        D: th.stoneShadeDark,
-        W: th.wood,
-        G: th.roofSub
-      });
-    }
-
-    function getActiveCastleColors() {
-      const casDef = getCastleDef(state.castles?.activeId);
-      const th = casDef.theme;
-      const L = palette.isLight;
-      return {
-        casDef,
-        th,
-        skyTop: L ? th.skyTop : th.skyTopDark,
-        skyBottom: L ? th.skyBot : th.skyBotDark,
-        hillBack: L ? th.hillBack : th.hillBackDark,
-        meadow: L ? th.meadow : th.meadowDark,
-        meadowAlt: L ? th.meadowAlt : th.meadowAltDark,
-        river: L ? th.river : th.riverDark,
-        shim: L ? th.shimLight : th.shimDark,
-        stone: L ? th.stone : th.stoneDark,
-        stoneDark: L ? th.stoneShade : th.stoneShadeDark,
-        wood: L ? th.wood : th.woodDark,
-        roofMain: th.roofMain,
-        roofSub: th.roofSub
-      };
+      drawDetailedStronghold(ctx, Math.floor(W / 2), H - 7, 10, cc, false, 0, cDef.id === 'celestial');
     }
 
     function renderCitadelCanvas(ts) {
@@ -3358,22 +3592,22 @@
       // Drifting stepped pixel clouds
       const cloudCol = palette.isLight ? '#ffffff' : '#334155';
       for (let i = 0; i < 3; i++) {
-        const cx = Math.floor(((lw * (0.16 + i * 0.35) + t * (2 + i)) % (lw + 32)) - 16);
-        const cy = Math.floor(lh * (0.07 + (i % 2) * 0.05));
+        const cx = Math.floor(((lw * (0.14 + i * 0.36) + t * (2 + i)) % (lw + 32)) - 16);
+        const cy = Math.floor(lh * (0.06 + (i % 2) * 0.05));
         pxRect(pCtx, cx, cy, 16, 4, cloudCol);
         pxRect(pCtx, cx + 3, cy - 3, 9, 3, cloudCol);
       }
 
-      // Stepped Pixel Mountain Horizon
-      const mPeaks = [0.08, 0.22, 0.38, 0.54, 0.70, 0.86];
+      // Recessed Mountain Horizon flanking a clear central valley pass so the Stronghold pops!
+      const mPeaks = [0.07, 0.21, 0.33, 0.67, 0.79, 0.93];
       mPeaks.forEach((mx, idx) => {
         const peakX = Math.floor(mx * lw);
-        const peakH = idx % 2 === 0 ? 18 : 24;
-        const baseY = Math.floor(lh * 0.30);
+        const peakH = idx % 2 === 0 ? 15 : 19;
+        const baseY = Math.floor(lh * 0.28);
         for (let row = 0; row < peakH; row++) {
-          const span = Math.floor((row / peakH) * 28) + 2;
+          const span = Math.floor((row / peakH) * 22) + 2;
           pxRect(pCtx, peakX - span, baseY - peakH + row, span * 2, 1, cc.hillBack);
-          if (row < 4) pxRect(pCtx, peakX - Math.floor(span * 0.6), baseY - peakH + row, span + 1, 1, cc.casDef.id === 'obsidian' ? '#f97316' : (palette.isLight ? '#f8fafc' : '#64748b'));
+          if (row < 3) pxRect(pCtx, peakX - Math.floor(span * 0.6), baseY - peakH + row, span + 1, 1, cc.casDef.id === 'obsidian' ? '#f97316' : (palette.isLight ? '#f8fafc' : '#64748b'));
         }
       });
 
@@ -3388,13 +3622,20 @@
         }
       }
 
-      // Crenellated Outer Stone Curtain Wall
-      const wallY = Math.floor(lh * 0.27);
-      pxRect(pCtx, Math.floor(lw * 0.08), wallY, Math.floor(lw * 0.84), 4, cc.stoneDark);
-      pxRect(pCtx, Math.floor(lw * 0.08), wallY + 1, Math.floor(lw * 0.84), 2, cc.stone);
-      for (let mx = Math.floor(lw * 0.08); mx < Math.floor(lw * 0.92); mx += 6) {
-        pxRect(pCtx, mx, wallY - 2, 3, 2, cc.stone);
-      }
+      // Crenellated Flanking Curtain Wall (gapped cleanly behind central Stronghold)
+      const wallY = Math.floor(lh * 0.28);
+      const drawWallSpan = (xStartFrac, xEndFrac) => {
+        const xs = Math.floor(lw * xStartFrac);
+        const xe = Math.floor(lw * xEndFrac);
+        if (xe <= xs) return;
+        pxRect(pCtx, xs, wallY, xe - xs, 4, cc.stoneDark);
+        pxRect(pCtx, xs, wallY + 1, xe - xs, 2, cc.stone);
+        for (let mx = xs; mx < xe; mx += 6) {
+          pxRect(pCtx, mx, wallY - 2, 3, 2, cc.stone);
+        }
+      };
+      drawWallSpan(0.06, 0.38);
+      drawWallSpan(0.62, 0.94);
 
       // Pixelated River / Lava Moat + Stone Plank Bridge
       const riverY = Math.floor(lh * 0.82);
@@ -3413,9 +3654,9 @@
       pxRect(pCtx, brX, Math.floor(lh * 0.74), Math.floor(lw * 0.10), Math.floor(lh * 0.18), cc.stoneDark);
       pxRect(pCtx, brX + 1, Math.floor(lh * 0.74) + 1, Math.floor(lw * 0.10) - 2, Math.floor(lh * 0.18) - 2, cc.stone);
 
-      // Pixel Cobblestone Paths
+      // Pixel Cobblestone Paths radiating from Stronghold gate
       const shPx = BUILDINGS.stronghold.nx * lw;
-      const shPy = BUILDINGS.stronghold.ny * lh + 5;
+      const shPy = BUILDINGS.stronghold.ny * lh + 8;
       Object.values(BUILDINGS).forEach((b) => {
         if (b.id === 'stronghold') return;
         pxLine(pCtx, shPx, shPy, b.nx * lw, b.ny * lh + 4, 2, cc.stoneDark);
@@ -3445,7 +3686,7 @@
         drawPixelSprite(pCtx, treeType, tx * lw, ty * lh, 1, treeColors);
       });
 
-      // Biome Atmospheric Pixel Particles (Snowflakes / Volcanic Embers / Celestial Stars)
+      // Biome Atmospheric Pixel Particles
       if (animate && (cc.casDef.id === 'glacial' || cc.casDef.id === 'obsidian' || cc.casDef.id === 'celestial')) {
         const pCol = cc.casDef.id === 'glacial' ? '#ffffff' : cc.casDef.id === 'obsidian' ? '#f97316' : '#fef08a';
         for (let i = 0; i < 12; i++) {
@@ -3474,26 +3715,20 @@
         const lbx = Math.round(b.nx * lw);
         const lby = Math.round(b.ny * lh);
         const isStronghold = b.id === 'stronghold';
-        const bw = isStronghold ? Math.min(86, w * 0.125) : Math.min(62, w * 0.092);
-        const bh = isStronghold ? Math.min(68, h * 0.175) : Math.min(48, h * 0.125);
+        const bw = isStronghold ? Math.min(126, w * 0.19) : Math.min(62, w * 0.092);
+        const bh = isStronghold ? Math.min(104, h * 0.28) : Math.min(48, h * 0.125);
         const lv = state.buildings[b.id];
         const isSelected = selectedBuildingId === b.id;
         const isHovered = hoverCitadelId === b.id;
         const activeBuild = state.buildQueue.find((q) => q.buildingId === b.id);
 
-        citadelRects[b.id] = { x: bx - bw * 0.6, y: by - bh * 0.75, w: bw * 1.2, h: bh * 1.35 };
+        citadelRects[b.id] = isStronghold
+          ? { x: bx - bw * 0.52, y: by - bh * 0.72, w: bw * 1.04, h: bh * 1.15 }
+          : { x: bx - bw * 0.6, y: by - bh * 0.75, w: bw * 1.2, h: bh * 1.35 };
 
-        // Pixel ground shadow
-        pxRect(pCtx, lbx - (isStronghold ? 13 : 8), lby + (isStronghold ? 8 : 5), isStronghold ? 26 : 16, 3, 'rgba(0,0,0,0.28)');
-
-        if (isSelected || isHovered) {
-          const selCol = isSelected ? palette.warning : palette.primary;
-          const sw = isStronghold ? 15 : 10;
-          const sh = isStronghold ? 12 : 8;
-          pxRect(pCtx, lbx - sw, lby - sh, sw * 2, 1, selCol);
-          pxRect(pCtx, lbx - sw, lby + sh, sw * 2, 1, selCol);
-          pxRect(pCtx, lbx - sw, lby - sh, 1, sh * 2 + 1, selCol);
-          pxRect(pCtx, lbx + sw - 1, lby - sh, 1, sh * 2 + 1, selCol);
+        if (!isStronghold) {
+          // Pixel ground shadow for side houses
+          pxRect(pCtx, lbx - 8, lby + 5, 16, 3, 'rgba(0,0,0,0.28)');
         }
 
         const roofCol =
@@ -3512,13 +3747,37 @@
         };
 
         if (isStronghold) {
-          drawPixelSprite(pCtx, cc.casDef.sprite, lbx, lby, 2, cMap);
-          // Waving pixel banner
-          const waveY = animate ? (Math.floor(t * 4) % 2) : 0;
-          pxRect(pCtx, lbx, lby - 17, 1, 8, '#1e1b18');
-          pxRect(pCtx, lbx + 1, lby - 17 + waveY, 5, 3, hasThroneCrown(state) ? palette.warning : cc.roofSub);
+          const shBaseY = lby + Math.max(9, Math.round(lh * 0.085));
+          drawDetailedStronghold(pCtx, lbx, shBaseY, lv, cc, animate, t, hasThroneCrown(state));
         } else {
           drawPixelSprite(pCtx, 'house', lbx, lby, 2, cMap);
+        }
+
+        // Crisp Selection / Hover Corner Brackets (frames building without masking detail)
+        if (isSelected || isHovered) {
+          const selCol = isSelected ? palette.warning : palette.primary;
+          if (isStronghold) {
+            const shBaseY = lby + Math.max(9, Math.round(lh * 0.085));
+            const sw = lv >= 10 ? 20 : 16;
+            const syTop = Math.max(1, shBaseY - (lv >= 15 ? 31 : lv >= 10 ? 29 : lv >= 5 ? 26 : 23));
+            const syBot = shBaseY + 2;
+            // Corner L-brackets
+            pxRect(pCtx, lbx - sw, syTop, 4, 1, selCol);
+            pxRect(pCtx, lbx - sw, syTop, 1, 4, selCol);
+            pxRect(pCtx, lbx + sw - 3, syTop, 4, 1, selCol);
+            pxRect(pCtx, lbx + sw, syTop, 1, 4, selCol);
+            pxRect(pCtx, lbx - sw, syBot, 4, 1, selCol);
+            pxRect(pCtx, lbx - sw, syBot - 3, 1, 4, selCol);
+            pxRect(pCtx, lbx + sw - 3, syBot, 4, 1, selCol);
+            pxRect(pCtx, lbx + sw, syBot - 3, 1, 4, selCol);
+          } else {
+            const sw = 10;
+            const sh = 8;
+            pxRect(pCtx, lbx - sw, lby - sh, sw * 2, 1, selCol);
+            pxRect(pCtx, lbx - sw, lby + sh, sw * 2, 1, selCol);
+            pxRect(pCtx, lbx - sw, lby - sh, 1, sh * 2 + 1, selCol);
+            pxRect(pCtx, lbx + sw - 1, lby - sh, 1, sh * 2 + 1, selCol);
+          }
         }
 
         // Building pixel animations
@@ -3539,7 +3798,7 @@
           const step = Math.floor(t * 3) % 4;
           pxRect(pCtx, lbx + 6 + (step % 2), lby - 9 - step * 2, 2, 2, palette.isLight ? '#64748b' : '#cbd5e1');
         } else if (b.id === 'wall') {
-          const fire = animate && Math.floor(t * 7) % 2 === 0 ? palette.warning : palette.error;
+          const fire = animate && Math.floor(t * 2.5) % 2 === 0 ? palette.warning : palette.error;
           pxRect(pCtx, lbx - 9, lby - 4, 2, 2, fire);
           pxRect(pCtx, lbx + 8, lby - 4, 2, 2, fire);
         }
@@ -3564,11 +3823,12 @@
       // Blit chunky pixel buffer crisp with nearest-neighbor scaling
       blitPixelBuffer(ctx, w, h);
 
-      // Sharp native-resolution UI Pills & Level Tags overlaid on buildings
+      // Sharp native-resolution UI Pills & Level Tags overlaid cleanly below foundations
       for (const b of sorted) {
         const bx = b.nx * w;
         const by = b.ny * h;
-        const bh = b.id === 'stronghold' ? Math.min(68, h * 0.175) : Math.min(48, h * 0.125);
+        const isStronghold = b.id === 'stronghold';
+        const bh = isStronghold ? Math.min(84, h * 0.26) : Math.min(48, h * 0.125);
         const lv = state.buildings[b.id];
         const isSelected = selectedBuildingId === b.id;
         const pillText = `${b.icon} ${b.name.split(' ')[0]} ${lv}`;
@@ -3576,7 +3836,7 @@
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const tw = ctx.measureText(pillText).width + 12;
-        const py = by + bh * 0.48;
+        const py = isStronghold ? by + Math.max(36, Math.round(h * 0.13)) : by + bh * 0.48;
         ctx.fillStyle = isSelected ? palette.warning : palette.card;
         ctx.fillRect(Math.round(bx - tw / 2), Math.round(py - 9), Math.round(tw), 18);
         ctx.strokeStyle = isSelected ? '#111827' : palette.border;
@@ -3717,7 +3977,7 @@
           pxRect(pCtx, px0 + rad, py0 + i, 1, 2, palette.primary);
         }
         drawPixelSprite(pCtx, cc.casDef.sprite, px0, py0 - 1, 1, {
-          '#': '#111827', R: cc.roofMain, S: cc.stone, D: cc.stoneDark, W: cc.wood, G: cc.roofSub
+          '#': '#111827', L: cc.frontStone, M: cc.sideStone, S: cc.stone, D: cc.baseStone, W: '#92400e', G: '#eab308', R: cc.roofMain, Y: '#fde047'
         });
       }
 
@@ -3742,10 +4002,13 @@
           drawPixelSprite(pCtx, e.isThrone ? 'stronghold' : 'house', px0, py0 - 1, 1, {
             '#': '#111827',
             R: conquered ? palette.success : e.isThrone ? palette.error : palette.roofRed,
+            L: palette.isLight ? '#e2e8f0' : '#cbd5e1',
+            M: '#94a3b8',
             S: palette.stone,
             D: palette.stoneDark,
             W: palette.wood,
-            G: palette.warning
+            G: palette.warning,
+            Y: '#fde047'
           });
         } else if (isBoss) {
           const spriteKey = e.bossIdx === 1 ? 'dragon' : 'titan';
@@ -4221,6 +4484,7 @@
         return `<span data-cost-res="${rk}" class="px-2 py-1 rounded border border-[var(--border)] bg-[var(--background)] tabular-nums ${ok ? 'text-[var(--foreground)]' : 'text-[var(--error)] font-semibold'}">${icons[rk]} ${fmtNum(rv)}</span>`;
       }).join('');
 
+      const visualStage = b.id === 'stronghold' ? getStrongholdVisualTier(lv) : null;
       document.getElementById('building-inspector').innerHTML = `
         <div class="flex items-start justify-between gap-2">
           <div>
@@ -4230,6 +4494,7 @@
           <span class="text-xs font-bold px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] tabular-nums">Nv. ${lv} / ${b.maxLv}</span>
         </div>
         <p class="text-xs text-[var(--muted-foreground)] leading-relaxed">${b.desc}</p>
+        ${visualStage ? `<div class="rounded border border-[var(--warning)] bg-[var(--background)] px-2.5 py-1.5 text-xs font-semibold text-[var(--warning)]">🏛️ Visual Atual: ${visualStage.label}</div>` : ''}
         <div class="rounded-lg border border-[var(--border)] bg-[var(--background)] p-3 space-y-1.5 text-xs">
           <div class="flex justify-between gap-2"><span class="text-[var(--muted-foreground)]">Atual (Nv.${lv}):</span><strong class="text-right">${b.effectText(lv)}</strong></div>
           ${!isMax ? `<div class="flex justify-between gap-2 text-[var(--success)]"><span>Próximo (Nv.${lv + 1}):</span><strong class="text-right">${b.effectText(lv + 1)}</strong></div>` : ''}

@@ -5,7 +5,7 @@
     fortaleza: {
       name: 'Fortaleza Real',
       desc: 'O coração do seu império. Define o nível máximo dos outros edifícios e amplia a capacidade de marcha.',
-      pos: { x: 50, y: 27 },
+      pos: { x: 50, y: 34 },
       baseCost: { food: 120, wood: 140, stone: 130, iron: 60 },
       baseTime: 8,
       stat: (lv) => `Limite de construções: Nv.${lv} • +${lv * 20} cap. marcha`
@@ -13,7 +13,7 @@
     fazenda: {
       name: 'Fazenda Real',
       desc: 'Cultiva grãos para sustentar o reino e acelerar o recrutamento de tropas.',
-      pos: { x: 16, y: 34 },
+      pos: { x: 15, y: 31 },
       baseCost: { food: 40, wood: 70, stone: 50, iron: 15 },
       baseTime: 5,
       stat: (lv) => `Produção: +${lv * 18} Comida/min`
@@ -21,7 +21,7 @@
     serraria: {
       name: 'Serraria',
       desc: 'Corta e prepara madeira nobre para expansões e cercos.',
-      pos: { x: 14, y: 67 },
+      pos: { x: 14, y: 62 },
       baseCost: { food: 55, wood: 45, stone: 55, iron: 20 },
       baseTime: 5,
       stat: (lv) => `Produção: +${lv * 18} Madeira/min`
@@ -29,7 +29,7 @@
     pedreira: {
       name: 'Pedreira',
       desc: 'Extrai blocos maciços de granito para fortalezas e muralhas.',
-      pos: { x: 83, y: 30 },
+      pos: { x: 83, y: 29 },
       baseCost: { food: 60, wood: 80, stone: 40, iron: 25 },
       baseTime: 6,
       stat: (lv) => `Produção: +${lv * 16} Pedra/min`
@@ -37,7 +37,7 @@
     mina: {
       name: 'Mina de Ferro',
       desc: 'Funde minério bruto para espadas, pontas de flecha e armaduras pesadas.',
-      pos: { x: 87, y: 65 },
+      pos: { x: 87, y: 63 },
       baseCost: { food: 70, wood: 90, stone: 75, iron: 20 },
       baseTime: 6,
       stat: (lv) => `Produção: +${lv * 14} Ferro/min`
@@ -45,7 +45,7 @@
     moeda: {
       name: 'Casa da Moeda',
       desc: 'Cunha moedas reais e recolhe impostos das caravanas do vale.',
-      pos: { x: 68, y: 63 },
+      pos: { x: 67, y: 72 },
       baseCost: { food: 80, wood: 85, stone: 80, iron: 45 },
       baseTime: 7,
       stat: (lv) => `Tributos: +${lv * 6} Ouro/min`
@@ -53,7 +53,7 @@
     quartel: {
       name: 'Quartel',
       desc: 'Treina infantaria, arqueiros e cavalaria para defender a Cidadela e vencer batalhas no Mundo.',
-      pos: { x: 30, y: 56 },
+      pos: { x: 28, y: 51 },
       baseCost: { food: 90, wood: 80, stone: 70, iron: 50 },
       baseTime: 7,
       stat: (lv) => `Força do Exército: +${lv * 120} Poder`
@@ -61,7 +61,7 @@
     academia: {
       name: 'Academia',
       desc: 'Pesquisa tecnologias permanentes de guerra, engenharia e eficiência de coleta.',
-      pos: { x: 73, y: 49 },
+      pos: { x: 72, y: 49 },
       baseCost: { food: 75, wood: 95, stone: 90, iron: 55 },
       baseTime: 7,
       stat: (lv) => `Nível máx. de Pesquisas: Nv.${Math.min(5, lv + 1)}`
@@ -69,7 +69,7 @@
     forja: {
       name: 'Forja Real',
       desc: 'Tempera aço de alta qualidade para equipamentos de heróis e tropas.',
-      pos: { x: 32, y: 66 },
+      pos: { x: 33, y: 71 },
       baseCost: { food: 65, wood: 85, stone: 75, iron: 65 },
       baseTime: 6,
       stat: (lv) => `Ataque das Tropas: +${lv * 5}%`
@@ -77,7 +77,7 @@
     muralha: {
       name: 'Muralha & Ponte Sul',
       desc: 'Protege o vale contra invasões e controla a travessia sobre o rio.',
-      pos: { x: 48, y: 88 },
+      pos: { x: 50, y: 86 },
       baseCost: { food: 60, wood: 90, stone: 120, iron: 55 },
       baseTime: 7,
       stat: (lv) => `Defesa da Cidadela: +${lv * 150}`
@@ -108,7 +108,7 @@
       atkMult: 1.15,
       lootMult: 1.0,
       cost: 0,
-      slashColor: '#7ff3ff'
+      slashColor: '#ffe38a'
     },
     {
       id: 'lyra',
@@ -121,7 +121,7 @@
       atkMult: 1.1,
       lootMult: 1.35,
       cost: 90,
-      slashColor: '#69f07a'
+      slashColor: '#5ef29b'
     },
     {
       id: 'kaelen',
@@ -134,7 +134,7 @@
       atkMult: 1.35,
       lootMult: 1.2,
       cost: 180,
-      slashColor: '#ff5d47'
+      slashColor: '#ff6347'
     }
   ];
 
@@ -144,7 +144,7 @@
       name: 'Acampamento Bandido',
       desc: 'Saqueadores acampados na estrada sul. Ótimo para testar sua guarda.',
       reqPower: 220,
-      pos: { x: 48, y: 56 },
+      pos: { x: 41, y: 47 },
       reward: { food: 140, wood: 120, stone: 90, iron: 70, gold: 28 }
     },
     {
@@ -152,7 +152,7 @@
       name: 'Posto Avançado Rebelde',
       desc: 'Guarnição armada controlando a ponte do vale.',
       reqPower: 520,
-      pos: { x: 66, y: 42 },
+      pos: { x: 82, y: 54 },
       reward: { food: 260, wood: 240, stone: 200, iron: 160, gold: 55 }
     },
     {
@@ -160,7 +160,7 @@
       name: 'Forte de Sangue (Chefe)',
       desc: 'Fortaleza inimiga com tesouro real guardado por cavaleiros negros.',
       reqPower: 1100,
-      pos: { x: 82, y: 24 },
+      pos: { x: 78, y: 26 },
       reward: { food: 500, wood: 480, stone: 420, iron: 340, gold: 120 }
     }
   ];
@@ -256,15 +256,31 @@
   }
 
   // =========================================================================
-  // MOTOR DE ANIMAÇÕES PIXEL ART 16-BIT (SpritSheets + Auto-Slicer + FX)
+  // MOTOR DE ANIMAÇÕES 3D ISOMÉTRICO SEMI-REALISTA (SpritSheets + Auto-Slicer + FX)
   // =========================================================================
   const SPRITE_FILES = {
-    aldric: { src: 'assets/hero_sheet.png',   cols: 4, rows: 4, anchorMode: 'feet',   facing: 1 },
-    lyra:   { src: 'assets/lyra_sheet.png',   cols: 4, rows: 4, anchorMode: 'feet',   facing: 1 },
-    kaelen: { src: 'assets/kaelen_sheet.png', cols: 4, rows: 4, anchorMode: 'feet',   facing: 1 },
-    goblin: { src: 'assets/goblin_sheet.png', cols: 4, rows: 4, anchorMode: 'feet',   facing: -1 },
-    dragon: { src: 'assets/dragon_sheet.png', cols: 2, rows: 2, anchorMode: 'center', facing: -1 }
+    aldric: { base: 'assets/hero_sheet',   cols: 4, rows: 4, anchorMode: 'feet',   facing: 1 },
+    lyra:   { base: 'assets/lyra_sheet',   cols: 4, rows: 4, anchorMode: 'feet',   facing: 1 },
+    kaelen: { base: 'assets/kaelen_sheet', cols: 4, rows: 4, anchorMode: 'feet',   facing: 1 },
+    goblin: { base: 'assets/goblin_sheet', cols: 4, rows: 4, anchorMode: 'feet',   facing: -1 },
+    dragon: { base: 'assets/dragon_sheet', cols: 2, rows: 2, anchorMode: 'center', facing: -1 }
   };
+  const TRY_EXTS = ['.webp', '.png', '.jpg'];
+
+  // Fallback automático de extensão (.webp -> .jpg -> .png) para os mapas de fundo
+  document.querySelectorAll('img[data-fallback-base]').forEach((imgEl) => {
+    const base = imgEl.dataset.fallbackBase;
+    const exts = ['.webp', '.jpg', '.png'];
+    let idx = 0;
+    imgEl.onerror = () => {
+      idx += 1;
+      if (idx < exts.length) {
+        imgEl.src = `${base}${exts[idx]}?v=15`;
+      } else {
+        imgEl.style.opacity = '0';
+      }
+    };
+  });
 
   const HERO_ANIM = {
     idle:   { row: 0, frames: 4, fps: 5 },
@@ -403,18 +419,28 @@
   }
 
   Object.entries(SPRITE_FILES).forEach(([key, cfg]) => {
-    const img = new Image();
-    const entry = { img, loaded: false, failed: false, grid: null, refH: 180, cfg };
-    img.onload = () => {
-      entry.loaded = true;
-      const parsed = analyzeSpriteFrames(img, cfg.cols, cfg.rows, cfg.anchorMode);
-      entry.grid = parsed.grid;
-      entry.refH = parsed.refH;
-      portraitAccum = 1;
-    };
-    img.onerror = () => { entry.failed = true; };
-    img.src = cfg.src;
+    const entry = { img: null, loaded: false, failed: false, grid: null, refH: 180, cfg };
     sheets[key] = entry;
+    let extIdx = 0;
+    function tryLoad() {
+      const img = new Image();
+      img.onload = () => {
+        entry.img = img;
+        entry.loaded = true;
+        entry.failed = false;
+        const parsed = analyzeSpriteFrames(img, cfg.cols, cfg.rows, cfg.anchorMode);
+        entry.grid = parsed.grid;
+        entry.refH = parsed.refH;
+        portraitAccum = 1;
+      };
+      img.onerror = () => {
+        extIdx += 1;
+        if (extIdx < TRY_EXTS.length) tryLoad();
+        else entry.failed = true;
+      };
+      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=15`;
+    }
+    tryLoad();
   });
 
   function drawSheetFrame(ctx, key, row, frameIdx, x, y, targetH, dir, flash = false, alpha = 1) {
@@ -430,7 +456,8 @@
     const ay = f.anchorY * scale;
 
     ctx.save();
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     ctx.globalAlpha = alpha;
     if (flash) ctx.filter = 'brightness(2.8) saturate(0.2)';
     ctx.translate(Math.round(x), Math.round(y));
@@ -441,57 +468,49 @@
     return true;
   }
 
-  // Desenho procedural de reserva caso alguma sheet ainda não tenha sido colocada em assets/
+  // Reserva visual discreta (medalhão metálico circular — sem blocos retangulares)
   function drawProceduralSprite(ctx, key, animState, x, y, targetH, dir, timeSec, flash = false) {
-    const bob = animState === 'walk' ? Math.abs(Math.sin(timeSec * 13)) * 5 : Math.sin(timeSec * 4.5) * 1.5;
-    const swing = animState === 'attack' || animState === 'gather' ? Math.sin(timeSec * 18) * 10 : 0;
-    const sc = targetH / 46;
+    const bob = animState === 'walk' ? Math.abs(Math.sin(timeSec * 10)) * 3.5 : Math.sin(timeSec * 3.5) * 1.6;
+    const r = Math.max(11, Math.min(20, Math.round(targetH * 0.27)));
+    const cy = Math.round(y - r - 3 - bob);
+    const cx = Math.round(x);
+    const palettes = {
+      aldric: ['#2563eb', '#fde047', 'A'],
+      lyra:   ['#15803d', '#86efac', 'L'],
+      kaelen: ['#991b1b', '#fca5a5', 'K'],
+      goblin: ['#78350f', '#fdba74', 'B'],
+      dragon: ['#7f1d1d', '#fb923c', 'D']
+    };
+    const [fillCol, rimCol, letter] = palettes[key] || ['#334155', '#fde047', '?'];
 
     ctx.save();
-    ctx.translate(Math.round(x), Math.round(y - bob));
-    ctx.scale((dir < 0 ? -1 : 1) * sc, sc);
-    if (flash) ctx.filter = 'brightness(2.6)';
+    if (flash) ctx.filter = 'brightness(2.2)';
+    const grad = ctx.createRadialGradient(cx - r * 0.3, cy - r * 0.3, r * 0.1, cx, cy, r);
+    grad.addColorStop(0, rimCol);
+    grad.addColorStop(0.28, fillCol);
+    grad.addColorStop(1, '#0f172a');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = rimCol;
+    ctx.stroke();
 
-    if (key === 'dragon') {
-      const wing = Math.sin(timeSec * 6) * 8;
-      ctx.fillStyle = '#1e130b';
-      ctx.beginPath(); ctx.ellipse(0, -18, 22, 14, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#8b1e1e';
-      ctx.beginPath(); ctx.moveTo(-4, -20); ctx.lineTo(-26, -34 + wing); ctx.lineTo(-14, -12); ctx.closePath(); ctx.fill();
-      ctx.beginPath(); ctx.moveTo(4, -20); ctx.lineTo(24, -36 - wing); ctx.lineTo(14, -12); ctx.closePath(); ctx.fill();
-      ctx.fillStyle = '#2d2d34';
-      ctx.beginPath(); ctx.ellipse(0, -16, 15, 11, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#ff922b';
-      ctx.fillRect(-5, -18, 8, 5);
-      ctx.fillStyle = '#ffd43b';
-      ctx.fillRect(-10, -25, 3, 3);
-    } else if (key === 'goblin') {
-      ctx.fillStyle = '#1e130b';
-      ctx.fillRect(-10, -28, 20, 28);
-      ctx.fillStyle = '#6da644';
-      ctx.fillRect(-7, -26, 14, 11);
-      ctx.fillStyle = '#ffe04a';
-      ctx.fillRect(-4, -23, 3, 3); ctx.fillRect(2, -23, 3, 3);
-      ctx.fillStyle = '#734b28';
-      ctx.fillRect(-7, -15, 14, 12);
-      ctx.fillStyle = '#b9c6d4';
-      ctx.fillRect(-16, -24 + swing * 0.5, 7, 7);
-    } else {
-      const cape = key === 'lyra' ? '#15803d' : key === 'kaelen' ? '#9e2222' : '#c92a2a';
-      const armor = key === 'lyra' ? '#6b4222' : key === 'kaelen' ? '#334155' : '#cbd5e1';
-      ctx.fillStyle = '#1e130b';
-      ctx.fillRect(-10, -34, 20, 34);
-      ctx.fillStyle = cape;
-      ctx.fillRect(-12, -24, 6, 18);
-      ctx.fillStyle = armor;
-      ctx.fillRect(-7, -22, 14, 18);
-      ctx.fillStyle = key === 'kaelen' ? '#334155' : '#f2c79d';
-      ctx.fillRect(-6, -32, 12, 10);
-      ctx.fillStyle = key === 'lyra' ? '#15803d' : key === 'kaelen' ? '#b91c1c' : '#f0b63e';
-      ctx.fillRect(-7, -36, 14, 6);
-      ctx.fillStyle = animState === 'gather' ? '#9aa5b1' : '#e2ebf5';
-      ctx.fillRect(7, -20 + swing * 0.5, 12, 4);
+    const sh = sheets[key];
+    if (sh && !sh.loaded && !sh.failed) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 3, timeSec * 4, timeSec * 4 + Math.PI * 1.15);
+      ctx.strokeStyle = 'rgba(254, 240, 138, 0.78)';
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
+
+    ctx.fillStyle = '#fefce8';
+    ctx.font = `800 ${Math.round(r * 0.92)}px "Cinzel", Georgia, serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(letter, cx, cy + 1);
     ctx.restore();
   }
 
@@ -507,7 +526,7 @@
         { x: 0.65, y: 0.19, vx: -0.025, wing: 2.1, sc: 0.8 },
         { x: 0.42, y: 0.11, vx: 0.022, wing: 4.0, sc: 0.7 }
       ],
-      patrol: { x: 50, y: 36, targetX: 50, targetY: 36, dir: 1, state: 'idle', wait: 2.2, frame: 0, animTime: 0 }
+      patrol: { x: 50, y: 55, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 2.2, frame: 0, animTime: 0 }
     },
     world: {
       canvasId: 'world-fx-canvas',
@@ -520,11 +539,11 @@
       ],
       dragon: { flash: 0, breathTimer: 0, phase: 0, x: 78, y: 26 },
       goblins: [
-        { id: 'bandits',   x: 48, y: 56, flash: 0, phase: 0.4 },
-        { id: 'outpost',   x: 66, y: 42, flash: 0, phase: 2.1 },
-        { id: 'bloodfort', x: 82, y: 24, flash: 0, phase: 3.7 }
+        { id: 'bandits',   x: 41, y: 47, flash: 0, phase: 0.4 },
+        { id: 'outpost',   x: 82, y: 54, flash: 0, phase: 2.1 },
+        { id: 'bloodfort', x: 78, y: 26, flash: 0, phase: 3.7 }
       ],
-      idleHero: { x: 20, y: 74, dir: 1, frame: 0, animTime: 0 }
+      idleHero: { x: 35, y: 76, dir: 1, frame: 0, animTime: 0 }
     }
   };
 
@@ -586,8 +605,10 @@
   function drawAura(ctx, x, y, colorRgb, timeSec, rx = 24, ry = 8) {
     const pulse = 0.78 + 0.22 * Math.sin(timeSec * 10);
     ctx.save();
+    ctx.shadowColor = `rgba(${colorRgb}, 0.8)`;
+    ctx.shadowBlur = 10;
     ctx.strokeStyle = `rgba(${colorRgb}, ${0.85 * pulse})`;
-    ctx.lineWidth = 3;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.ellipse(Math.round(x), Math.round(y + 2), rx * pulse, ry * pulse, 0, 0, Math.PI * 2);
     ctx.stroke();
@@ -698,86 +719,150 @@
   }
 
   function drawFxCommon(ctx, fx, w, h) {
-    // Fumaça / brasas
+    // Fumaça suave e brasas redondas
     for (const s of fx.smoke) {
       ctx.save();
-      ctx.globalAlpha = Math.max(0, (s.life / s.maxLife) * 0.55);
+      ctx.globalAlpha = Math.max(0, (s.life / s.maxLife) * 0.48);
       ctx.fillStyle = s.color;
       ctx.beginPath();
-      ctx.arc(Math.round(s.x), Math.round(s.y), Math.round(s.r), 0, Math.PI * 2);
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
-    // Pássaros
+    // Pássaros suaves planando no céu
     for (const b of fx.birds) {
-      const bx = Math.round(b.x * w);
-      const by = Math.round(b.y * h);
-      const flap = Math.sin(b.wing) * 3.5 * b.sc;
+      const bx = b.x * w;
+      const by = b.y * h;
+      const flap = Math.sin(b.wing) * 3.2 * b.sc;
       ctx.save();
-      ctx.strokeStyle = '#1e130b';
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = 'rgba(20, 18, 16, 0.72)';
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(bx - 6 * b.sc, by + flap);
-      ctx.quadraticCurveTo(bx - 2, by - 2.5, bx, by);
-      ctx.quadraticCurveTo(bx + 2, by - 2.5, bx + 6 * b.sc, by + flap);
+      ctx.moveTo(bx - 5.5 * b.sc, by + flap);
+      ctx.quadraticCurveTo(bx - 2, by - 2.2, bx, by);
+      ctx.quadraticCurveTo(bx + 2, by - 2.2, bx + 5.5 * b.sc, by + flap);
       ctx.stroke();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.lineWidth = 0.9;
       ctx.stroke();
       ctx.restore();
     }
-    // Arcos de corte
+    // Arcos de corte luminosos suaves (sem aspecto pixelado)
     for (const s of fx.slashes) {
       const a = Math.max(0, s.life / s.maxLife);
       ctx.save();
-      ctx.translate(Math.round(s.x), Math.round(s.y));
+      ctx.translate(s.x, s.y);
       ctx.scale(s.dir, 1);
       ctx.globalAlpha = a;
+      ctx.lineCap = 'round';
+      ctx.shadowColor = s.color;
+      ctx.shadowBlur = 12;
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = 7 * a + 2;
+      ctx.lineWidth = 8.5 * a + 1.5;
       ctx.beginPath();
-      ctx.arc(0, 0, 26, -Math.PI * 0.65, Math.PI * 0.55);
+      ctx.arc(0, 0, 27, -Math.PI * 0.62, Math.PI * 0.52);
       ctx.stroke();
-      ctx.strokeStyle = '#fff';
-      ctx.lineWidth = 2.5 * a + 1;
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+      ctx.lineWidth = 2.8 * a + 0.8;
       ctx.beginPath();
-      ctx.arc(0, 0, 26, -Math.PI * 0.55, Math.PI * 0.45);
+      ctx.arc(0, 0, 27, -Math.PI * 0.52, Math.PI * 0.42);
       ctx.stroke();
       ctx.restore();
     }
-    // Partículas
+    // Partículas circulares de poeira / faísca dourada
     for (const p of fx.particles) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
       ctx.fillStyle = p.color;
-      ctx.fillRect(Math.round(p.x), Math.round(p.y), p.size, p.size);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, Math.max(1.2, p.size * 0.6), 0, Math.PI * 2);
+      ctx.fill();
       ctx.restore();
     }
-    // Moedas quicando
+    // Moedas douradas brilhantes circulares
     for (const c of fx.coins) {
-      const cw = Math.max(3, Math.round(Math.abs(Math.cos(c.spin)) * 9));
+      const rx = Math.max(1.8, Math.abs(Math.cos(c.spin)) * 5.2);
       ctx.save();
       ctx.globalAlpha = Math.min(1, c.life * 2);
-      ctx.fillStyle = '#1e130b';
-      ctx.fillRect(Math.round(c.x - cw / 2 - 1), Math.round(c.y - 5), cw + 2, 10);
-      ctx.fillStyle = '#ffd43b';
-      ctx.fillRect(Math.round(c.x - cw / 2), Math.round(c.y - 4), cw, 8);
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#92400e';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.ellipse(c.x, c.y, rx, 5.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
-    // Textos flutuantes estilo pixel
+    // Pílulas flutuantes modernas (estilo mobile SLG)
     for (const ft of fx.texts) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
-      const sz = Math.round(13 * (ft.scale || 1));
-      ctx.font = `900 ${sz}px "Courier New", monospace`;
+      const sz = Math.round(12 * (ft.scale || 1));
+      ctx.font = `800 ${sz}px "Inter", system-ui, sans-serif`;
+      const tw = ctx.measureText(ft.text).width;
+      const pw = tw + 16;
+      const ph = sz + 10;
+      const rx = Math.max(4, Math.min(w - pw - 4, ft.x - pw / 2));
+      const ry = Math.max(4, ft.y - ph / 2);
+      ctx.fillStyle = ft.color === '#ff6b6b' ? 'rgba(153, 27, 27, 0.92)' : (ft.color === '#a3e635' ? 'rgba(20, 83, 45, 0.92)' : 'rgba(20, 24, 38, 0.9)');
+      ctx.strokeStyle = ft.color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(rx, ry, pw, ph, ph / 2);
+      else ctx.rect(rx, ry, pw, ph);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = ft.color === '#a3e635' ? '#ecfdf5' : ft.color;
       ctx.textAlign = 'center';
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = '#160d07';
-      ctx.strokeText(ft.text, Math.round(ft.x), Math.round(ft.y));
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      ctx.textBaseline = 'middle';
+      ctx.fillText(ft.text, rx + pw / 2, ry + ph / 2 + 0.5);
       ctx.restore();
     }
+  }
+
+  function drawCitadelWaterShimmer(ctx, w, h, timeSec) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(224, 247, 250, 0.30)';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    // Rio à esquerda da ponte (x: 0.03..0.39) e à direita (x: 0.59..0.95)
+    const zones = [[0.03, 0.39], [0.59, 0.95]];
+    zones.forEach(([x0, x1], zIdx) => {
+      const span = (x1 - x0) * w;
+      for (let i = 0; i < 3; i++) {
+        const y = h * (0.835 + i * 0.025 + (zIdx * 0.004));
+        const off = ((timeSec * (14 + i * 3) + i * 44 + zIdx * 23) % span);
+        const lx = x0 * w + off;
+        const len = Math.min(20 + (i % 2) * 8, x1 * w - lx);
+        if (len > 4) {
+          ctx.beginPath();
+          ctx.moveTo(lx, y);
+          ctx.lineTo(lx + len, y);
+          ctx.stroke();
+        }
+      }
+    });
+    ctx.restore();
+  }
+
+  function drawWorldWaterShimmer(ctx, w, h, timeSec) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(224, 247, 250, 0.25)';
+    ctx.lineWidth = 1.3;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 5; i++) {
+      const t = ((timeSec * 0.09 + i * 0.21) % 1);
+      const sx = w * (0.04 + t * 0.42 + (i % 2) * 0.05);
+      const sy = h * (0.50 + t * 0.34);
+      if (sy > h * 0.87) continue;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + 13, sy + 7);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   function advanceAnim(entity, animKey, dt) {
@@ -943,9 +1028,12 @@
       const ctx = syncCanvasSize(fx);
       if (ctx) {
         ctx.clearRect(0, 0, fx.w, fx.h);
+        drawCitadelWaterShimmer(ctx, fx.w, fx.h, timeSec);
         const smokePts = [
-          { x: 0.32, y: 0.62, rate: 2.2, color: '#cbd5e1', r: 3.2, life: 1.7 },
-          { x: 0.50, y: 0.21, rate: 1.1, color: '#fef08a', r: 2.0, life: 1.4 }
+          { x: 0.355, y: 0.575, rate: 2.8, color: '#e2e8f0', r: 4.0, life: 1.9 },
+          { x: 0.455, y: 0.405, rate: 0.9, color: '#fde047', r: 1.6, life: 0.85 },
+          { x: 0.550, y: 0.405, rate: 0.9, color: '#fde047', r: 1.6, life: 0.85 },
+          { x: 0.870, y: 0.540, rate: 0.8, color: '#fbbf24', r: 1.6, life: 0.8 }
         ];
         if (state.buildQueue && BUILDINGS[state.buildQueue.id]) {
           const bp = BUILDINGS[state.buildQueue.id].pos;
@@ -970,7 +1058,7 @@
             p.state = 'idle';
             if (p.wait <= 0) {
               const spots = [
-                { x: 46, y: 39 }, { x: 54, y: 40 }, { x: 42, y: 48 }, { x: 56, y: 47 }, { x: 50, y: 37 }
+                { x: 50, y: 51 }, { x: 44, y: 56 }, { x: 56, y: 56 }, { x: 50, y: 63 }, { x: 48, y: 53 }
               ];
               const pick = spots[Math.floor(Math.random() * spots.length)];
               p.targetX = pick.x;
@@ -980,7 +1068,7 @@
           }
           const a = advanceAnim(p, p.state, dt);
           const hero = getActiveHero();
-          drawHeroEntity(ctx, hero.id, p.state, a.frame, (p.x / 100) * fx.w, (p.y / 100) * fx.h, Math.max(46, Math.round(fx.h * 0.19)), p.dir, timeSec, false, null, null, false);
+          drawHeroEntity(ctx, hero.id, p.state, a.frame, (p.x / 100) * fx.w, (p.y / 100) * fx.h, Math.max(42, Math.round(fx.h * 0.118)), p.dir, timeSec, false, null, null, false);
         } else {
           for (const m of citMarches) {
             const mx = (m.x / 100) * fx.w;
@@ -988,7 +1076,7 @@
             const showAura = m.phase === 'act';
             const auraRgb = m.isAttack ? '255, 200, 60' : '163, 230, 53';
             const lbl = `${m.heroShort} • ${m.phase === 'return' ? 'Retornando' : m.marchLabel}`;
-            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(50, Math.round(fx.h * 0.21)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
+            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(46, Math.round(fx.h * 0.132)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
           }
         }
         drawFxCommon(ctx, fx, fx.w, fx.h);
@@ -1002,9 +1090,12 @@
       const ctx = syncCanvasSize(fx);
       if (ctx) {
         ctx.clearRect(0, 0, fx.w, fx.h);
+        drawWorldWaterShimmer(ctx, fx.w, fx.h, timeSec);
         const smokePts = [
-          { x: 0.78, y: 0.25, rate: 2.8, color: '#ff922b', r: 2.5, life: 1.1 },
-          { x: 0.48, y: 0.52, rate: 1.4, color: '#cbd5e1', r: 3.0, life: 1.6 }
+          { x: 0.83, y: 0.14, rate: 3.0, color: '#fb923c', r: 2.8, life: 1.2 },
+          { x: 0.77, y: 0.18, rate: 2.0, color: '#fdba74', r: 2.2, life: 1.0 },
+          { x: 0.415, y: 0.415, rate: 1.9, color: '#e2e8f0', r: 3.6, life: 1.8 },
+          { x: 0.84, y: 0.55, rate: 1.5, color: '#e2e8f0', r: 3.2, life: 1.6 }
         ];
         updateFxLists(fx, dt, fx.w, fx.h, smokePts);
 
@@ -1016,7 +1107,7 @@
         const drY = (dr.y / 100) * fx.h + Math.sin(timeSec * 2.5) * 4;
         const drRow = dr.breathTimer > 0 ? 1 : 0;
         const drFrame = dr.breathTimer > 0 ? (dr.breathTimer > 0.28 ? 0 : 1) : (Math.floor(timeSec * 3.2) % 2);
-        const drH = Math.max(66, Math.round(fx.h * 0.29));
+        const drH = Math.max(66, Math.round(fx.h * 0.22));
         drawShadow(ctx, drX, (dr.y / 100) * fx.h + drH * 0.42, drH * 0.34, 8, 0.38);
         if (!drawSheetFrame(ctx, 'dragon', drRow, drFrame, drX, drY, drH, -1, dr.flash > 0, 1)) {
           drawProceduralSprite(ctx, 'dragon', 'idle', drX, drY + 18, drH * 0.8, -1, timeSec, dr.flash > 0);
@@ -1033,7 +1124,7 @@
         ctx.restore();
 
         // Desenha Goblins guardando os acampamentos
-        const gobH = Math.max(40, Math.round(fx.h * 0.16));
+        const gobH = Math.max(36, Math.round(fx.h * 0.108));
         for (const g of fx.goblins) {
           g.flash = Math.max(0, g.flash - dt);
           const gx = (g.x / 100) * fx.w;
@@ -1052,7 +1143,7 @@
         if (worldMarches.length === 0) {
           const hero = getActiveHero();
           const a = advanceAnim(fx.idleHero, 'idle', dt);
-          drawHeroEntity(ctx, hero.id, 'idle', a.frame, (fx.idleHero.x / 100) * fx.w, (fx.idleHero.y / 100) * fx.h, Math.max(48, Math.round(fx.h * 0.20)), 1, timeSec, false, null, null, false);
+          drawHeroEntity(ctx, hero.id, 'idle', a.frame, (fx.idleHero.x / 100) * fx.w, (fx.idleHero.y / 100) * fx.h, Math.max(42, Math.round(fx.h * 0.125)), 1, timeSec, false, null, null, false);
         } else {
           for (const m of worldMarches) {
             const mx = (m.x / 100) * fx.w - (m.phase === 'act' && m.isAttack ? 28 : 0);
@@ -1060,14 +1151,14 @@
             const showAura = m.phase === 'act';
             const auraRgb = m.isAttack ? '255, 200, 60' : '163, 230, 53';
             const lbl = `${m.heroShort} • ${m.phase === 'return' ? 'Retornando' : m.marchLabel}`;
-            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(52, Math.round(fx.h * 0.22)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
+            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(46, Math.round(fx.h * 0.140)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
           }
         }
         drawFxCommon(ctx, fx, fx.w, fx.h);
       }
     }
 
-    // --- Atualiza retratos pixel-art animados nos cartões (~5 fps) ---
+    // --- Atualiza retratos 3D animados nos cartões (~5 fps) ---
     portraitAccum += dt;
     if (portraitAccum >= 0.2) {
       portraitAccum = 0;
@@ -1080,14 +1171,14 @@
         const pw = pc.width;
         const ph = pc.height;
         pctx.clearRect(0, 0, pw, ph);
-        pctx.imageSmoothingEnabled = false;
+        pctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
         const f = s.grid[0][pFrame % s.grid[0].length];
-        const scale = (ph * 0.94) / Math.max(1, s.refH);
-        const dw = Math.round(f.sw * scale);
-        const dh = Math.round(f.sh * scale);
-        const dx = Math.round((pw - dw) / 2);
-        const dy = Math.round(ph - dh + ph * 0.04);
-        pctx.drawImage(s.img, f.sx, f.sy, f.sw, f.sh, dx, dy, dw, dh);
+        const cropH = f.sh * 0.54;
+        const cropW = cropH;
+        const cx = f.sx + f.sw / 2;
+        const sx = Math.max(0, cx - cropW / 2);
+        pctx.drawImage(s.img, sx, f.sy, cropW, cropH, 0, 0, pw, ph);
         const prevSvg = pc.previousElementSibling;
         if (prevSvg && prevSvg.tagName && prevSvg.tagName.toLowerCase() === 'svg') {
           prevSvg.style.display = 'none';
@@ -1140,7 +1231,7 @@
     return `
       <div class="hero-portrait ${rarityClass} ${sizeClass}">
         ${useSpriteBg ? '' : art}
-        <canvas class="portrait-sprite-canvas" data-hero-portrait="${hero.id}" width="64" height="64"></canvas>
+        <canvas class="portrait-sprite-canvas" data-hero-portrait="${hero.id}" width="96" height="96"></canvas>
         <span class="hero-lv-badge">Nv.${lv}</span>
       </div>
     `;
@@ -1258,13 +1349,17 @@
     const layer = document.getElementById('floating-layer');
     if (!layer) return;
     const el = document.createElement('span');
-    el.className = 'float-text';
+    el.className = 'float-pill';
     el.textContent = text;
     el.style.left = `${xPct}%`;
     el.style.top = `${yPct}%`;
-    el.style.color = color;
+    if (color && color !== '#86efac' && color !== '#a3e635') {
+      el.style.background = 'linear-gradient(180deg, rgba(30, 41, 59, 0.95) 0%, rgba(15, 23, 42, 0.95) 100%)';
+      el.style.borderColor = color;
+      el.style.color = color;
+    }
     layer.appendChild(el);
-    setTimeout(() => el.remove(), 1100);
+    setTimeout(() => el.remove(), 1250);
   }
 
   let toastTimer = null;
@@ -1654,7 +1749,7 @@
 
     dispatchHeroMarch(
       '.world-frame',
-      { x: 20, y: 74 },
+      { x: 35, y: 76 },
       { x: 78, y: 26 },
       'Dragão',
       () => {
@@ -1789,8 +1884,8 @@
 
     dispatchHeroMarch(
       '.world-frame',
-      { x: 20, y: 74 },
-      b.pos || { x: 70, y: 36 },
+      { x: 35, y: 76 },
+      b.pos || { x: 70, y: 40 },
       b.name.split(' ')[0],
       () => {
         const myAtk = getArmyAttackPower();
@@ -2023,7 +2118,7 @@
       const card = document.createElement('div');
       card.className = `castle-card${equipped ? ' equipped' : ''}`;
       card.innerHTML = `
-        <div class="castle-thumb" style="background-image: url('${c.img}');"></div>
+        <div class="castle-thumb" style="background-image: url('${c.img}?v=15');"></div>
         <div>
           <div class="card-row">
             <strong class="card-title">${c.name}</strong>
@@ -2209,8 +2304,8 @@
 
     dispatchHeroMarch(
       '.world-frame',
-      { x: 22, y: 72 },
-      { x: 76, y: 34 },
+      { x: 35, y: 76 },
+      { x: 59, y: 63 },
       'Reconhecimento',
       () => {
         const goldFound = 18 + Math.floor(Math.random() * 20);

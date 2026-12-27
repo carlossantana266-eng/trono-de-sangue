@@ -165,6 +165,45 @@
     }
   ];
 
+  const TERRITORIES = [
+    {
+      id: 'bridge',
+      name: 'Ponte Sul',
+      desc: 'Travessia estratégica sobre o rio. Garante madeira e pedra extras por minuto.',
+      pos: { x: 59, y: 63 },
+      reqPower: 180,
+      garrisonCost: { food: 40, wood: 30, gold: 15 },
+      bonus: { wood: 8, stone: 6 }
+    },
+    {
+      id: 'bandits',
+      name: 'Vale dos Bandidos',
+      desc: 'Terras férteis disputadas por saqueadores. Garante comida e ouro por minuto.',
+      pos: { x: 41, y: 47 },
+      reqPower: 260,
+      garrisonCost: { food: 60, iron: 25, gold: 20 },
+      bonus: { food: 10, gold: 4 }
+    },
+    {
+      id: 'outpost',
+      name: 'Posto Rebelde',
+      desc: 'Atalaia fortificada na fronteira leste. Garante ferro e ouro por minuto.',
+      pos: { x: 82, y: 54 },
+      reqPower: 520,
+      garrisonCost: { wood: 70, stone: 60, gold: 35 },
+      bonus: { iron: 9, gold: 7 }
+    },
+    {
+      id: 'bloodfort',
+      name: 'Forte de Sangue',
+      desc: 'Bastião supremo do reino. Garante ouro real e ferro por minuto.',
+      pos: { x: 78, y: 26 },
+      reqPower: 1100,
+      garrisonCost: { food: 120, iron: 100, gold: 70 },
+      bonus: { gold: 18, iron: 12 }
+    }
+  ];
+
   const SHOP_ITEMS = [
     { id: 'speedup15', name: 'Acelerador de Obra (-15s)', desc: 'Reduz 15 segundos da construção em andamento.', cost: 25, type: 'inv' },
     { id: 'finishNow', name: 'Ordem Real (Concluir Obra)', desc: 'Finaliza imediatamente qualquer construção ativa.', cost: 65, type: 'inv' },
@@ -219,7 +258,13 @@
     equippedCastle: 'fortaleza-real',
     clanId: null,
     claimedMissions: [],
-    stats: { collects: 0, battlesWon: 0, bossKills: 0 },
+    stats: { collects: 0, battlesWon: 0, bossKills: 0, territoriesCaptured: 0 },
+    territories: {
+      bridge: { owner: 'neutral', control: 0, garrison: 0, cooldownUntil: 0 },
+      bandits: { owner: 'enemy', control: 0, garrison: 0, cooldownUntil: 0 },
+      outpost: { owner: 'enemy', control: 0, garrison: 0, cooldownUntil: 0 },
+      bloodfort: { owner: 'enemy', control: 0, garrison: 0, cooldownUntil: 0 }
+    },
     boss: { level: 1, hp: 1500, maxHp: 1500, cooldownUntil: 0 },
     buildQueue: null,
     soundOn: true,
@@ -235,6 +280,16 @@
       const raw = localStorage.getItem(SAVE_KEY);
       if (!raw) return structuredClone(DEFAULT_STATE);
       const parsed = JSON.parse(raw);
+      const mergedTerritories = {};
+      TERRITORIES.forEach((t) => {
+        mergedTerritories[t.id] = {
+          owner: t.id === 'bridge' ? 'neutral' : 'enemy',
+          control: 0,
+          garrison: 0,
+          cooldownUntil: 0,
+          ...((parsed.territories && parsed.territories[t.id]) || {})
+        };
+      });
       return {
         ...structuredClone(DEFAULT_STATE),
         ...parsed,
@@ -244,6 +299,7 @@
         troops: { ...DEFAULT_STATE.troops, ...(parsed.troops || {}) },
         inventory: { ...DEFAULT_STATE.inventory, ...(parsed.inventory || {}) },
         stats: { ...DEFAULT_STATE.stats, ...(parsed.stats || {}) },
+        territories: mergedTerritories,
         boss: { ...DEFAULT_STATE.boss, ...(parsed.boss || {}) }
       };
     } catch {
@@ -267,7 +323,6 @@
   };
   const TRY_EXTS = ['.webp', '.png', '.jpg'];
 
-  // Fallback automático de extensão (.webp -> .jpg -> .png) para os mapas de fundo
   document.querySelectorAll('img[data-fallback-base]').forEach((imgEl) => {
     const base = imgEl.dataset.fallbackBase;
     const exts = ['.webp', '.jpg', '.png'];
@@ -315,7 +370,6 @@
       octx.drawImage(img, 0, 0);
       const data = octx.getImageData(0, 0, w, h).data;
 
-      // Projeção horizontal para achar as divisórias mais vazias entre linhas
       const rowCounts = new Int32Array(h);
       for (let y = 0; y < h; y++) {
         let cnt = 0;
@@ -409,7 +463,6 @@
         grid.push(rowFrames);
       }
 
-      // Escala de referência consistente (altura mediana da linha 0) para o personagem não mudar de tamanho entre frames
       const baseHeights = grid[0].map((f) => f.sh).filter((v) => v > 20);
       const refH = baseHeights.length ? baseHeights.sort((a, b) => a - b)[Math.floor(baseHeights.length / 2)] : h / rows;
       return { grid, refH };
@@ -468,7 +521,6 @@
     return true;
   }
 
-  // Reserva visual discreta (medalhão metálico circular — sem blocos retangulares)
   function drawProceduralSprite(ctx, key, animState, x, y, targetH, dir, timeSec, flash = false) {
     const bob = animState === 'walk' ? Math.abs(Math.sin(timeSec * 10)) * 3.5 : Math.sin(timeSec * 3.5) * 1.6;
     const r = Math.max(11, Math.min(20, Math.round(targetH * 0.27)));
@@ -514,7 +566,6 @@
     ctx.restore();
   }
 
-  // Efeitos e estado visual por mapa ('citadel' | 'world')
   const mapFx = {
     citadel: {
       canvasId: 'citadel-fx-canvas',
@@ -649,14 +700,12 @@
   }
 
   function updateFxLists(fx, dt, w, h, smokePoints) {
-    // Pássaros
     for (const b of fx.birds) {
       b.x += b.vx * dt;
       b.wing += dt * 9;
       if (b.x > 1.1) b.x = -0.08;
       if (b.x < -0.1) b.x = 1.08;
     }
-    // Fumaça / faíscas leves
     if (smokePoints) {
       for (const sp of smokePoints) {
         if (Math.random() < dt * sp.rate) {
@@ -679,7 +728,6 @@
       if (s.life <= 0) { fx.smoke.splice(i, 1); continue; }
       s.x += s.vx * dt; s.y += s.vy * dt; s.r += dt * 2.2;
     }
-    // Partículas
     for (let i = fx.particles.length - 1; i >= 0; i--) {
       const p = fx.particles[i];
       p.life -= dt;
@@ -688,12 +736,10 @@
       p.x += p.vx * dt;
       p.y += p.vy * dt;
     }
-    // Cortes
     for (let i = fx.slashes.length - 1; i >= 0; i--) {
       fx.slashes[i].life -= dt;
       if (fx.slashes[i].life <= 0) fx.slashes.splice(i, 1);
     }
-    // Moedas quicando
     for (let i = fx.coins.length - 1; i >= 0; i--) {
       const c = fx.coins[i];
       c.life -= dt;
@@ -708,7 +754,6 @@
         c.vx *= 0.68;
       }
     }
-    // Textos flutuantes
     for (let i = fx.texts.length - 1; i >= 0; i--) {
       const t = fx.texts[i];
       t.life -= dt;
@@ -719,7 +764,6 @@
   }
 
   function drawFxCommon(ctx, fx, w, h) {
-    // Fumaça suave e brasas redondas
     for (const s of fx.smoke) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, (s.life / s.maxLife) * 0.48);
@@ -729,7 +773,6 @@
       ctx.fill();
       ctx.restore();
     }
-    // Pássaros suaves planando no céu
     for (const b of fx.birds) {
       const bx = b.x * w;
       const by = b.y * h;
@@ -748,7 +791,6 @@
       ctx.stroke();
       ctx.restore();
     }
-    // Arcos de corte luminosos suaves (sem aspecto pixelado)
     for (const s of fx.slashes) {
       const a = Math.max(0, s.life / s.maxLife);
       ctx.save();
@@ -771,7 +813,6 @@
       ctx.stroke();
       ctx.restore();
     }
-    // Partículas circulares de poeira / faísca dourada
     for (const p of fx.particles) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
@@ -781,7 +822,6 @@
       ctx.fill();
       ctx.restore();
     }
-    // Moedas douradas brilhantes circulares
     for (const c of fx.coins) {
       const rx = Math.max(1.8, Math.abs(Math.cos(c.spin)) * 5.2);
       ctx.save();
@@ -795,7 +835,6 @@
       ctx.stroke();
       ctx.restore();
     }
-    // Pílulas flutuantes modernas (estilo mobile SLG)
     for (const ft of fx.texts) {
       ctx.save();
       ctx.globalAlpha = Math.max(0, ft.life / ft.maxLife);
@@ -827,7 +866,6 @@
     ctx.strokeStyle = 'rgba(224, 247, 250, 0.30)';
     ctx.lineWidth = 1.4;
     ctx.lineCap = 'round';
-    // Rio à esquerda da ponte (x: 0.03..0.39) e à direita (x: 0.59..0.95)
     const zones = [[0.03, 0.39], [0.59, 0.95]];
     zones.forEach(([x0, x1], zIdx) => {
       const span = (x1 - x0) * w;
@@ -863,6 +901,45 @@
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  function drawTerritoryMarkers(ctx, w, h, timeSec) {
+    TERRITORIES.forEach((t) => {
+      const rec = state.territories[t.id] || { owner: 'enemy', control: 0, garrison: 0 };
+      const tx = (t.pos.x / 100) * w;
+      const ty = (t.pos.y / 100) * h;
+      const pulse = 0.72 + 0.28 * Math.sin(timeSec * 4.2);
+      const isPlayer = rec.owner === 'player';
+      const strokeCol = isPlayer ? `rgba(74, 222, 128, ${0.88 * pulse})` : `rgba(248, 113, 113, ${0.78 * pulse})`;
+
+      ctx.save();
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = isPlayer ? 2.5 : 1.8;
+      ctx.beginPath();
+      ctx.ellipse(tx, ty + 3, isPlayer ? 28 : 22, isPlayer ? 11 : 8.5, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const tag = isPlayer ? `GUARDA ${rec.garrison || 0}` : `${rec.control || 0}%`;
+      ctx.font = '700 8.5px "Inter", sans-serif';
+      const tw = ctx.measureText(tag).width;
+      const pw = tw + 10;
+      const ph = 14;
+      const rx = Math.max(4, Math.min(w - pw - 4, tx - pw / 2));
+      const ry = Math.max(4, ty - 42);
+      ctx.fillStyle = isPlayer ? 'rgba(20, 83, 45, 0.92)' : 'rgba(15, 23, 42, 0.88)';
+      ctx.strokeStyle = isPlayer ? '#86efac' : '#fca5a5';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(rx, ry, pw, ph, 7);
+      else ctx.rect(rx, ry, pw, ph);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = isPlayer ? '#ecfdf5' : '#fecaca';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(tag, rx + pw / 2, ry + ph / 2 + 0.5);
+      ctx.restore();
+    });
   }
 
   function advanceAnim(entity, animKey, dt) {
@@ -909,14 +986,12 @@
     }
   }
 
-  // Loop de animação principal (60 FPS, delta-time)
   let lastRafTs = performance.now();
   function tickAnimations(ts) {
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastRafTs) / 1000));
     lastRafTs = ts;
     const timeSec = ts / 1000;
 
-    // --- Atualiza marchas ativas ---
     for (let i = activeMarches.length - 1; i >= 0; i--) {
       const m = activeMarches[i];
       m.phaseTime += dt;
@@ -948,8 +1023,8 @@
 
           if (m.isAttack) {
             const hero = HEROES.find((h) => h.id === m.heroId) || HEROES[0];
-            spawnSlashPx(m.fx, px - 6, py - 18, m.dir, hero.slashColor || '#7ff3ff');
-            spawnParticlesPx(m.fx, px, py - 16, m.strikeCount === 2 ? '#ffe066' : (hero.slashColor || '#7ff3ff'), 9, 85);
+            spawnSlashPx(m.fx, px - 6, py - 18, m.dir, hero.slashColor || '#ffe38a');
+            spawnParticlesPx(m.fx, px, py - 16, m.strikeCount === 2 ? '#ffe066' : (hero.slashColor || '#ffe38a'), 9, 85);
             if (m.strikeCount === 1) sfx.slash();
             if (m.fxKey === 'world') {
               if (m.isBoss) {
@@ -968,7 +1043,6 @@
           } else if (m.isScout) {
             spawnParticlesPx(m.fx, px, py - 8, '#ffe066', 6, 48);
           } else {
-            // Coleta com picareta!
             sfx.pickaxe();
             spawnParticlesPx(m.fx, px, py - 4, '#f5deb3', 5, 55);
             spawnParticlesPx(m.fx, px, py - 6, '#ffe066', 3, 45);
@@ -1021,7 +1095,6 @@
       advanceAnim(m, m.animState, dt);
     }
 
-    // --- Renderiza Cidadela (se ativa) ---
     const citPanel = document.getElementById('tab-citadel');
     if (citPanel && citPanel.classList.contains('active')) {
       const fx = mapFx.citadel;
@@ -1043,7 +1116,6 @@
 
         const citMarches = activeMarches.filter((m) => m.fxKey === 'citadel');
         if (citMarches.length === 0) {
-          // Herói ativo patrulhando suavemente diante da Fortaleza
           const p = fx.patrol;
           p.wait -= dt;
           const dx = p.targetX - p.x;
@@ -1083,7 +1155,6 @@
       }
     }
 
-    // --- Renderiza Mapa do Mundo (se ativo) ---
     const worldPanel = document.getElementById('tab-world');
     if (worldPanel && worldPanel.classList.contains('active')) {
       const fx = mapFx.world;
@@ -1098,8 +1169,8 @@
           { x: 0.84, y: 0.55, rate: 1.5, color: '#e2e8f0', r: 3.2, life: 1.6 }
         ];
         updateFxLists(fx, dt, fx.w, fx.h, smokePts);
+        drawTerritoryMarkers(ctx, fx.w, fx.h, timeSec);
 
-        // Desenha Dragão de Cinzas flutuando
         const dr = fx.dragon;
         dr.flash = Math.max(0, dr.flash - dt);
         dr.breathTimer = Math.max(0, dr.breathTimer - dt);
@@ -1112,7 +1183,6 @@
         if (!drawSheetFrame(ctx, 'dragon', drRow, drFrame, drX, drY, drH, -1, dr.flash > 0, 1)) {
           drawProceduralSprite(ctx, 'dragon', 'idle', drX, drY + 18, drH * 0.8, -1, timeSec, dr.flash > 0);
         }
-        // Plaqueta compacta do chefe
         ctx.save();
         ctx.font = 'bold 9px "Inter", sans-serif';
         ctx.textAlign = 'center';
@@ -1123,13 +1193,14 @@
         ctx.fillText(`Dragão Nv.${state.boss.level}`, drX, drY - drH * 0.48);
         ctx.restore();
 
-        // Desenha Goblins guardando os acampamentos
         const gobH = Math.max(36, Math.round(fx.h * 0.108));
         for (const g of fx.goblins) {
           g.flash = Math.max(0, g.flash - dt);
           const gx = (g.x / 100) * fx.w;
           const gy = (g.y / 100) * fx.h;
-          if (g.id === 'bloodfort') continue; // Forte de sangue é defendido visualmente pelo Dragão logo acima
+          if (g.id === 'bloodfort') continue;
+          const terr = state.territories[g.id];
+          if (terr && terr.owner === 'player') continue;
           const gRow = g.flash > 0 ? 3 : 0;
           const gFrame = Math.floor(timeSec * 4.5 + g.phase) % 4;
           drawShadow(ctx, gx, gy + 2, 13, 5, 0.36);
@@ -1138,7 +1209,6 @@
           }
         }
 
-        // Herói em guarda na base ou marchas ativas
         const worldMarches = activeMarches.filter((m) => m.fxKey === 'world');
         if (worldMarches.length === 0) {
           const hero = getActiveHero();
@@ -1158,7 +1228,6 @@
       }
     }
 
-    // --- Atualiza retratos 3D animados nos cartões (~5 fps) ---
     portraitAccum += dt;
     if (portraitAccum >= 0.2) {
       portraitAccum = 0;
@@ -1172,7 +1241,7 @@
         const ph = pc.height;
         pctx.clearRect(0, 0, pw, ph);
         pctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+        pctx.imageSmoothingQuality = 'high';
         const f = s.grid[0][pFrame % s.grid[0].length];
         const cropH = f.sh * 0.54;
         const cropW = cropH;
@@ -1190,7 +1259,6 @@
   }
   requestAnimationFrame(tickAnimations);
 
-  // --- Bonecos Medievais SVG (Fallback imediato) + Canvas Pixel Art Animado ---
   function renderHeroPortrait(hero, sizeClass = '') {
     const lv = hero.lv + Math.max(0, state.levels.fortaleza - 1);
     const rarityClass = `rarity-${hero.rarity || 'gold'}`;
@@ -1237,7 +1305,6 @@
     `;
   }
 
-  // --- Áudio ---
   function playTone(freq, duration = 0.08, type = 'triangle', gainVal = 0.06, slideTo = 0) {
     if (!state.soundOn) return;
     try {
@@ -1270,7 +1337,6 @@
     pickaxe: () => playTone(210, 0.065, 'square', 0.035, 90)
   };
 
-  // --- Cálculos ---
   function getEquippedCastle() {
     return CASTLES.find((c) => c.id === state.equippedCastle) || CASTLES[0];
   }
@@ -1281,6 +1347,19 @@
 
   function getActiveClan() {
     return CLANS.find((c) => c.id === state.clanId) || null;
+  }
+
+  function getTerritoryBonusPerMin() {
+    const totals = { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 };
+    TERRITORIES.forEach((t) => {
+      const rec = state.territories[t.id];
+      if (rec && rec.owner === 'player') {
+        Object.entries(t.bonus).forEach(([k, v]) => {
+          totals[k] = (totals[k] || 0) + v;
+        });
+      }
+    });
+    return totals;
   }
 
   function getProductionMult() {
@@ -1314,7 +1393,17 @@
   function getKingdomPower() {
     const totalLevels = Object.values(state.levels).reduce((acc, lv) => acc + lv, 0);
     const totalTechs = (state.techs.engineering || 0) + (state.techs.economy || 0) + (state.techs.tactics || 0);
-    return Math.round(totalLevels * 120 + totalTechs * 180 + state.levels.quartel * 150 + state.levels.muralha * 130 + getArmyAttackPower());
+    const ownedTerritories = Object.values(state.territories).filter((t) => t.owner === 'player').length;
+    const totalGarrison = Object.values(state.territories).reduce((acc, t) => acc + (t.garrison || 0), 0);
+    return Math.round(
+      totalLevels * 120 +
+      totalTechs * 180 +
+      state.levels.quartel * 150 +
+      state.levels.muralha * 130 +
+      ownedTerritories * 260 +
+      totalGarrison * 18 +
+      getArmyAttackPower()
+    );
   }
 
   function getUpgradeCost(id) {
@@ -1378,7 +1467,6 @@
     toastTimer = setTimeout(() => el.classList.remove('show'), 2800);
   }
 
-  // --- HUD ---
   function renderHUD() {
     document.getElementById('res-food').textContent = Math.floor(state.resources.food);
     document.getElementById('res-wood').textContent = Math.floor(state.resources.wood);
@@ -1443,7 +1531,6 @@
     }
   }
 
-  // --- Aceleradores ---
   function useSpeedup(type) {
     if (!state.buildQueue) return;
     if ((state.inventory[type] || 0) <= 0) {
@@ -1476,7 +1563,6 @@
     }
   }
 
-  // --- Gaveta Inferior (Edifícios + Quartel + Academia) ---
   function openBuildingSheet(id) {
     selectedBuilding = id;
     sfx.click();
@@ -1676,7 +1762,6 @@
     spawnFloatText('Em obra!', BUILDINGS[id].pos.x, BUILDINGS[id].pos.y, '#fde047');
   }
 
-  // --- Mundo: Prévia de Esquadrão, Chefe Mundial, Heróis & Batalhas ---
   function renderSquadPreview() {
     const el = document.getElementById('squad-preview');
     if (!el) return;
@@ -1704,6 +1789,174 @@
     el.querySelectorAll('[data-squad-hero]').forEach((btn) => {
       btn.addEventListener('click', () => handleHero(btn.dataset.squadHero));
     });
+  }
+
+  function formatTerritoryBonus(bonus) {
+    const labels = { food: 'Com', wood: 'Mad', stone: 'Ped', iron: 'Fer', gold: 'Ouro' };
+    return Object.entries(bonus).map(([k, v]) => `+${v} ${labels[k] || k}/min`).join(' • ');
+  }
+
+  function formatTerritoryCost(cost) {
+    const labels = { food: 'Com', wood: 'Mad', stone: 'Ped', iron: 'Fer', gold: 'Ouro' };
+    return Object.entries(cost).map(([k, v]) => `${v} ${labels[k] || k}`).join(' • ');
+  }
+
+  function renderTerritories() {
+    const worldPanel = document.getElementById('tab-world');
+    if (!worldPanel) return;
+    let sec = document.getElementById('territories-section');
+    if (!sec) {
+      const bossCard = document.getElementById('boss-card');
+      sec = document.createElement('div');
+      sec.id = 'territories-section';
+      if (bossCard && bossCard.parentNode) {
+        bossCard.parentNode.insertBefore(sec, bossCard);
+      } else {
+        worldPanel.appendChild(sec);
+      }
+    }
+
+    const totals = getTerritoryBonusPerMin();
+    const totalTxt = formatTerritoryBonus(totals) || 'Nenhum bônus ativo ainda';
+
+    sec.innerHTML = `
+      <h3 class="sub-title">Guerra de Territórios</h3>
+      <p class="card-desc" style="margin-bottom:8px;">Tributos ativos: <strong style="color:#86efac;">${totalTxt}</strong></p>
+      <div id="territories-grid" class="battles-grid"></div>
+    `;
+
+    const grid = document.getElementById('territories-grid');
+    TERRITORIES.forEach((t) => {
+      const rec = state.territories[t.id] || { owner: 'enemy', control: 0, garrison: 0, cooldownUntil: 0 };
+      const isPlayer = rec.owner === 'player';
+      const cd = Math.max(0, Math.ceil((rec.cooldownUntil - Date.now()) / 1000));
+      const statusTag = isPlayer
+        ? `<span class="tag-green">Dominado • Guarda ${rec.garrison || 0}</span>`
+        : `<span class="tag-red">Domínio ${rec.control || 0}%</span>`;
+
+      const card = document.createElement('div');
+      card.className = `feature-card${isPlayer ? ' active-card' : ''}`;
+      card.innerHTML = `
+        <div class="card-row">
+          <span class="card-title">${t.name}</span>
+          ${statusTag}
+        </div>
+        <p class="card-desc" style="margin-top:4px;">${t.desc}</p>
+        <div class="progress-track" style="margin-bottom:8px;">
+          <div class="progress-fill" style="width:${isPlayer ? 100 : (rec.control || 0)}%;${isPlayer ? 'background:linear-gradient(90deg,#16a34a,#4ade80);' : ''}"></div>
+        </div>
+        <div class="card-sub">Bônus: ${formatTerritoryBonus(t.bonus)} • Poder: ${t.reqPower}</div>
+        <div class="card-row" style="margin-top:6px;">
+          <button class="primary-btn" style="flex:1;padding:8px;font-size:0.78rem;" data-war-attack="${t.id}" ${cd > 0 ? 'disabled style="flex:1;padding:8px;font-size:0.78rem;opacity:0.55;"' : ''}>
+            ${cd > 0 ? `Marchando (${cd}s)` : isPlayer ? 'Consolidar Guerra' : 'Declarar Guerra'}
+          </button>
+          <button class="action-btn" style="padding:8px 10px;font-size:0.74rem;" data-war-garrison="${t.id}">
+            Reforçar (${formatTerritoryCost(t.garrisonCost)})
+          </button>
+        </div>
+      `;
+      grid.appendChild(card);
+    });
+
+    grid.querySelectorAll('[data-war-attack]').forEach((btn) => {
+      btn.addEventListener('click', () => launchTerritoryWar(btn.dataset.warAttack));
+    });
+    grid.querySelectorAll('[data-war-garrison]').forEach((btn) => {
+      btn.addEventListener('click', () => reinforceTerritory(btn.dataset.warGarrison));
+    });
+  }
+
+  function reinforceTerritory(territoryId) {
+    const t = TERRITORIES.find((x) => x.id === territoryId);
+    if (!t) return;
+    const rec = state.territories[t.id];
+    if (!canAfford(t.garrisonCost)) {
+      sfx.error();
+      showToast('Recursos insuficientes para reforçar a guarnição.', 'error');
+      return;
+    }
+    state.resources.food -= t.garrisonCost.food || 0;
+    state.resources.wood -= t.garrisonCost.wood || 0;
+    state.resources.stone -= t.garrisonCost.stone || 0;
+    state.resources.iron -= t.garrisonCost.iron || 0;
+    state.resources.gold -= t.garrisonCost.gold || 0;
+    rec.garrison = (rec.garrison || 0) + 5;
+    if (rec.owner !== 'player') {
+      rec.control = Math.min(100, (rec.control || 0) + 15);
+      if (rec.control >= 100) {
+        rec.owner = 'player';
+        state.stats.territoriesCaptured = (state.stats.territoriesCaptured || 0) + 1;
+      }
+    }
+    sfx.build();
+    saveState();
+    renderHUD();
+    renderTerritories();
+    showToast(`Guarnição de ${t.name} reforçada (+5)!`, 'success');
+  }
+
+  function launchTerritoryWar(territoryId) {
+    const t = TERRITORIES.find((x) => x.id === territoryId);
+    if (!t) return;
+    const rec = state.territories[t.id];
+    const now = Date.now();
+    if (now < (rec.cooldownUntil || 0)) {
+      sfx.error();
+      showToast(`Aguarde ${Math.ceil((rec.cooldownUntil - now) / 1000)}s para nova marcha em ${t.name}.`, 'error');
+      return;
+    }
+    if (getTotalTroops() <= 0) {
+      sfx.error();
+      showToast('Recrute tropas no Quartel antes de declarar guerra.', 'error');
+      return;
+    }
+
+    rec.cooldownUntil = now + 7000;
+    sfx.click();
+    renderTerritories();
+
+    const frame = document.querySelector('.world-frame');
+    if (frame) frame.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    dispatchHeroMarch(
+      '.world-frame',
+      { x: 35, y: 76 },
+      t.pos,
+      `Guerra: ${t.name}`,
+      () => {
+        const atk = getArmyAttackPower() + (rec.garrison || 0) * 14;
+        const delta = atk >= t.reqPower ? 45 : 20;
+        const prevOwner = rec.owner;
+        rec.control = Math.min(100, (rec.control || 0) + delta);
+
+        let resultFx;
+        if (rec.control >= 100) {
+          rec.owner = 'player';
+          rec.garrison = Math.max(rec.garrison || 0, 5);
+          if (prevOwner !== 'player') {
+            state.stats.territoriesCaptured = (state.stats.territoriesCaptured || 0) + 1;
+            const loss = Math.max(1, Math.min(3, Math.floor((t.reqPower / Math.max(1, atk)) * 2)));
+            applyCasualties(loss);
+          }
+          sfx.done();
+          showToast(`${t.name} dominado! Tributo passivo ativo.`, 'success');
+          resultFx = { text: 'DOMINADO!', color: '#a3e635', scale: 1.15, coins: 7 };
+        } else {
+          const loss = Math.min(getTotalTroops(), 2);
+          applyCasualties(loss);
+          sfx.build();
+          showToast(`Avanço em ${t.name}: ${rec.control}% de domínio.`, 'info');
+          resultFx = { text: `${rec.control}%`, color: '#ffe066', scale: 1.05, coins: 3 };
+        }
+
+        saveState();
+        renderHUD();
+        renderTerritories();
+        return resultFx;
+      },
+      true,
+      { battleId: t.id }
+    );
   }
 
   function renderBoss() {
@@ -1789,6 +2042,7 @@
 
   function renderWorld() {
     renderSquadPreview();
+    renderTerritories();
     renderBoss();
 
     const hGrid = document.getElementById('heroes-grid');
@@ -1942,7 +2196,6 @@
     });
   }
 
-  // --- Reino: Missões, Clãs & Ranking ---
   function renderKingdom() {
     const mGrid = document.getElementById('missions-grid');
     mGrid.innerHTML = '';
@@ -2047,7 +2300,6 @@
     showToast(`Você entrou para: ${c.name}!`, 'success');
   }
 
-  // --- Loja ---
   function renderShop() {
     const invEl = document.getElementById('shop-inventory');
     const buffSecs = Math.max(0, Math.ceil((state.attackBuffUntil - Date.now()) / 1000));
@@ -2106,7 +2358,6 @@
     showToast(`${item.name} adquirido!`, 'success');
   }
 
-  // --- Castelos ---
   function renderCastles() {
     const grid = document.getElementById('castles-grid');
     if (!grid) return;
@@ -2161,7 +2412,6 @@
     renderCastles();
   }
 
-  // --- Marcha Animada Estilo SLG + Spritesheet 16-bit (walk / gather / attack) ---
   function dispatchHeroMarch(containerSelector, fromPos, toPos, actionLabel, onArrive, isAttack = false, extraOpts = {}) {
     const container = document.querySelector(containerSelector);
     if (!container) {
@@ -2179,7 +2429,6 @@
     const fxKey = fxKeyFromSelector(containerSelector);
     const fx = mapFx[fxKey];
 
-    // 1) Linha pontilhada animada (SVG)
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
     svg.setAttribute('class', 'march-svg');
@@ -2195,7 +2444,6 @@
     svg.appendChild(line);
     container.appendChild(svg);
 
-    // 2) Painel flutuante de marcha (canto superior esquerdo)
     let hud = container.querySelector('.march-hud');
     if (!hud) {
       hud = document.createElement('div');
@@ -2227,7 +2475,6 @@
       if (miniFill) miniFill.style.width = `${pct}%`;
     }, 150);
 
-    // 3) Registra a marcha no motor de Canvas pixel art (herói real caminhando, golpeando ou coletando!)
     activeMarches.push({
       id: marchSeq++,
       fxKey,
@@ -2264,7 +2511,6 @@
     });
   }
 
-  // --- Coleta & Reconhecimento ---
   function collectResource(type) {
     const mapToBuilding = { food: 'fazenda', wood: 'serraria', stone: 'pedreira', iron: 'mina' };
     const bId = mapToBuilding[type];
@@ -2321,23 +2567,52 @@
     );
   }
 
-  // --- Loop de 1 segundo ---
+  let warTickSec = 0;
+
   setInterval(() => {
     const mult = getProductionMult();
-    state.resources.food += ((state.levels.fazenda * 18) / 60) * mult;
-    state.resources.wood += ((state.levels.serraria * 18) / 60) * mult;
-    state.resources.stone += ((state.levels.pedreira * 16) / 60) * mult;
-    state.resources.iron += ((state.levels.mina * 14) / 60) * mult;
-    state.resources.gold += ((state.levels.moeda * 6) / 60) * mult;
+    const terrBonus = getTerritoryBonusPerMin();
+
+    state.resources.food += (((state.levels.fazenda * 18) * mult) + (terrBonus.food || 0)) / 60;
+    state.resources.wood += (((state.levels.serraria * 18) * mult) + (terrBonus.wood || 0)) / 60;
+    state.resources.stone += (((state.levels.pedreira * 16) * mult) + (terrBonus.stone || 0)) / 60;
+    state.resources.iron += (((state.levels.mina * 14) * mult) + (terrBonus.iron || 0)) / 60;
+    state.resources.gold += (((state.levels.moeda * 6) * mult) + (terrBonus.gold || 0)) / 60;
+
+    // Retaliação periódica a cada 45s em territórios dominados sem guarnição suficiente
+    warTickSec += 1;
+    if (warTickSec >= 45) {
+      warTickSec = 0;
+      let retaliated = false;
+      TERRITORIES.forEach((t) => {
+        const rec = state.territories[t.id];
+        if (rec && rec.owner === 'player') {
+          if ((rec.garrison || 0) > 0) {
+            rec.garrison = Math.max(0, rec.garrison - 1);
+          } else {
+            rec.control = Math.max(0, (rec.control || 100) - 20);
+            if (rec.control < 100) {
+              rec.owner = 'enemy';
+              retaliated = t.name;
+            }
+          }
+        }
+      });
+      if (retaliated) {
+        showToast(`Retaliação inimiga! ${retaliated} foi perdido — reforce a guarnição.`, 'error');
+      }
+    }
 
     checkBuildCompletion();
     saveState();
     renderHUD();
     if (document.getElementById('tab-shop').classList.contains('active')) renderShop();
-    if (document.getElementById('tab-world').classList.contains('active')) renderBoss();
+    if (document.getElementById('tab-world').classList.contains('active')) {
+      renderBoss();
+      renderTerritories();
+    }
   }, 1000);
 
-  // --- Eventos ---
   document.querySelectorAll('.nav-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       sfx.click();
@@ -2375,7 +2650,6 @@
     if (state.soundOn) sfx.click();
   });
 
-  // Inicialização
   renderHUD();
   renderCastles();
   renderWorld();

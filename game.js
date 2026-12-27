@@ -108,6 +108,7 @@
       name: 'Acampamento Bandido',
       desc: 'Saqueadores acampados na estrada sul. Ótimo para testar sua guarda.',
       reqPower: 220,
+      pos: { x: 48, y: 56 },
       reward: { food: 140, wood: 120, stone: 90, iron: 70, gold: 28 }
     },
     {
@@ -115,6 +116,7 @@
       name: 'Posto Avançado Rebelde',
       desc: 'Guarnição armada controlando a ponte do vale.',
       reqPower: 520,
+      pos: { x: 66, y: 42 },
       reward: { food: 260, wood: 240, stone: 200, iron: 160, gold: 55 }
     },
     {
@@ -122,6 +124,7 @@
       name: 'Forte de Sangue (Chefe)',
       desc: 'Fortaleza inimiga com tesouro real guardado por cavaleiros negros.',
       reqPower: 1100,
+      pos: { x: 82, y: 24 },
       reward: { food: 500, wood: 480, stone: 420, iron: 340, gold: 120 }
     }
   ];
@@ -675,31 +678,46 @@
       return;
     }
 
-    const castleBonus = state.equippedCastle === 'bastiao-obsidiana' ? 1.25 : 1;
-    const dmg = Math.max(50, Math.round(getArmyAttackPower() * castleBonus));
-    state.boss.hp = Math.max(0, state.boss.hp - dmg);
     state.boss.cooldownUntil = now + 8000;
-
-    if (state.boss.hp <= 0) {
-      const killGold = 90 + state.boss.level * 40;
-      state.resources.gold += killGold;
-      state.inventory.speedup15 = (state.inventory.speedup15 || 0) + 2;
-      state.stats.bossKills = (state.stats.bossKills || 0) + 1;
-      const nextLv = state.boss.level + 1;
-      const nextHp = 1500 + (nextLv - 1) * 900;
-      state.boss = { level: nextLv, hp: nextHp, maxHp: nextHp, cooldownUntil: now + 8000 };
-      sfx.done();
-      showToast(`Chefe derrotado! +${killGold} Ouro e +2 Aceleradores!`, 'success');
-    } else {
-      const hitGold = 12 + Math.floor(dmg / 60);
-      state.resources.gold += hitGold;
-      sfx.build();
-      showToast(`Dano no Dragão: -${dmg} HP! (+${hitGold} Ouro)`, 'info');
-    }
-
-    saveState();
-    renderHUD();
+    sfx.click();
     renderBoss();
+
+    const frame = document.querySelector('.world-frame');
+    if (frame) frame.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+    dispatchHeroMarch(
+      '.world-frame',
+      { x: 20, y: 74 },
+      { x: 78, y: 26 },
+      'Atacando Dragão',
+      () => {
+        const castleBonus = state.equippedCastle === 'bastiao-obsidiana' ? 1.25 : 1;
+        const dmg = Math.max(50, Math.round(getArmyAttackPower() * castleBonus));
+        state.boss.hp = Math.max(0, state.boss.hp - dmg);
+
+        if (state.boss.hp <= 0) {
+          const killGold = 90 + state.boss.level * 40;
+          state.resources.gold += killGold;
+          state.inventory.speedup15 = (state.inventory.speedup15 || 0) + 2;
+          state.stats.bossKills = (state.stats.bossKills || 0) + 1;
+          const nextLv = state.boss.level + 1;
+          const nextHp = 1500 + (nextLv - 1) * 900;
+          state.boss = { level: nextLv, hp: nextHp, maxHp: nextHp, cooldownUntil: state.boss.cooldownUntil };
+          sfx.done();
+          showToast(`Chefe derrotado! +${killGold} Ouro e +2 Aceleradores!`, 'success');
+        } else {
+          const hitGold = 12 + Math.floor(dmg / 60);
+          state.resources.gold += hitGold;
+          sfx.build();
+          showToast(`Dano no Dragão: -${dmg} HP! (+${hitGold} Ouro)`, 'info');
+        }
+
+        saveState();
+        renderHUD();
+        renderBoss();
+      },
+      true
+    );
   }
 
   function renderWorld() {
@@ -783,38 +801,55 @@
       return;
     }
 
-    const myAtk = getArmyAttackPower();
-    const hero = getActiveHero();
+    sfx.click();
     log.hidden = false;
+    log.innerHTML = `<strong style="color:#fde68a;">Marcha enviada para ${b.name}...</strong>`;
 
-    if (myAtk >= b.reqPower) {
-      const lootMult = hero.lootMult;
-      const g = Math.round(b.reward.gold * lootMult);
-      const f = Math.round(b.reward.food * lootMult);
-      const w = Math.round(b.reward.wood * lootMult);
-      const s = Math.round(b.reward.stone * lootMult);
-      const i = Math.round(b.reward.iron * lootMult);
+    const frame = document.querySelector('.world-frame');
+    if (frame) frame.scrollIntoView({ behavior: 'smooth', block: 'center' });
 
-      state.resources.gold += g;
-      state.resources.food += f;
-      state.resources.wood += w;
-      state.resources.stone += s;
-      state.resources.iron += i;
-      state.stats.battlesWon = (state.stats.battlesWon || 0) + 1;
+    dispatchHeroMarch(
+      '.world-frame',
+      { x: 20, y: 74 },
+      b.pos || { x: 70, y: 36 },
+      `Ataque: ${b.name.split(' ')[0]}`,
+      () => {
+        const myAtk = getArmyAttackPower();
+        const hero = getActiveHero();
 
-      const loss = Math.max(1, Math.min(3, Math.floor((b.reqPower / Math.max(1, myAtk)) * 2)));
-      applyCasualties(loss);
-      sfx.done();
-      log.innerHTML = `<strong style="color:#86efac;">Vitória em ${b.name}!</strong><br>Comandante: ${hero.name} (ATQ ${myAtk}).<br>Saque: +${g} Ouro, +${f} Comida, +${w} Madeira, +${s} Pedra, +${i} Ferro. Baixas: ${loss} tropa(s).`;
-    } else {
-      const loss = Math.min(getTotalTroops(), 4);
-      applyCasualties(loss);
-      sfx.error();
-      log.innerHTML = `<strong style="color:#f87171;">Derrota em ${b.name}!</strong><br>Seu ataque (${myAtk}) ficou abaixo do inimigo (${b.reqPower}). Baixas: ${loss} tropa(s). Recrute mais no Quartel ou pesquise Táticas na Academia!`;
-    }
+        if (myAtk >= b.reqPower) {
+          const lootMult = hero.lootMult;
+          const g = Math.round(b.reward.gold * lootMult);
+          const f = Math.round(b.reward.food * lootMult);
+          const w = Math.round(b.reward.wood * lootMult);
+          const s = Math.round(b.reward.stone * lootMult);
+          const i = Math.round(b.reward.iron * lootMult);
 
-    saveState();
-    renderHUD();
+          state.resources.gold += g;
+          state.resources.food += f;
+          state.resources.wood += w;
+          state.resources.stone += s;
+          state.resources.iron += i;
+          state.stats.battlesWon = (state.stats.battlesWon || 0) + 1;
+
+          const loss = Math.max(1, Math.min(3, Math.floor((b.reqPower / Math.max(1, myAtk)) * 2)));
+          applyCasualties(loss);
+          sfx.done();
+          showToast(`Vitória em ${b.name}! +${g} Ouro saqueado.`, 'success');
+          log.innerHTML = `<strong style="color:#86efac;">Vitória em ${b.name}!</strong><br>Comandante: ${hero.name} (ATQ ${myAtk}).<br>Saque: +${g} Ouro, +${f} Comida, +${w} Madeira, +${s} Pedra, +${i} Ferro. Baixas: ${loss} tropa(s).`;
+        } else {
+          const loss = Math.min(getTotalTroops(), 4);
+          applyCasualties(loss);
+          sfx.error();
+          showToast(`Derrota em ${b.name}! Reforce seu exército.`, 'error');
+          log.innerHTML = `<strong style="color:#f87171;">Derrota em ${b.name}!</strong><br>Seu ataque (${myAtk}) ficou abaixo do inimigo (${b.reqPower}). Baixas: ${loss} tropa(s). Recrute mais no Quartel ou pesquise Táticas na Academia!`;
+        }
+
+        saveState();
+        renderHUD();
+      },
+      true
+    );
   }
 
   function applyCasualties(count) {
@@ -1047,8 +1082,8 @@
     renderCastles();
   }
 
-  // --- Marcha Animada do Herói ---
-  function dispatchHeroMarch(containerSelector, fromPos, toPos, actionLabel, onArrive) {
+  // --- Marcha Animada Estilo SLG (Linha Pontilhada + Painel + Unidade) ---
+  function dispatchHeroMarch(containerSelector, fromPos, toPos, actionLabel, onArrive, isAttack = false) {
     const container = document.querySelector(containerSelector);
     if (!container) {
       if (onArrive) onArrive();
@@ -1058,17 +1093,63 @@
     const hero = getActiveHero();
     const shortName = hero.name.split(',')[0];
     const initial = shortName.replace(/^(Sir|Lady|Lorde)\s+/i, '').charAt(0).toUpperCase();
+    const travelMs = 2200;
 
+    // 1) Linha pontilhada animada (SVG)
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('class', 'march-svg');
+    svg.setAttribute('viewBox', '0 0 100 100');
+    svg.setAttribute('preserveAspectRatio', 'none');
+
+    const line = document.createElementNS(svgNS, 'line');
+    line.setAttribute('class', `march-line${isAttack ? ' attack' : ''}`);
+    line.setAttribute('x1', fromPos.x);
+    line.setAttribute('y1', fromPos.y);
+    line.setAttribute('x2', toPos.x);
+    line.setAttribute('y2', toPos.y);
+    svg.appendChild(line);
+    container.appendChild(svg);
+
+    // 2) Painel flutuante de marcha (canto superior esquerdo)
+    let hud = container.querySelector('.march-hud');
+    if (!hud) {
+      hud = document.createElement('div');
+      hud.className = 'march-hud';
+      container.appendChild(hud);
+    }
+
+    const card = document.createElement('div');
+    card.className = `march-card${isAttack ? ' attack' : ''}`;
+    card.innerHTML = `
+      <div class="hero-token ${hero.id}" style="width:22px;height:22px;font-size:0.68rem;animation:none;">${initial}</div>
+      <div class="march-card-info">
+        <span class="march-card-title">${shortName} • ${actionLabel}</span>
+        <span class="march-card-timer">00:05</span>
+      </div>
+    `;
+    hud.appendChild(card);
+
+    const timerEl = card.querySelector('.march-card-timer');
+    const startedAt = Date.now();
+    const totalDuration = travelMs * 2 + 500;
+    const tick = setInterval(() => {
+      const rem = Math.max(0, Math.ceil((startedAt + totalDuration - Date.now()) / 1000));
+      if (timerEl) timerEl.textContent = `00:0${rem}`;
+    }, 250);
+
+    // 3) Unidade andando sobre a linha
     const el = document.createElement('div');
     el.className = 'hero-march';
     el.style.left = `${fromPos.x}%`;
     el.style.top = `${fromPos.y}%`;
     el.innerHTML = `
       <div class="hero-token ${hero.id}">${initial}</div>
-      <span class="hero-tag">${shortName} • ${actionLabel}</span>
+      <span class="hero-tag">${actionLabel}</span>
     `;
     container.appendChild(el);
 
+    // Ida até o destino
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         el.style.left = `${toPos.x}%`;
@@ -1076,21 +1157,36 @@
       });
     });
 
+    // Chegada no alvo
     setTimeout(() => {
       if (onArrive) onArrive();
       const tag = el.querySelector('.hero-tag');
-      if (tag) tag.textContent = `${shortName} • Retornando...`;
-    }, 1150);
+      if (tag) tag.textContent = 'Retornando';
+      const title = card.querySelector('.march-card-title');
+      if (title) title.textContent = `${shortName} • Retornando`;
+      line.setAttribute('x1', toPos.x);
+      line.setAttribute('y1', toPos.y);
+      line.setAttribute('x2', fromPos.x);
+      line.setAttribute('y2', fromPos.y);
+    }, travelMs);
 
+    // Volta para a base
     setTimeout(() => {
       el.style.left = `${fromPos.x}%`;
       el.style.top = `${fromPos.y}%`;
-    }, 1650);
+    }, travelMs + 450);
 
+    // Limpa tudo ao retornar
     setTimeout(() => {
+      clearInterval(tick);
       el.style.opacity = '0';
-      setTimeout(() => el.remove(), 300);
-    }, 2750);
+      svg.style.opacity = '0';
+      card.remove();
+      setTimeout(() => {
+        el.remove();
+        svg.remove();
+      }, 300);
+    }, totalDuration);
   }
 
   // --- Coleta & Reconhecimento ---
@@ -1105,7 +1201,7 @@
       '#citadel-map',
       BUILDINGS.fortaleza.pos,
       BUILDINGS[bId].pos,
-      'Colhendo...',
+      'Colhendo',
       () => {
         state.resources[type] += amount;
         state.stats.collects = (state.stats.collects || 0) + 1;
@@ -1113,7 +1209,8 @@
         saveState();
         renderHUD();
         spawnFloatText(`+${amount}`, BUILDINGS[bId].pos.x, BUILDINGS[bId].pos.y);
-      }
+      },
+      false
     );
   }
 
@@ -1141,7 +1238,8 @@
         saveState();
         renderHUD();
         log.textContent = `Inteligência ativa: Patrulha concluída! +${goldFound} Ouro saqueado.`;
-      }
+      },
+      false
     );
   }
 

@@ -60,11 +60,11 @@
     },
     academia: {
       name: 'Academia',
-      desc: 'Pesquisa táticas de guerra, engenharia e eficiência de coleta.',
+      desc: 'Pesquisa tecnologias permanentes de guerra, engenharia e eficiência de coleta.',
       pos: { x: 73, y: 49 },
       baseCost: { food: 75, wood: 95, stone: 90, iron: 55 },
       baseTime: 7,
-      stat: (lv) => `Eficiência Global: +${lv * 4}%`
+      stat: (lv) => `Nível máx. de Pesquisas: Nv.${Math.min(5, lv + 1)}`
     },
     forja: {
       name: 'Forja Real',
@@ -83,6 +83,12 @@
       stat: (lv) => `Defesa da Cidadela: +${lv * 150}`
     }
   };
+
+  const TECHS = [
+    { id: 'engineering', name: 'Engenharia Real', desc: '-10% tempo de construção por nível.', maxLv: 5, baseCost: { wood: 90, stone: 90, gold: 20 } },
+    { id: 'economy', name: 'Produção Avançada', desc: '+10% produção e coleta por nível.', maxLv: 5, baseCost: { food: 90, wood: 90, gold: 20 } },
+    { id: 'tactics', name: 'Táticas de Guerra', desc: '+10% ataque do exército por nível.', maxLv: 5, baseCost: { food: 80, iron: 90, gold: 25 } }
+  ];
 
   const TROOPS = [
     { id: 'infantry', name: 'Infantaria Real', power: 14, reqBarracks: 1, cost: { food: 25, wood: 10, iron: 10 }, batch: 5 },
@@ -136,12 +142,35 @@
     { id: 'palacio-celestial', name: 'Palácio Celestial', bonus: '+15% Geral • +20% Obras', desc: 'Santuário estelar dos antigos soberanos em alabastro, safira e ouro.', cost: 300, prodMult: 1.25, img: 'assets/castle-celestial.png' }
   ];
 
+  const CLANS = [
+    { id: 'guarda-dourada', name: 'Ordem da Guarda Dourada', bonus: '+8% Produção & Coleta', prodMult: 1.08, atkMult: 1.0 },
+    { id: 'lobos-sangue', name: 'Clã Lobos de Sangue', bonus: '+10% Ataque em Batalha', prodMult: 1.0, atkMult: 1.1 },
+    { id: 'coroa-ferro', name: 'Legião Coroa de Ferro', bonus: '+5% Produção • +5% Ataque', prodMult: 1.05, atkMult: 1.05 }
+  ];
+
+  const MISSIONS = [
+    { id: 'm_collect', title: 'Colheita Real', desc: 'Colete recursos manualmente 5 vezes.', goal: 5, getVal: (s) => s.stats.collects, reward: { gold: 45, speedup15: 1 } },
+    { id: 'm_castle', title: 'Soberano em Ascensão', desc: 'Evolua a Fortaleza para o Nível 4.', goal: 4, getVal: (s) => s.levels.fortaleza, reward: { gold: 70, speedup15: 2 } },
+    { id: 'm_troops', title: 'Marcha de Guerra', desc: 'Mantenha 25 tropas ativas no exército.', goal: 25, getVal: () => getTotalTroops(), reward: { gold: 60, speedup15: 1 } },
+    { id: 'm_battle', title: 'Conquistador da Fronteira', desc: 'Vença 2 batalhas no Mapa do Mundo.', goal: 2, getVal: (s) => s.stats.battlesWon, reward: { gold: 80, finishNow: 1 } },
+    { id: 'm_tech', title: 'Mente Estratégica', desc: 'Pesquise 1 tecnologia na Academia.', goal: 1, getVal: (s) => (s.techs.engineering || 0) + (s.techs.economy || 0) + (s.techs.tactics || 0), reward: { gold: 65, speedup15: 2 } }
+  ];
+
+  const RIVAL_LORDS = [
+    { name: 'Rei Valerius', clan: 'Ordem da Guarda Dourada', power: 8400 },
+    { name: 'Duquesa Morgana', clan: 'Clã Lobos de Sangue', power: 5600 },
+    { name: 'Lorde Draven', clan: 'Legião Coroa de Ferro', power: 3850 },
+    { name: 'Barão Alaric', clan: 'Ordem da Guarda Dourada', power: 2400 },
+    { name: 'Sir Cedric', clan: 'Clã Lobos de Sangue', power: 1650 }
+  ];
+
   const DEFAULT_STATE = {
     resources: { food: 450, wood: 420, stone: 360, iron: 210, gold: 150 },
     levels: {
       fortaleza: 1, fazenda: 1, serraria: 1, pedreira: 1, mina: 1,
       moeda: 1, quartel: 1, academia: 1, forja: 1, muralha: 1
     },
+    techs: { engineering: 0, economy: 0, tactics: 0 },
     troops: { infantry: 10, archers: 5, cavalry: 0 },
     unlockedHeroes: ['aldric'],
     activeHero: 'aldric',
@@ -149,6 +178,10 @@
     attackBuffUntil: 0,
     unlockedCastles: ['fortaleza-real'],
     equippedCastle: 'fortaleza-real',
+    clanId: null,
+    claimedMissions: [],
+    stats: { collects: 0, battlesWon: 0, bossKills: 0 },
+    boss: { level: 1, hp: 1500, maxHp: 1500, cooldownUntil: 0 },
     buildQueue: null,
     soundOn: true,
     scoutCooldown: 0
@@ -168,8 +201,11 @@
         ...parsed,
         resources: { ...DEFAULT_STATE.resources, ...(parsed.resources || {}) },
         levels: { ...DEFAULT_STATE.levels, ...(parsed.levels || {}) },
+        techs: { ...DEFAULT_STATE.techs, ...(parsed.techs || {}) },
         troops: { ...DEFAULT_STATE.troops, ...(parsed.troops || {}) },
-        inventory: { ...DEFAULT_STATE.inventory, ...(parsed.inventory || {}) }
+        inventory: { ...DEFAULT_STATE.inventory, ...(parsed.inventory || {}) },
+        stats: { ...DEFAULT_STATE.stats, ...(parsed.stats || {}) },
+        boss: { ...DEFAULT_STATE.boss, ...(parsed.boss || {}) }
       };
     } catch {
       return structuredClone(DEFAULT_STATE);
@@ -217,6 +253,17 @@
     return HEROES.find((h) => h.id === state.activeHero) || HEROES[0];
   }
 
+  function getActiveClan() {
+    return CLANS.find((c) => c.id === state.clanId) || null;
+  }
+
+  function getProductionMult() {
+    const castleMult = getEquippedCastle().prodMult;
+    const techMult = 1 + (state.techs.economy || 0) * 0.1;
+    const clanMult = getActiveClan() ? getActiveClan().prodMult : 1;
+    return castleMult * techMult * clanMult;
+  }
+
   function getTotalTroops() {
     return (state.troops.infantry || 0) + (state.troops.archers || 0) + (state.troops.cavalry || 0);
   }
@@ -231,9 +278,17 @@
       (state.troops.archers || 0) * 22 +
       (state.troops.cavalry || 0) * 36;
     const forgeMult = 1 + state.levels.forja * 0.05;
+    const techMult = 1 + (state.techs.tactics || 0) * 0.1;
+    const clanMult = getActiveClan() ? getActiveClan().atkMult : 1;
     const heroMult = getActiveHero().atkMult;
     const buffMult = Date.now() < state.attackBuffUntil ? 1.25 : 1;
-    return Math.round(base * forgeMult * heroMult * buffMult);
+    return Math.round(base * forgeMult * techMult * clanMult * heroMult * buffMult);
+  }
+
+  function getKingdomPower() {
+    const totalLevels = Object.values(state.levels).reduce((acc, lv) => acc + lv, 0);
+    const totalTechs = (state.techs.engineering || 0) + (state.techs.economy || 0) + (state.techs.tactics || 0);
+    return Math.round(totalLevels * 120 + totalTechs * 180 + state.levels.quartel * 150 + state.levels.muralha * 130 + getArmyAttackPower());
   }
 
   function getUpgradeCost(id) {
@@ -249,7 +304,9 @@
   }
 
   function getUpgradeTime(id) {
-    return Math.round(BUILDINGS[id].baseTime * Math.pow(1.3, state.levels[id] - 1));
+    const raw = BUILDINGS[id].baseTime * Math.pow(1.3, state.levels[id] - 1);
+    const techRed = Math.max(0.5, 1 - (state.techs.engineering || 0) * 0.1);
+    return Math.max(2, Math.round(raw * techRed));
   }
 
   function canAfford(cost) {
@@ -257,7 +314,8 @@
       state.resources.food >= (cost.food || 0) &&
       state.resources.wood >= (cost.wood || 0) &&
       state.resources.stone >= (cost.stone || 0) &&
-      state.resources.iron >= (cost.iron || 0)
+      state.resources.iron >= (cost.iron || 0) &&
+      state.resources.gold >= (cost.gold || 0)
     );
   }
 
@@ -319,11 +377,8 @@
 
     document.getElementById('btn-sound').style.opacity = state.soundOn ? '1' : '0.45';
 
-    // Poder e Exército
-    const totalLevels = Object.values(state.levels).reduce((acc, lv) => acc + lv, 0);
     const armyAtk = getArmyAttackPower();
-    const power = Math.round(totalLevels * 120 + state.levels.quartel * 150 + state.levels.muralha * 130 + armyAtk);
-    document.getElementById('hud-power').textContent = power.toLocaleString('pt-BR');
+    document.getElementById('hud-power').textContent = getKingdomPower().toLocaleString('pt-BR');
     document.getElementById('hud-march').textContent = `${getTotalTroops()} / ${getMarchCap()}`;
 
     const worldAtk = document.getElementById('world-atk');
@@ -331,7 +386,6 @@
     if (worldAtk) worldAtk.textContent = armyAtk.toLocaleString('pt-BR') + (Date.now() < state.attackBuffUntil ? ' (+25%)' : '');
     if (worldTroops) worldTroops.textContent = `${getTotalTroops()} tropas`;
 
-    // Barra de Progresso + Aceleradores
     const progTitle = document.getElementById('progress-title');
     const progTime = document.getElementById('progress-time');
     const progFill = document.getElementById('progress-fill');
@@ -367,11 +421,7 @@
       return;
     }
     state.inventory[type] -= 1;
-    if (type === 'speedup15') {
-      state.buildQueue.endsAt -= 15000;
-    } else {
-      state.buildQueue.endsAt = Date.now();
-    }
+    state.buildQueue.endsAt = type === 'speedup15' ? state.buildQueue.endsAt - 15000 : Date.now();
     sfx.done();
     checkBuildCompletion();
     saveState();
@@ -390,7 +440,7 @@
     }
   }
 
-  // --- Gaveta Inferior (Edifícios + Quartel) ---
+  // --- Gaveta Inferior (Edifícios + Quartel + Academia) ---
   function openBuildingSheet(id) {
     selectedBuilding = id;
     sfx.click();
@@ -435,14 +485,90 @@
     else { btn.textContent = `Melhorar para Nv.${lv + 1}`; btn.disabled = false; }
     btn.style.opacity = btn.disabled ? '0.5' : '1';
 
-    // Painel de Recrutamento (Quartel)
-    const barracksPanel = document.getElementById('barracks-panel');
-    if (id === 'quartel') {
-      barracksPanel.hidden = false;
-      renderTroopList();
-    } else {
-      barracksPanel.hidden = true;
+    document.getElementById('barracks-panel').hidden = id !== 'quartel';
+    if (id === 'quartel') renderTroopList();
+
+    document.getElementById('academy-panel').hidden = id !== 'academia';
+    if (id === 'academia') renderTechList();
+  }
+
+  function renderTechList() {
+    const list = document.getElementById('tech-list');
+    list.innerHTML = '';
+    const maxAllowed = Math.min(5, state.levels.academia + 1);
+
+    TECHS.forEach((tech) => {
+      const lv = state.techs[tech.id] || 0;
+      const mult = Math.pow(1.5, lv);
+      const cost = {
+        food: Math.round((tech.baseCost.food || 0) * mult),
+        wood: Math.round((tech.baseCost.wood || 0) * mult),
+        stone: Math.round((tech.baseCost.stone || 0) * mult),
+        iron: Math.round((tech.baseCost.iron || 0) * mult),
+        gold: Math.round((tech.baseCost.gold || 0) * mult)
+      };
+      const isMax = lv >= tech.maxLv;
+      const blocked = lv >= maxAllowed;
+      const costParts = [];
+      if (cost.food) costParts.push(`${cost.food} Com`);
+      if (cost.wood) costParts.push(`${cost.wood} Mad`);
+      if (cost.stone) costParts.push(`${cost.stone} Ped`);
+      if (cost.iron) costParts.push(`${cost.iron} Fer`);
+      if (cost.gold) costParts.push(`${cost.gold} Ouro`);
+
+      const item = document.createElement('div');
+      item.className = 'troop-item';
+      item.innerHTML = `
+        <div>
+          <div style="font-weight:700;font-size:0.84rem;color:#f6e2a1;">${tech.name} (Nv.${lv}/${tech.maxLv})</div>
+          <div style="font-size:0.72rem;color:#9aa4b8;">${tech.desc}</div>
+          ${!isMax ? `<div style="font-size:0.7rem;color:#fde68a;margin-top:2px;">${costParts.join(' • ')}</div>` : ''}
+        </div>
+        <button class="mini-gold-btn" data-tech="${tech.id}" ${isMax || blocked || !canAfford(cost) ? 'disabled style="opacity:0.45;"' : ''}>
+          ${isMax ? 'Máx' : blocked ? `Acad. Nv.${lv}` : 'Pesquisar'}
+        </button>
+      `;
+      list.appendChild(item);
+    });
+
+    list.querySelectorAll('[data-tech]').forEach((btn) => {
+      btn.addEventListener('click', () => researchTech(btn.dataset.tech));
+    });
+  }
+
+  function researchTech(techId) {
+    const tech = TECHS.find((t) => t.id === techId);
+    if (!tech) return;
+    const lv = state.techs[tech.id] || 0;
+    const maxAllowed = Math.min(5, state.levels.academia + 1);
+    if (lv >= tech.maxLv || lv >= maxAllowed) { sfx.error(); return; }
+
+    const mult = Math.pow(1.5, lv);
+    const cost = {
+      food: Math.round((tech.baseCost.food || 0) * mult),
+      wood: Math.round((tech.baseCost.wood || 0) * mult),
+      stone: Math.round((tech.baseCost.stone || 0) * mult),
+      iron: Math.round((tech.baseCost.iron || 0) * mult),
+      gold: Math.round((tech.baseCost.gold || 0) * mult)
+    };
+    if (!canAfford(cost)) {
+      sfx.error();
+      showToast('Recursos insuficientes para esta pesquisa.', 'error');
+      return;
     }
+
+    state.resources.food -= cost.food;
+    state.resources.wood -= cost.wood;
+    state.resources.stone -= cost.stone;
+    state.resources.iron -= cost.iron;
+    state.resources.gold -= cost.gold;
+    state.techs[tech.id] = lv + 1;
+
+    sfx.done();
+    saveState();
+    renderHUD();
+    renderTechList();
+    showToast(`${tech.name} evoluída para Nv.${lv + 1}!`, 'success');
   }
 
   function renderTroopList() {
@@ -514,8 +640,71 @@
     spawnFloatText('Em obra!', BUILDINGS[id].pos.x, BUILDINGS[id].pos.y, '#fde047');
   }
 
-  // --- Heróis & Batalhas ---
+  // --- Mundo: Chefe Mundial, Heróis & Batalhas ---
+  function renderBoss() {
+    const el = document.getElementById('boss-card');
+    if (!el) return;
+    const b = state.boss;
+    const pct = Math.max(0, Math.round((b.hp / b.maxHp) * 100));
+    const cd = Math.max(0, Math.ceil((b.cooldownUntil - Date.now()) / 1000));
+
+    el.innerHTML = `
+      <div class="card-row">
+        <span class="card-title">Dragão de Cinzas (Nv.${b.level})</span>
+        <span class="tag-red">HP: ${b.hp.toLocaleString('pt-BR')} / ${b.maxHp.toLocaleString('pt-BR')}</span>
+      </div>
+      <p class="card-desc" style="margin-top:4px;">Ataque em ondas para causar dano. Ao abater: +${90 + b.level * 40} Ouro e +2 Aceleradores (-15s)!</p>
+      <div class="progress-track" style="margin-bottom:10px;">
+        <div class="progress-fill boss-hp-fill" style="width:${pct}%;"></div>
+      </div>
+      <button class="primary-btn" id="btn-attack-boss" style="width:100%;padding:9px;" ${cd > 0 ? 'disabled style="width:100%;padding:9px;opacity:0.55;"' : ''}>
+        ${cd > 0 ? `Reagrupando tropas (${cd}s)...` : 'Atacar Chefe Mundial'}
+      </button>
+    `;
+
+    const btn = document.getElementById('btn-attack-boss');
+    if (btn) btn.addEventListener('click', attackWorldBoss);
+  }
+
+  function attackWorldBoss() {
+    const now = Date.now();
+    if (now < state.boss.cooldownUntil) return;
+    if (getTotalTroops() <= 0) {
+      sfx.error();
+      showToast('Você precisa de tropas! Recrute no Quartel primeiro.', 'error');
+      return;
+    }
+
+    const castleBonus = state.equippedCastle === 'bastiao-obsidiana' ? 1.25 : 1;
+    const dmg = Math.max(50, Math.round(getArmyAttackPower() * castleBonus));
+    state.boss.hp = Math.max(0, state.boss.hp - dmg);
+    state.boss.cooldownUntil = now + 8000;
+
+    if (state.boss.hp <= 0) {
+      const killGold = 90 + state.boss.level * 40;
+      state.resources.gold += killGold;
+      state.inventory.speedup15 = (state.inventory.speedup15 || 0) + 2;
+      state.stats.bossKills = (state.stats.bossKills || 0) + 1;
+      const nextLv = state.boss.level + 1;
+      const nextHp = 1500 + (nextLv - 1) * 900;
+      state.boss = { level: nextLv, hp: nextHp, maxHp: nextHp, cooldownUntil: now + 8000 };
+      sfx.done();
+      showToast(`Chefe derrotado! +${killGold} Ouro e +2 Aceleradores!`, 'success');
+    } else {
+      const hitGold = 12 + Math.floor(dmg / 60);
+      state.resources.gold += hitGold;
+      sfx.build();
+      showToast(`Dano no Dragão: -${dmg} HP! (+${hitGold} Ouro)`, 'info');
+    }
+
+    saveState();
+    renderHUD();
+    renderBoss();
+  }
+
   function renderWorld() {
+    renderBoss();
+
     const hGrid = document.getElementById('heroes-grid');
     hGrid.innerHTML = '';
     HEROES.forEach((h) => {
@@ -573,6 +762,7 @@
       state.unlockedHeroes.push(h.id);
       state.activeHero = h.id;
       sfx.done();
+      showToast(`${h.name} recrutado!`, 'success');
     } else {
       sfx.error();
       showToast(`Você precisa de ${h.cost} Ouro para recrutar ${h.name}.`, 'error');
@@ -610,9 +800,9 @@
       state.resources.wood += w;
       state.resources.stone += s;
       state.resources.iron += i;
+      state.stats.battlesWon = (state.stats.battlesWon || 0) + 1;
 
-      // Baixas leves proporcionais
-      const loss = Math.max(1, Math.min(3, Math.floor(b.reqPower / Math.max(1, myAtk) * 2)));
+      const loss = Math.max(1, Math.min(3, Math.floor((b.reqPower / Math.max(1, myAtk)) * 2)));
       applyCasualties(loss);
       sfx.done();
       log.innerHTML = `<strong style="color:#86efac;">Vitória em ${b.name}!</strong><br>Comandante: ${hero.name} (ATQ ${myAtk}).<br>Saque: +${g} Ouro, +${f} Comida, +${w} Madeira, +${s} Pedra, +${i} Ferro. Baixas: ${loss} tropa(s).`;
@@ -620,7 +810,7 @@
       const loss = Math.min(getTotalTroops(), 4);
       applyCasualties(loss);
       sfx.error();
-      log.innerHTML = `<strong style="color:#f87171;">Derrota em ${b.name}!</strong><br>Seu ataque (${myAtk}) ficou abaixo do inimigo (${b.reqPower}). Baixas: ${loss} tropa(s). Recrute mais no Quartel ou melhore a Forja!`;
+      log.innerHTML = `<strong style="color:#f87171;">Derrota em ${b.name}!</strong><br>Seu ataque (${myAtk}) ficou abaixo do inimigo (${b.reqPower}). Baixas: ${loss} tropa(s). Recrute mais no Quartel ou pesquise Táticas na Academia!`;
     }
 
     saveState();
@@ -636,6 +826,114 @@
         rem -= take;
       }
     });
+  }
+
+  // --- Reino: Missões, Clãs & Ranking ---
+  function renderKingdom() {
+    // Missões
+    const mGrid = document.getElementById('missions-grid');
+    mGrid.innerHTML = '';
+    MISSIONS.forEach((m) => {
+      const claimed = state.claimedMissions.includes(m.id);
+      const current = Math.min(m.goal, m.getVal(state));
+      const ready = !claimed && current >= m.goal;
+      const rewardTxt = `+${m.reward.gold} Ouro` + (m.reward.speedup15 ? ` • +${m.reward.speedup15} Acel.` : '') + (m.reward.finishNow ? ` • +${m.reward.finishNow} Ordem Real` : '');
+
+      const card = document.createElement('div');
+      card.className = `feature-card${ready ? ' active-card' : ''}`;
+      card.innerHTML = `
+        <div class="card-row">
+          <span class="card-title">${m.title}</span>
+          <span class="${claimed ? 'tag-green' : 'tag-gold'}">${claimed ? 'Concluída' : `${current}/${m.goal}`}</span>
+        </div>
+        <p class="card-desc" style="margin-top:4px;">${m.desc}</p>
+        <div class="card-row">
+          <span class="card-sub" style="margin:0;">Prêmio: ${rewardTxt}</span>
+          <button class="${ready ? 'primary-btn' : 'action-btn'}" style="padding:7px 12px;font-size:0.75rem;" data-mission="${m.id}" ${!ready ? 'disabled style="padding:7px 12px;font-size:0.75rem;opacity:0.45;"' : ''}>
+            ${claimed ? '✓ Resgatado' : ready ? 'Resgatar' : 'Em progresso'}
+          </button>
+        </div>
+      `;
+      mGrid.appendChild(card);
+    });
+
+    mGrid.querySelectorAll('[data-mission]').forEach((btn) => {
+      btn.addEventListener('click', () => claimMission(btn.dataset.mission));
+    });
+
+    // Clãs
+    const cBox = document.getElementById('clan-box');
+    cBox.innerHTML = '';
+    CLANS.forEach((c) => {
+      const joined = state.clanId === c.id;
+      const card = document.createElement('div');
+      card.className = `feature-card${joined ? ' active-card' : ''}`;
+      card.innerHTML = `
+        <div class="card-row">
+          <span class="card-title">${c.name}</span>
+          ${joined ? '<span class="tag-green">Membro</span>' : ''}
+        </div>
+        <div class="card-sub">${c.bonus}</div>
+        <button class="${joined ? 'action-btn' : 'primary-btn'}" style="width:100%;padding:8px;font-size:0.78rem;" data-clan="${c.id}">
+          ${joined ? '✓ Clã Ativo' : 'Entrar neste Clã'}
+        </button>
+      `;
+      cBox.appendChild(card);
+    });
+
+    cBox.querySelectorAll('[data-clan]').forEach((btn) => {
+      btn.addEventListener('click', () => joinClan(btn.dataset.clan));
+    });
+
+    // Ranking
+    const rList = document.getElementById('ranking-list');
+    rList.innerHTML = '';
+    const myClan = getActiveClan() ? getActiveClan().name : 'Sem Clã';
+    const entries = [
+      ...RIVAL_LORDS.map((r) => ({ ...r, isMe: false })),
+      { name: 'Você (Soberano)', clan: myClan, power: getKingdomPower(), isMe: true }
+    ].sort((a, b) => b.power - a.power);
+
+    entries.forEach((entry, idx) => {
+      const row = document.createElement('div');
+      row.className = `rank-row${entry.isMe ? ' me' : ''}`;
+      row.innerHTML = `
+        <div>
+          <span class="rank-pos">#${idx + 1}</span>
+          <strong>${entry.name}</strong>
+          <div style="font-size:0.7rem;color:#9aa4b8;margin-left:28px;">${entry.clan}</div>
+        </div>
+        <strong style="color:#f6e2a1;">${entry.power.toLocaleString('pt-BR')}</strong>
+      `;
+      rList.appendChild(row);
+    });
+  }
+
+  function claimMission(missionId) {
+    const m = MISSIONS.find((item) => item.id === missionId);
+    if (!m || state.claimedMissions.includes(m.id)) return;
+    if (m.getVal(state) < m.goal) return;
+
+    state.claimedMissions.push(m.id);
+    state.resources.gold += m.reward.gold || 0;
+    if (m.reward.speedup15) state.inventory.speedup15 = (state.inventory.speedup15 || 0) + m.reward.speedup15;
+    if (m.reward.finishNow) state.inventory.finishNow = (state.inventory.finishNow || 0) + m.reward.finishNow;
+
+    sfx.done();
+    saveState();
+    renderHUD();
+    renderKingdom();
+    showToast(`Missão "${m.title}" resgatada!`, 'success');
+  }
+
+  function joinClan(clanId) {
+    state.clanId = clanId;
+    const c = getActiveClan();
+    sfx.done();
+    saveState();
+    renderHUD();
+    renderKingdom();
+    showToast(`Você entrou para: ${c.name}!`, 'success');
   }
 
   // --- Loja ---
@@ -694,6 +992,7 @@
     saveState();
     renderHUD();
     renderShop();
+    showToast(`${item.name} adquirido!`, 'success');
   }
 
   // --- Castelos ---
@@ -740,6 +1039,7 @@
       state.unlockedCastles.push(c.id);
       state.equippedCastle = c.id;
       sfx.done();
+      showToast(`${c.name} desbloqueado!`, 'success');
     } else {
       sfx.error();
       showToast(`Você precisa de ${c.cost} de Ouro para desbloquear ${c.name}.`, 'error');
@@ -755,8 +1055,9 @@
     const mapToBuilding = { food: 'fazenda', wood: 'serraria', stone: 'pedreira', iron: 'mina' };
     const bId = mapToBuilding[type];
     const lv = state.levels[bId] || 1;
-    const amount = Math.round((25 + lv * 15) * getEquippedCastle().prodMult);
+    const amount = Math.round((25 + lv * 15) * getProductionMult());
     state.resources[type] += amount;
+    state.stats.collects = (state.stats.collects || 0) + 1;
     sfx.collect();
     saveState();
     renderHUD();
@@ -782,7 +1083,7 @@
 
   // --- Loop de 1 segundo ---
   setInterval(() => {
-    const mult = getEquippedCastle().prodMult;
+    const mult = getProductionMult();
     state.resources.food += ((state.levels.fazenda * 18) / 60) * mult;
     state.resources.wood += ((state.levels.serraria * 18) / 60) * mult;
     state.resources.stone += ((state.levels.pedreira * 16) / 60) * mult;
@@ -793,6 +1094,7 @@
     saveState();
     renderHUD();
     if (document.getElementById('tab-shop').classList.contains('active')) renderShop();
+    if (document.getElementById('tab-world').classList.contains('active')) renderBoss();
   }, 1000);
 
   // --- Eventos ---
@@ -804,6 +1106,7 @@
       btn.classList.add('active');
       document.getElementById(`tab-${btn.dataset.tab}`).classList.add('active');
       if (btn.dataset.tab === 'world') renderWorld();
+      if (btn.dataset.tab === 'kingdom') renderKingdom();
       if (btn.dataset.tab === 'shop') renderShop();
     });
   });
@@ -836,5 +1139,6 @@
   renderHUD();
   renderCastles();
   renderWorld();
+  renderKingdom();
   renderShop();
 })();

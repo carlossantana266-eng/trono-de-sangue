@@ -128,12 +128,12 @@
   ];
 
   const CASTLES = [
-    { id: 'fortaleza-real', name: 'Fortaleza Real', bonus: '+5% Produção global', desc: 'Arquitetura medieval clássica em pedra clara, gramado verde e telhados reais.', cost: 0, prodMult: 1.05, bgPos: '10% 18%' },
-    { id: 'bastilha-glacial', name: 'Bastilha Glacial', bonus: '+12% DEF • +6% Cura', desc: 'Torres nórdicas de basalto azulado, pinheiros nevados e fosso congelado.', cost: 110, prodMult: 1.08, bgPos: '90% 18%' },
-    { id: 'santuario-elfico', name: 'Santuário Élfico', bonus: '+18% Produção • +12% Coleta', desc: 'Pináculos esbeltos de mármore branco, vale esmeralda e águas cristalinas.', cost: 140, prodMult: 1.18, bgPos: '10% 53%' },
-    { id: 'cidadela-solar', name: 'Cidadela Solar', bonus: '+20% Ouro • +15% Marcha', desc: 'Cúpulas de ouro solar, palmeiras reais e oásis turquesa.', cost: 180, prodMult: 1.15, bgPos: '90% 53%' },
-    { id: 'bastiao-obsidiana', name: 'Bastião Obsidiana', bonus: '+18% ATQ • +25% Dano Boss', desc: 'Torres vulcânicas negras cercadas por um fosso de lava incandescente.', cost: 220, prodMult: 1.12, bgPos: '10% 88%' },
-    { id: 'palacio-celestial', name: 'Palácio Celestial', bonus: '+15% Geral • +20% Obras', desc: 'Santuário estelar dos antigos soberanos em alabastro, safira e ouro.', cost: 300, prodMult: 1.25, bgPos: '90% 88%' }
+    { id: 'fortaleza-real', name: 'Fortaleza Real', bonus: '+5% Produção global', desc: 'Arquitetura medieval clássica em pedra clara, gramado verde e telhados reais.', cost: 0, prodMult: 1.05, img: 'assets/castle-classic.png' },
+    { id: 'bastilha-glacial', name: 'Bastilha Glacial', bonus: '+12% DEF • +6% Cura', desc: 'Torres nórdicas de basalto azulado, pinheiros nevados e fosso congelado.', cost: 110, prodMult: 1.08, img: 'assets/castle-glacial.png' },
+    { id: 'santuario-elfico', name: 'Santuário Élfico', bonus: '+18% Produção • +12% Coleta', desc: 'Pináculos esbeltos de mármore branco, vale esmeralda e águas cristalinas.', cost: 140, prodMult: 1.18, img: 'assets/castle-elf.png' },
+    { id: 'cidadela-solar', name: 'Cidadela Solar', bonus: '+20% Ouro • +15% Marcha', desc: 'Cúpulas de ouro solar, palmeiras reais e oásis turquesa.', cost: 180, prodMult: 1.15, img: 'assets/castle-desert.png' },
+    { id: 'bastiao-obsidiana', name: 'Bastião Obsidiana', bonus: '+18% ATQ • +25% Dano Boss', desc: 'Torres vulcânicas negras cercadas por um fosso de lava incandescente.', cost: 220, prodMult: 1.12, img: 'assets/castle-obsidian.png' },
+    { id: 'palacio-celestial', name: 'Palácio Celestial', bonus: '+15% Geral • +20% Obras', desc: 'Santuário estelar dos antigos soberanos em alabastro, safira e ouro.', cost: 300, prodMult: 1.25, img: 'assets/castle-celestial.png' }
   ];
 
   const DEFAULT_STATE = {
@@ -708,7 +708,7 @@
       const card = document.createElement('div');
       card.className = `castle-card${equipped ? ' equipped' : ''}`;
       card.innerHTML = `
-        <div class="castle-thumb" style="background-position: ${c.bgPos};"></div>
+        <div class="castle-thumb" style="background-image: url('${c.img}');"></div>
         <div>
           <div class="card-row">
             <strong class="card-title">${c.name}</strong>

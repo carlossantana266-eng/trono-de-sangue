@@ -36,6 +36,12 @@ const BASE_BLOCKLIST = [
 const PAGBANK_TOKEN = (process.env.PAGBANK_TOKEN || '').trim();
 const PAGBANK_BASE_URL = (process.env.PAGBANK_BASE_URL || 'https://sandbox.api.pagseguro.com').trim().replace(/\/+$/, '');
 const PAGBANK_WEBHOOK_SECRET = (process.env.PAGBANK_WEBHOOK_SECRET || '').trim();
+const PAGBANK_WEBHOOK_URL_TOKEN = PAGBANK_WEBHOOK_SECRET
+  ? crypto.createHmac('sha256', PAGBANK_WEBHOOK_SECRET).update('pagbank-webhook-url-v1').digest('hex').slice(0, 32)
+  : '';
+const PAGBANK_WEBHOOK_SHORT_TOKEN = PAGBANK_WEBHOOK_SECRET
+  ? crypto.createHmac('sha256', PAGBANK_WEBHOOK_SECRET).update('pagbank-webhook-url-v2').digest('hex').slice(0, 20)
+  : '';
 
 const OAUTH_PROVIDERS = {
   google: {
@@ -1917,6 +1923,7 @@ const server = http.createServer(async (req, res) => {
         persistent: dbInfo.persistent,
         pagbankReady: !!(PAGBANK_TOKEN && PAGBANK_WEBHOOK_SECRET),
         pagbankMode: PAGBANK_BASE_URL.includes('sandbox') ? 'sandbox' : 'production',
+        build: 'v5.2-pb64',
         features: {
           profiles: true,
           friends: true,
@@ -2165,15 +2172,22 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    if (req.method === 'POST' && url.pathname === '/api/payments/pagbank/webhook') {
+    const shortPbMatch = req.method === 'POST' && url.pathname.match(/^\/api\/pb\/([a-zA-Z0-9_-]{12,64})$/);
+    if ((req.method === 'POST' && url.pathname === '/api/payments/pagbank/webhook') || shortPbMatch) {
       if (!PAGBANK_WEBHOOK_SECRET) {
         return sendJson(res, 503, { error: 'PAGBANK_WEBHOOK_SECRET não configurado.' });
       }
       const headerTok = String(req.headers['x-webhook-token'] || '');
       const queryTok = String(url.searchParams.get('token') || '');
+      const pathTok = shortPbMatch ? String(shortPbMatch[1] || '') : '';
       const validHeader = !!(headerTok && timingSafeEqualStr(headerTok, PAGBANK_WEBHOOK_SECRET));
-      const validQuery = !!(queryTok && timingSafeEqualStr(queryTok, PAGBANK_WEBHOOK_SECRET));
-      if (!validHeader && !validQuery) {
+      const validQuery = !!(queryTok && (
+        timingSafeEqualStr(queryTok, PAGBANK_WEBHOOK_SECRET) ||
+        (PAGBANK_WEBHOOK_URL_TOKEN && timingSafeEqualStr(queryTok, PAGBANK_WEBHOOK_URL_TOKEN)) ||
+        (PAGBANK_WEBHOOK_SHORT_TOKEN && timingSafeEqualStr(queryTok, PAGBANK_WEBHOOK_SHORT_TOKEN))
+      ));
+      const validPath = !!(pathTok && PAGBANK_WEBHOOK_SHORT_TOKEN && timingSafeEqualStr(pathTok, PAGBANK_WEBHOOK_SHORT_TOKEN));
+      if (!validHeader && !validQuery && !validPath) {
         return sendJson(res, 401, { error: 'Webhook não autorizado.' });
       }
       const b = await readBody(req);
@@ -2925,11 +2939,16 @@ const server = http.createServer(async (req, res) => {
         qr_codes: [{ amount: { value: pkg.amountCents } }]
       };
 
-      const webhookBase = getServerBaseUrl(req);
-      if (webhookBase.startsWith('https://')) {
-        payload.notification_urls = [
-          webhookBase + '/api/payments/pagbank/webhook?token=' + encodeURIComponent(PAGBANK_WEBHOOK_SECRET)
-        ];
+      let webhookOrigin = '';
+      try {
+        const parsedBase = new URL(getServerBaseUrl(req));
+        if (parsedBase.protocol === 'https:') webhookOrigin = parsedBase.origin;
+      } catch (_) {}
+      if (webhookOrigin && PAGBANK_WEBHOOK_SHORT_TOKEN) {
+        const notifUrl = webhookOrigin + '/api/pb/' + PAGBANK_WEBHOOK_SHORT_TOKEN;
+        if (notifUrl.length <= 100) {
+          payload.notification_urls = [notifUrl];
+        }
       }
 
       const resp = await fetch(PAGBANK_BASE_URL + '/orders', {
@@ -2947,8 +2966,9 @@ const server = http.createServer(async (req, res) => {
       }
       if (!resp.ok) {
         store.setOrderStatus(refId, 'FAILED').catch(() => {});
-        const firstErr = Array.isArray(data && data.error_messages) && data.error_messages[0]
-          ? (data.error_messages[0].description || data.error_messages[0].error || '')
+        const firstErrObj = Array.isArray(data && data.error_messages) ? data.error_messages[0] : null;
+        const firstErr = firstErrObj
+          ? [firstErrObj.parameter_name, firstErrObj.description || firstErrObj.error].filter(Boolean).join(' - ')
           : '';
         return sendJson(res, 502, {
           error: firstErr ? ('Falha PagBank: ' + firstErr) : 'Falha PagBank',

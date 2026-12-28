@@ -7,6 +7,7 @@
   var DEFAULT_SERVER_URL = 'https://trono-de-sangue.onrender.com';
   var KEY_URL = 'tds_online_url';
   var KEY_TOKEN = 'tds_online_token';
+  var KEY_FAB_POS = 'tds_fab_pos';
 
   var FALLBACK_CATALOG_BRL = {
     brl_1000: { label: '1.000 Ouro Real', amountCents: 490, gold: 1000 },
@@ -18,6 +19,12 @@
     army_small: { label: 'Milícia (+150 Poder)', price: 250, power: 150 },
     army_medium: { label: 'Cavaleiros (+700 Poder)', price: 1000, power: 700 },
     army_big: { label: 'Legião Real (+2.500 Poder)', price: 3000, power: 2500 }
+  };
+
+  var FALLBACK_SHIELDS = {
+    shield_2h:  { label: 'Escudo 2 horas',  durationMs: 2 * 3600 * 1000, price: 200 },
+    shield_6h:  { label: 'Escudo 6 horas',  durationMs: 6 * 3600 * 1000, price: 500 },
+    shield_24h: { label: 'Escudo 24 horas', durationMs: 24 * 3600 * 1000, price: 1500 }
   };
 
   var DEFAULT_AVATARS = ['👑', '⚔️', '🛡️', '🐉', '🐺', '🦁', '🏰', '🏹', '🔥', '💀', '🦅', '🗡️', '🧙', '⚜️', '💎', '🐻'];
@@ -35,11 +42,13 @@
     connected: false,
     connecting: false,
     v4Ready: true,
+    v5Ready: true,
     pagbankReady: false,
     oauth: { google: false, discord: false, github: false },
     user: null,
     catalogBrl: FALLBACK_CATALOG_BRL,
     catalogArmy: FALLBACK_ARMY,
+    catalogShields: FALLBACK_SHIELDS,
     avatars: DEFAULT_AVATARS,
     frames: DEFAULT_FRAMES,
     chat: [],
@@ -55,11 +64,19 @@
     outgoingFriends: [],
     friendSearchResults: [],
     friendSearchDone: false,
+    mapMode: 'castles',
     territories: [],
     battles: [],
     selectedTerritoryId: 't_trono',
     lastBattle: null,
     busyMap: false,
+    castleTargets: [],
+    castleLogs: [],
+    castleCooldownMs: 0,
+    recentIncomingRaids: 0,
+    lastCastleRaid: null,
+    castleReinforceGold: 0,
+    busyCastle: false,
     ranking: [],
     tab: 'chat',
     open: false,
@@ -80,6 +97,7 @@
   };
 
   var els = {};
+  var fabDrag = { active: false, moved: false, startX: 0, startY: 0, origLeft: 0, origTop: 0 };
 
   function readStorage(key) {
     try { return window.localStorage.getItem(key) || ''; } catch (_) { return ''; }
@@ -135,8 +153,10 @@
 
   function formatRemaining(ms) {
     var sec = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
-    var m = Math.floor(sec / 60);
+    var h = Math.floor(sec / 3600);
+    var m = Math.floor((sec % 3600) / 60);
     var s = sec % 60;
+    if (h > 0) return h + 'h ' + String(m).padStart(2, '0') + 'm';
     return m + 'm ' + String(s).padStart(2, '0') + 's';
   }
 
@@ -194,11 +214,14 @@
   function updateBadges() {
     var dmN = Number(state.dmUnread) || 0;
     var frN = state.incomingFriends ? state.incomingFriends.length : 0;
+    var raidN = Number(state.recentIncomingRaids) || 0;
     var chatBadge = els.overlay && els.overlay.querySelector('#tdso-badge-chat');
     var frBadge = els.overlay && els.overlay.querySelector('#tdso-badge-friends');
+    var mapBadge = els.overlay && els.overlay.querySelector('#tdso-badge-map');
     var dmSubBadge = els.overlay && els.overlay.querySelector('#tdso-badge-dm');
     if (chatBadge) { chatBadge.textContent = dmN > 9 ? '9+' : String(dmN); chatBadge.style.display = dmN > 0 ? 'inline-flex' : 'none'; }
     if (frBadge) { frBadge.textContent = frN > 9 ? '9+' : String(frN); frBadge.style.display = frN > 0 ? 'inline-flex' : 'none'; }
+    if (mapBadge) { mapBadge.textContent = raidN > 9 ? '9+' : String(raidN); mapBadge.style.display = raidN > 0 ? 'inline-flex' : 'none'; }
     if (dmSubBadge) { dmSubBadge.textContent = dmN > 9 ? '9+' : String(dmN); dmSubBadge.style.display = dmN > 0 ? 'inline-flex' : 'none'; }
     updateFab();
   }
@@ -206,7 +229,7 @@
   function updateFab() {
     if (!els.fab) return;
     var dotClass = state.connected ? 'ok' : (state.connecting ? 'wait' : 'off');
-    var total = (Number(state.dmUnread) || 0) + (state.incomingFriends ? state.incomingFriends.length : 0);
+    var total = (Number(state.dmUnread) || 0) + (state.incomingFriends ? state.incomingFriends.length : 0) + (Number(state.recentIncomingRaids) || 0);
     var badge = total > 0 ? '<span class="tdso-fab-badge">' + (total > 9 ? '9+' : total) + '</span>' : '';
     els.fab.innerHTML = '<span class="tdso-dot ' + dotClass + '"></span><span>🌐 Online</span>' + badge;
     repositionFab();
@@ -214,20 +237,76 @@
 
   function repositionFab() {
     if (!els.fab) return;
-    var hasAdm = false;
-    var buttons = document.querySelectorAll('button, a');
-    for (var i = 0; i < buttons.length; i++) {
-      var b = buttons[i];
-      if (b === els.fab || (els.overlay && els.overlay.contains(b))) continue;
-      if ((b.textContent || '').trim().toUpperCase() === 'ADM') {
-        var r = b.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0 && r.left < 160 && r.bottom > window.innerHeight - 170) {
-          hasAdm = true;
-          break;
+    var savedRaw = readStorage(KEY_FAB_POS);
+    if (savedRaw) {
+      try {
+        var pos = JSON.parse(savedRaw);
+        if (pos && typeof pos.left === 'number' && typeof pos.top === 'number') {
+          var maxL = Math.max(8, window.innerWidth - 118);
+          var maxT = Math.max(8, window.innerHeight - 48);
+          var cl = Math.max(8, Math.min(maxL, pos.left));
+          var ct = Math.max(8, Math.min(maxT, pos.top));
+          els.fab.style.left = cl + 'px';
+          els.fab.style.top = ct + 'px';
+          els.fab.style.bottom = 'auto';
+          els.fab.style.right = 'auto';
+          return;
         }
+      } catch (_) {}
+    }
+    // Posição padrão acima dos cartões inferiores (PODER DE ATAQUE / TROPAS PRONTAS)
+    els.fab.style.top = 'auto';
+    els.fab.style.right = 'auto';
+    els.fab.style.left = '12px';
+    els.fab.style.bottom = '156px';
+  }
+
+  function attachFabDrag(fab) {
+    function getPt(e) {
+      if (e.touches && e.touches[0]) return { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      return { x: e.clientX, y: e.clientY };
+    }
+    function onStart(e) {
+      var pt = getPt(e);
+      var rect = fab.getBoundingClientRect();
+      fabDrag.active = true;
+      fabDrag.moved = false;
+      fabDrag.startX = pt.x;
+      fabDrag.startY = pt.y;
+      fabDrag.origLeft = rect.left;
+      fabDrag.origTop = rect.top;
+    }
+    function onMove(e) {
+      if (!fabDrag.active) return;
+      var pt = getPt(e);
+      var dx = pt.x - fabDrag.startX;
+      var dy = pt.y - fabDrag.startY;
+      if (!fabDrag.moved && Math.abs(dx) + Math.abs(dy) < 8) return;
+      fabDrag.moved = true;
+      if (e.cancelable) e.preventDefault();
+      var maxL = Math.max(8, window.innerWidth - fab.offsetWidth - 8);
+      var maxT = Math.max(8, window.innerHeight - fab.offsetHeight - 8);
+      var nl = Math.max(8, Math.min(maxL, fabDrag.origLeft + dx));
+      var nt = Math.max(8, Math.min(maxT, fabDrag.origTop + dy));
+      fab.style.left = nl + 'px';
+      fab.style.top = nt + 'px';
+      fab.style.bottom = 'auto';
+      fab.style.right = 'auto';
+    }
+    function onEnd() {
+      if (!fabDrag.active) return;
+      fabDrag.active = false;
+      if (fabDrag.moved) {
+        var r = fab.getBoundingClientRect();
+        writeStorage(KEY_FAB_POS, JSON.stringify({ left: Math.round(r.left), top: Math.round(r.top) }));
       }
     }
-    els.fab.style.bottom = hasAdm ? '124px' : '78px';
+    fab.addEventListener('touchstart', onStart, { passive: true });
+    window.addEventListener('touchmove', onMove, { passive: false });
+    window.addEventListener('touchend', onEnd);
+    fab.addEventListener('mousedown', onStart);
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onEnd);
   }
 
   function consumeHashReturn() {
@@ -307,11 +386,15 @@
       state.friends = [];
       state.incomingFriends = [];
       state.outgoingFriends = [];
+      state.castleTargets = [];
+      state.castleLogs = [];
+      state.recentIncomingRaids = 0;
       state.dmUnread = 0;
       writeStorage(KEY_TOKEN, '');
       updateBadges();
       renderAccount();
       renderChatView();
+      renderMapView();
       return true;
     }
     return false;
@@ -341,13 +424,14 @@
         state.connecting = false;
         state.pagbankReady = !!data.pagbankReady;
         state.v4Ready = data.v4Ready !== false;
+        state.v5Ready = data.v5Ready !== false;
         if (data.oauth && typeof data.oauth === 'object') {
           state.oauth = { google: !!data.oauth.google, discord: !!data.oauth.discord, github: !!data.oauth.github };
         }
         syncUrlRowVisibility();
         updateFab();
         if (!silent) {
-          if (!state.v4Ready) setStatus('Conectado, mas rode supabase-v4.sql no Supabase para liberar Amigos, DMs e Mapa.', 'warn');
+          if (!state.v5Ready) setStatus('Conectado, mas execute supabase-v5.sql no Supabase para liberar Amigos, DMs, Territórios e Ataque entre Castelos.', 'warn');
           else setStatus(state.pagbankReady ? 'Conectado ✅ (Pix pronto)' : 'Conectado ✅', 'ok');
         }
         var tasks = [loadChat(true), loadRanking(true)];
@@ -377,13 +461,13 @@
         }
         if (data.catalogBrl) state.catalogBrl = data.catalogBrl;
         if (data.catalogArmy) state.catalogArmy = data.catalogArmy;
+        if (data.catalogShields) state.catalogShields = data.catalogShields;
         if (Array.isArray(data.avatars) && data.avatars.length) state.avatars = data.avatars;
         if (Array.isArray(data.frames) && data.frames.length) state.frames = data.frames;
         if (typeof data.unreadDmCount === 'number') state.dmUnread = data.unreadDmCount;
-        if (typeof data.pendingFriendRequests === 'number') {
-          if (state.incomingFriends.length !== data.pendingFriendRequests && data.pendingFriendRequests > 0) {
-            loadFriends(true);
-          }
+        if (typeof data.recentIncomingRaids === 'number') state.recentIncomingRaids = data.recentIncomingRaids;
+        if (typeof data.pendingFriendRequests === 'number' && state.incomingFriends.length !== data.pendingFriendRequests && data.pendingFriendRequests > 0) {
+          loadFriends(true);
         }
         updateBadges();
         renderAccount();
@@ -407,9 +491,7 @@
         state.chat = Array.isArray(data.messages) ? data.messages : [];
         if (state.chatMode === 'global') renderChatMessages();
       })
-      .catch(function (err) {
-        if (!silent) setStatus('Erro ao carregar chat: ' + err.message, 'err');
-      });
+      .catch(function (err) { if (!silent) setStatus('Erro ao carregar chat: ' + err.message, 'err'); });
   }
 
   function loadRanking(silent) {
@@ -419,9 +501,7 @@
         state.ranking = Array.isArray(data.ranking) ? data.ranking : [];
         renderRanking();
       })
-      .catch(function (err) {
-        if (!silent) setStatus('Erro ao carregar ranking: ' + err.message, 'err');
-      });
+      .catch(function (err) { if (!silent) setStatus('Erro ao carregar ranking: ' + err.message, 'err'); });
   }
 
   function loadFriends(silent) {
@@ -449,9 +529,7 @@
         renderFriends();
         setStatus(state.friendSearchResults.length ? state.friendSearchResults.length + ' jogador(es) encontrado(s).' : 'Nenhum jogador encontrado.', 'info');
       })
-      .catch(function (err) {
-        setStatus(err.message, 'err');
-      });
+      .catch(function (err) { setStatus(err.message, 'err'); });
   }
 
   function loadDmConversations(silent) {
@@ -502,6 +580,24 @@
     loadDmThread(username, false);
   }
 
+  function loadCastleTargets(silent) {
+    if (!state.token) { renderMapView(); return Promise.resolve(); }
+    return apiFetch('/api/castle/targets', {}, 20000)
+      .then(function (data) {
+        if (data.me) state.user = data.me;
+        state.castleTargets = Array.isArray(data.targets) ? data.targets : [];
+        state.castleLogs = Array.isArray(data.logs) ? data.logs : [];
+        state.castleCooldownMs = Number(data.globalCooldownRemainingMs) || 0;
+        if (data.catalogShields) state.catalogShields = data.catalogShields;
+        if (state.mapMode === 'castles') renderCastlesPanel();
+        renderAccount();
+      })
+      .catch(function (err) {
+        handleAuthError(err);
+        if (!silent) setStatus(err.message, 'err');
+      });
+  }
+
   function loadTerritories(silent) {
     if (!state.url) return Promise.resolve();
     return apiFetch('/api/territories', {}, 20000)
@@ -512,11 +608,9 @@
         if (state.territories.length && !state.territories.some(function (t) { return t.id === state.selectedTerritoryId; })) {
           state.selectedTerritoryId = state.territories[0].id;
         }
-        renderMap();
+        if (state.mapMode === 'territories') renderTerritoriesPanel();
       })
-      .catch(function (err) {
-        if (!silent) setStatus('Erro ao carregar mapa: ' + err.message, 'err');
-      });
+      .catch(function (err) { if (!silent) setStatus('Erro ao carregar mapa: ' + err.message, 'err'); });
   }
 
   function openProfileSheet(username) {
@@ -562,7 +656,7 @@
   function injectStyles() {
     if (document.getElementById('tdso-styles')) return;
     var css = [
-      '#tdso-fab{position:fixed;left:12px;bottom:78px;z-index:950;display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:999px;border:1px solid #38bdf8;background:linear-gradient(135deg,#0f2944,#164e63);color:#e0f2fe;font:600 13px/1 system-ui,-apple-system,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.45);cursor:pointer;transition:bottom .18s ease,transform .12s ease;}',
+      '#tdso-fab{position:fixed;left:12px;bottom:156px;z-index:950;display:inline-flex;align-items:center;gap:6px;padding:8px 13px;border-radius:999px;border:1px solid #38bdf8;background:linear-gradient(135deg,#0f2944,#164e63);color:#e0f2fe;font:600 13px/1 system-ui,-apple-system,sans-serif;box-shadow:0 4px 14px rgba(0,0,0,.45);cursor:pointer;touch-action:none;user-select:none;}',
       '#tdso-fab:active{transform:scale(.96);}',
       'body.tdso-modal-open #tdso-fab{visibility:hidden!important;pointer-events:none!important;}',
       '.tdso-fab-badge,.tdso-pill-badge{display:inline-flex;align-items:center;justify-content:center;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#ef4444;color:#fff;font:800 10px/1 system-ui,sans-serif;box-sizing:border-box;}',
@@ -570,9 +664,9 @@
       '.tdso-dot.ok{background:#22c55e;box-shadow:0 0 8px #22c55e;}',
       '.tdso-dot.wait{background:#f59e0b;box-shadow:0 0 8px #f59e0b;}',
       '.tdso-dot.off{background:#64748b;}',
-      '#tdso-overlay{position:fixed!important;inset:0!important;z-index:2147483000!important;isolation:isolate;box-sizing:border-box;width:100vw;height:100vh;height:100dvh;background:rgba(3,7,18,.84);display:none;align-items:center;justify-content:center;padding:10px;backdrop-filter:blur(4px);font-family:system-ui,-apple-system,sans-serif;}',
+      '#tdso-overlay{position:fixed!important;inset:0!important;z-index:2147483000!important;isolation:isolate;box-sizing:border-box;width:100vw;height:100vh;height:100dvh;background:rgba(3,7,18,.86);display:none;align-items:center;justify-content:center;padding:10px;backdrop-filter:blur(4px);font-family:system-ui,-apple-system,sans-serif;}',
       '#tdso-overlay.open{display:flex;}',
-      '#tdso-modal{position:relative;z-index:1;width:100%;max-width:460px;max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);display:flex;flex-direction:column;background:#0b1729;border:1px solid #2b6cb0;border-radius:16px;color:#e2e8f0;box-shadow:0 20px 50px rgba(0,0,0,.75);overflow:hidden;}',
+      '#tdso-modal{position:relative;z-index:1;width:100%;max-width:460px;max-height:calc(100vh - 20px);max-height:calc(100dvh - 20px);display:flex;flex-direction:column;background:#0b1729;border:1px solid #2b6cb0;border-radius:16px;color:#e2e8f0;box-shadow:0 20px 50px rgba(0,0,0,.78);overflow:hidden;}',
       '.tdso-head{flex-shrink:0;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;background:#0f223d;border-bottom:1px solid #1e3a5f;}',
       '.tdso-title{font-weight:800;font-size:15px;color:#f8fafc;display:flex;align-items:center;gap:6px;}',
       '.tdso-head-actions{display:flex;align-items:center;gap:6px;}',
@@ -583,7 +677,7 @@
       '.tdso-status-warn{color:#fde68a;border-color:#92400e;background:#2e1f05;}',
       '.tdso-status-err{color:#fecaca;border-color:#991b1b;background:#3b1219;}',
       '.tdso-body{flex:1 1 auto;min-height:0;padding:12px 12px 26px;overflow-y:auto;-webkit-overflow-scrolling:touch;display:flex;flex-direction:column;gap:10px;}',
-      '.tdso-body>*,.tdso-panel>*,.tdso-card,.tdso-card>*,.tdso-msg,.tdso-note,.tdso-note-warn,.tdso-rank-item,.tdso-terr-detail,.tdso-battle-box{flex-shrink:0;}',
+      '.tdso-body>*,.tdso-panel>*,.tdso-card,.tdso-card>*,.tdso-msg,.tdso-note,.tdso-note-warn,.tdso-item,.tdso-terr-detail,.tdso-battle-box{flex-shrink:0;}',
       '.tdso-row{display:flex;gap:8px;align-items:center;}',
       '.tdso-col{display:flex;flex-direction:column;gap:8px;}',
       '.tdso-input,.tdso-textarea{width:100%;box-sizing:border-box;padding:9px 11px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-size:14px;outline:none;font-family:inherit;}',
@@ -595,6 +689,7 @@
       '.tdso-btn:disabled{opacity:.48;cursor:not-allowed;}',
       '.tdso-btn-primary{background:linear-gradient(135deg,#0284c7,#0ea5e9);color:#041527;}',
       '.tdso-btn-gold{background:linear-gradient(135deg,#d97706,#facc15);color:#231400;}',
+      '.tdso-btn-red{background:linear-gradient(135deg,#b91c1c,#ef4444);color:#fff;}',
       '.tdso-btn-green{background:linear-gradient(135deg,#15803d,#22c55e);color:#052e16;}',
       '.tdso-btn-ghost{background:#1e293b;border-color:#334155;color:#e2e8f0;}',
       '.tdso-btn-danger{background:#3b1620;border-color:#7f1d1d;color:#fecaca;}',
@@ -632,6 +727,8 @@
       '.tdso-item-name{font-weight:700;font-size:13px;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
       '.tdso-item-sub{font-size:11.5px;color:#94a3b8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}',
       '.tdso-rank-pos{font-weight:800;color:#facc15;min-width:26px;text-align:center;font-size:13px;}',
+      '.tdso-res-strip{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;font-size:11px;text-align:center;}',
+      '.tdso-res-pill{background:#081220;border:1px solid #1e3a5f;border-radius:8px;padding:5px 3px;color:#e2e8f0;font-weight:700;}',
       '.tdso-map-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;}',
       '.tdso-tile{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:8px 4px;border-radius:10px;border:2px solid #334155;background:#0b1729;color:#e2e8f0;cursor:pointer;text-align:center;min-height:76px;box-sizing:border-box;}',
       '.tdso-tile.selected{box-shadow:0 0 0 2px #facc15;transform:scale(1.02);}',
@@ -674,7 +771,7 @@
       '.tdso-soc-github{background:#1e293b;color:#f8fafc;border-color:#475569;}',
       '.tdso-soc-github .tdso-soc-icon{background:#0f172a;color:#f8fafc;}',
       '.tdso-soc-tag{font-size:10px;font-weight:600;opacity:.82;}',
-      '#tdso-profile-sheet{position:absolute;inset:0;z-index:10;background:rgba(3,7,18,.82);display:none;align-items:center;justify-content:center;padding:12px;}',
+      '#tdso-profile-sheet{position:absolute;inset:0;z-index:10;background:rgba(3,7,18,.84);display:none;align-items:center;justify-content:center;padding:12px;}',
       '#tdso-profile-sheet.open{display:flex;}',
       '.tdso-sheet-card{width:100%;max-width:390px;max-height:85vh;overflow-y:auto;background:#0b1729;border:1px solid #38bdf8;border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;box-shadow:0 20px 50px rgba(0,0,0,.8);}'
     ].join('');
@@ -691,7 +788,11 @@
     fab.id = 'tdso-fab';
     fab.type = 'button';
     fab.setAttribute('aria-label', 'Abrir painel Trono Online');
-    fab.addEventListener('click', openModal);
+    attachFabDrag(fab);
+    fab.addEventListener('click', function () {
+      if (fabDrag.moved) { fabDrag.moved = false; return; }
+      openModal();
+    });
     document.body.appendChild(fab);
     els.fab = fab;
 
@@ -715,7 +816,7 @@
       '    <div class="tdso-tabs">',
       '      <button type="button" class="tdso-tab active" data-tab="chat"><span class="tdso-tab-ic">💬</span><span>Chat</span><span id="tdso-badge-chat" class="tdso-pill-badge" style="display:none;"></span></button>',
       '      <button type="button" class="tdso-tab" data-tab="friends"><span class="tdso-tab-ic">👥</span><span>Amigos</span><span id="tdso-badge-friends" class="tdso-pill-badge" style="display:none;"></span></button>',
-      '      <button type="button" class="tdso-tab" data-tab="map"><span class="tdso-tab-ic">🗺️</span><span>Mapa</span></button>',
+      '      <button type="button" class="tdso-tab" data-tab="map"><span class="tdso-tab-ic">⚔️</span><span>Guerra</span><span id="tdso-badge-map" class="tdso-pill-badge" style="display:none;"></span></button>',
       '      <button type="button" class="tdso-tab" data-tab="ranking"><span class="tdso-tab-ic">🏆</span><span>Rank</span></button>',
       '      <button type="button" class="tdso-tab" data-tab="account"><span class="tdso-tab-ic">👤</span><span>Conta</span></button>',
       '    </div>',
@@ -783,7 +884,7 @@
 
     renderChatView();
     renderFriends();
-    renderMap();
+    renderMapView();
     renderRanking();
     renderAccount();
   }
@@ -794,10 +895,7 @@
     if (state.url) {
       try { if (event.origin !== new URL(state.url).origin) return; } catch (_) {}
     }
-    if (!msg.ok || !msg.token) {
-      setStatus(msg.error || 'Falha no login social.', 'err');
-      return;
-    }
+    if (!msg.ok || !msg.token) { setStatus(msg.error || 'Falha no login social.', 'err'); return; }
     state.token = msg.token;
     state.user = msg.user || state.user;
     state.connected = true;
@@ -818,11 +916,8 @@
     state.open = true;
     document.body.classList.add('tdso-modal-open');
     els.overlay.classList.add('open');
-    if (!state.connected && !state.connecting) {
-      connectServer(false);
-    } else {
-      refreshActiveTab();
-    }
+    if (!state.connected && !state.connecting) connectServer(false);
+    else refreshActiveTab();
     startPolling();
   }
 
@@ -843,7 +938,8 @@
     } else if (state.tab === 'friends') {
       loadFriends(true);
     } else if (state.tab === 'map') {
-      loadTerritories(true);
+      if (state.mapMode === 'castles') loadCastleTargets(true);
+      else loadTerritories(true);
     } else if (state.tab === 'ranking') {
       loadRanking(true);
     } else if (state.tab === 'account' && state.token) {
@@ -870,38 +966,27 @@
   function renderChatView() {
     if (!els.chatPanel) return;
     var dmN = Number(state.dmUnread) || 0;
-    var header = [
+    els.chatPanel.innerHTML = [
       '<div class="tdso-subtabs">',
       '  <button type="button" class="tdso-subtab ' + (state.chatMode === 'global' ? 'active' : '') + '" id="tdso-sub-global">🌍 Global</button>',
       '  <button type="button" class="tdso-subtab ' + (state.chatMode === 'dm' ? 'active' : '') + '" id="tdso-sub-dm">✉️ Privado <span id="tdso-badge-dm" class="tdso-pill-badge" style="display:' + (dmN > 0 ? 'inline-flex' : 'none') + ';">' + (dmN > 9 ? '9+' : dmN) + '</span></button>',
       '</div>',
       '<div id="tdso-chat-content" class="tdso-col"></div>'
     ].join('');
-    els.chatPanel.innerHTML = header;
     els.chatPanel.querySelector('#tdso-sub-global').addEventListener('click', function () {
-      state.chatMode = 'global';
-      renderChatView();
-      loadChat(true);
-      startPolling();
+      state.chatMode = 'global'; renderChatView(); loadChat(true); startPolling();
     });
     els.chatPanel.querySelector('#tdso-sub-dm').addEventListener('click', function () {
-      state.chatMode = 'dm';
-      renderChatView();
-      if (state.token) {
-        if (state.dmPeer) loadDmThread(state.dmPeer, true);
-        else loadDmConversations(true);
-      }
+      state.chatMode = 'dm'; renderChatView();
+      if (state.token) { if (state.dmPeer) loadDmThread(state.dmPeer, true); else loadDmConversations(true); }
       startPolling();
     });
 
     if (state.chatMode === 'global') renderGlobalChatShell();
     else if (!state.token || !state.user) {
       els.chatPanel.querySelector('#tdso-chat-content').innerHTML = '<div class="tdso-card"><div class="tdso-empty">Faça login na aba <strong>Conta</strong> para usar o chat privado.</div></div>';
-    } else if (state.dmPeer) {
-      renderDmThread();
-    } else {
-      renderDmList();
-    }
+    } else if (state.dmPeer) renderDmThread();
+    else renderDmList();
   }
 
   function renderGlobalChatShell() {
@@ -915,37 +1000,25 @@
       '  <button id="tdso-chat-send" type="submit" class="tdso-btn tdso-btn-primary" ' + (logged ? '' : 'disabled') + '>Enviar</button>',
       '</form>'
     ].join('');
-    host.querySelector('#tdso-chat-form').addEventListener('submit', function (e) {
-      e.preventDefault();
-      sendChat();
-    });
+    host.querySelector('#tdso-chat-form').addEventListener('submit', function (e) { e.preventDefault(); sendChat(); });
     renderChatMessages();
   }
 
   function renderChatMessages() {
     var box = els.chatPanel.querySelector('#tdso-chat-box');
     if (!box) return;
-    if (!state.chat.length) {
-      box.innerHTML = '<div class="tdso-empty">Sem mensagens ainda.</div>';
-      return;
-    }
+    if (!state.chat.length) { box.innerHTML = '<div class="tdso-empty">Sem mensagens ainda.</div>'; return; }
     box.innerHTML = state.chat.map(function (m) {
-      var info = {
-        username: m.user, displayName: m.displayName, avatar: m.avatar || '👑',
-        avatarUrl: m.avatarUrl, clanTag: m.clanTag, frameColor: m.frameColor,
-        vip: m.vip, isAdmin: m.isAdmin
-      };
-      var cls = m.vip ? 'tdso-msg-user vip' : 'tdso-msg-user';
+      var info = { username: m.user, displayName: m.displayName, avatar: m.avatar || '👑', avatarUrl: m.avatarUrl, clanTag: m.clanTag, frameColor: m.frameColor, vip: m.vip, isAdmin: m.isAdmin };
       return '<div class="tdso-msg">' +
         '<span class="tdso-click-user" data-profile="' + esc(m.user) + '">' + avatarHtml(info, 28) + '</span>' +
         '<div class="tdso-msg-body">' +
         '  <div class="tdso-msg-head">' +
-        '    <span class="' + cls + ' tdso-click-user" data-profile="' + esc(m.user) + '">' + nameLabel(info) + '</span>' +
+        '    <span class="' + (m.vip ? 'tdso-msg-user vip' : 'tdso-msg-user') + ' tdso-click-user" data-profile="' + esc(m.user) + '">' + nameLabel(info) + '</span>' +
         '    <span class="tdso-msg-time">' + esc(formatTime(m.at)) + '</span>' +
         '  </div>' +
         '  <div>' + esc(m.text) + '</div>' +
-        '</div>' +
-        '</div>';
+        '</div></div>';
     }).join('');
     bindProfileClicks(box);
     box.scrollTop = box.scrollHeight;
@@ -965,9 +1038,7 @@
         else loadChat(true);
         setStatus('Mensagem enviada!', 'ok');
       })
-      .catch(function (err) {
-        if (!handleAuthError(err, true)) setStatus(err.message, 'err');
-      })
+      .catch(function (err) { if (!handleAuthError(err, true)) setStatus(err.message, 'err'); })
       .finally(function () { if (sendBtn) sendBtn.disabled = false; });
   }
 
@@ -998,24 +1069,17 @@
       '</div>',
       '<div class="tdso-col">' + listHtml + '</div>'
     ].join('');
-
     host.querySelector('#tdso-dm-new').addEventListener('click', function () { switchTab('friends'); });
-    var items = host.querySelectorAll('[data-dm-peer]');
-    for (var i = 0; i < items.length; i++) {
-      items[i].addEventListener('click', function () { openDmWith(this.getAttribute('data-dm-peer')); });
-    }
+    bindAttrClick(host, 'data-dm-peer', openDmWith);
   }
 
   function renderDmThread() {
     var host = els.chatPanel.querySelector('#tdso-chat-content');
     if (!host) return;
     var p = state.dmPeerInfo || { username: state.dmPeer };
-    var addBtn = '';
-    if (state.dmFriendship === 'none') {
-      addBtn = '<button type="button" id="tdso-dm-add" class="tdso-btn tdso-btn-ghost tdso-btn-sm">+ Amigo</button>';
-    } else if (state.dmFriendship === 'pending_in') {
-      addBtn = '<button type="button" id="tdso-dm-accept" class="tdso-btn tdso-btn-green tdso-btn-sm">Aceitar</button>';
-    }
+    var addBtn = state.dmFriendship === 'none'
+      ? '<button type="button" id="tdso-dm-add" class="tdso-btn tdso-btn-ghost tdso-btn-sm">+ Amigo</button>'
+      : (state.dmFriendship === 'pending_in' ? '<button type="button" id="tdso-dm-accept" class="tdso-btn tdso-btn-green tdso-btn-sm">Aceitar</button>' : '');
 
     var msgsHtml = state.dmMessages.length
       ? state.dmMessages.map(function (m) {
@@ -1023,8 +1087,7 @@
           var tick = mine ? (m.readAt ? ' ✓✓' : ' ✓') : '';
           return '<div class="tdso-dm-bubble ' + (mine ? 'tdso-dm-out' : 'tdso-dm-in') + '">' +
             '<div>' + esc(m.text) + '</div>' +
-            '<div class="tdso-dm-meta">' + esc(formatTime(m.at)) + tick + '</div>' +
-            '</div>';
+            '<div class="tdso-dm-meta">' + esc(formatTime(m.at)) + tick + '</div></div>';
         }).join('')
       : '<div class="tdso-empty">Envie a primeira mensagem para ' + esc(p.displayName || p.username) + '!</div>';
 
@@ -1034,9 +1097,7 @@
       '  <span class="tdso-click-user" data-profile="' + esc(p.username) + '" style="flex:1;min-width:0;">' +
            avatarHtml(p, 30) +
       '    <div style="min-width:0;"><div class="tdso-item-name">' + nameLabel(p) + '</div><div class="tdso-item-sub">' + esc(formatSeen(p.lastSeen)) + '</div></div>',
-      '  </span>',
-      addBtn,
-      '</div>',
+      '  </span>' + addBtn + '</div>',
       '<div id="tdso-dm-box" class="tdso-chat-box">' + msgsHtml + '</div>',
       '<form id="tdso-dm-form" class="tdso-row">',
       '  <input id="tdso-dm-input" class="tdso-input" type="text" maxlength="260" placeholder="Mensagem privada..." />',
@@ -1045,22 +1106,11 @@
     ].join('');
 
     bindProfileClicks(host);
-    host.querySelector('#tdso-dm-back').addEventListener('click', function () {
-      state.dmPeer = null;
-      renderDmList();
-      loadDmConversations(true);
-    });
-    var ab = host.querySelector('#tdso-dm-add');
-    if (ab) ab.addEventListener('click', function () { friendAction('request', state.dmPeer); });
-    var ac = host.querySelector('#tdso-dm-accept');
-    if (ac) ac.addEventListener('click', function () { friendAction('accept', state.dmPeer); });
-
-    host.querySelector('#tdso-dm-form').addEventListener('submit', function (e) {
-      e.preventDefault();
-      sendDm();
-    });
-    var box = host.querySelector('#tdso-dm-box');
-    if (box) box.scrollTop = box.scrollHeight;
+    host.querySelector('#tdso-dm-back').addEventListener('click', function () { state.dmPeer = null; renderDmList(); loadDmConversations(true); });
+    var ab = host.querySelector('#tdso-dm-add'); if (ab) ab.addEventListener('click', function () { friendAction('request', state.dmPeer); });
+    var ac = host.querySelector('#tdso-dm-accept'); if (ac) ac.addEventListener('click', function () { friendAction('accept', state.dmPeer); });
+    host.querySelector('#tdso-dm-form').addEventListener('submit', function (e) { e.preventDefault(); sendDm(); });
+    var box = host.querySelector('#tdso-dm-box'); if (box) box.scrollTop = box.scrollHeight;
   }
 
   function sendDm() {
@@ -1076,9 +1126,7 @@
         if (Array.isArray(data.messages)) { state.dmMessages = data.messages; renderDmThread(); }
         else loadDmThread(state.dmPeer, true);
       })
-      .catch(function (err) {
-        if (!handleAuthError(err)) setStatus(err.message, 'err');
-      })
+      .catch(function (err) { if (!handleAuthError(err)) setStatus(err.message, 'err'); })
       .finally(function () { if (sendBtn) sendBtn.disabled = false; });
   }
 
@@ -1087,13 +1135,9 @@
     var path = action === 'accept' ? '/api/friends/accept' : (action === 'remove' ? '/api/friends/remove' : '/api/friends/request');
     apiFetch(path, { method: 'POST', body: { target: target } }, 20000)
       .then(function (data) {
-        if (action === 'request') {
-          setStatus(data.status === 'accepted' ? 'Agora vocês são amigos!' : (data.status === 'already_friends' ? 'Já são amigos.' : 'Pedido de amizade enviado!'), 'ok');
-        } else if (action === 'accept') {
-          setStatus('Pedido aceito! Vocês agora são amigos.', 'ok');
-        } else {
-          setStatus('Relação atualizada.', 'info');
-        }
+        if (action === 'request') setStatus(data.status === 'accepted' ? 'Agora vocês são amigos!' : (data.status === 'already_friends' ? 'Já são amigos.' : 'Pedido de amizade enviado!'), 'ok');
+        else if (action === 'accept') setStatus('Pedido aceito! Vocês agora são amigos.', 'ok');
+        else setStatus('Relação atualizada.', 'info');
         loadFriends(true);
         if (state.dmPeer === target) loadDmThread(target, true);
         if (state.profileView && state.profileView.username === target) openProfileSheet(target);
@@ -1102,9 +1146,7 @@
           searchPlayers(qEl ? qEl.value : '');
         }
       })
-      .catch(function (err) {
-        if (!handleAuthError(err)) setStatus(err.message, 'err');
-      });
+      .catch(function (err) { if (!handleAuthError(err)) setStatus(err.message, 'err'); });
   }
 
   function renderFriends() {
@@ -1113,61 +1155,55 @@
       els.friendsPanel.innerHTML = '<div class="tdso-card"><div class="tdso-empty">Faça login na aba <strong>Conta</strong> para adicionar amigos e conversar em privado.</div></div>';
       return;
     }
-
     var prevQ = (els.friendsPanel.querySelector('#tdso-fr-search') && els.friendsPanel.querySelector('#tdso-fr-search').value) || '';
     var searchHtml = state.friendSearchResults.map(function (u) {
-      var btn = '';
-      if (u.friendship === 'self') btn = '<span class="tdso-note">Você</span>';
-      else if (u.friendship === 'accepted') btn = '<button type="button" class="tdso-btn tdso-btn-primary tdso-btn-sm" data-dm-open="' + esc(u.username) + '">💬</button>';
-      else if (u.friendship === 'pending_out') btn = '<span class="tdso-note">Enviado</span>';
-      else if (u.friendship === 'pending_in') btn = '<button type="button" class="tdso-btn tdso-btn-green tdso-btn-sm" data-fr-accept="' + esc(u.username) + '">Aceitar</button>';
-      else btn = '<button type="button" class="tdso-btn tdso-btn-gold tdso-btn-sm" data-fr-add="' + esc(u.username) + '">+ Add</button>';
-      return '<div class="tdso-item">' +
-        avatarHtml(u, 32) +
+      var btn = u.friendship === 'self'
+        ? '<span class="tdso-note">Você</span>'
+        : (u.friendship === 'accepted'
+          ? '<button type="button" class="tdso-btn tdso-btn-primary tdso-btn-sm" data-dm-open="' + esc(u.username) + '">💬</button>'
+          : (u.friendship === 'pending_out'
+            ? '<span class="tdso-note">Enviado</span>'
+            : (u.friendship === 'pending_in'
+              ? '<button type="button" class="tdso-btn tdso-btn-green tdso-btn-sm" data-fr-accept="' + esc(u.username) + '">Aceitar</button>'
+              : '<button type="button" class="tdso-btn tdso-btn-gold tdso-btn-sm" data-fr-add="' + esc(u.username) + '">+ Add</button>')));
+      var atkBtn = u.friendship === 'self' ? '' : '<button type="button" class="tdso-btn tdso-btn-red tdso-btn-sm" data-atk-jump="' + esc(u.username) + '" title="Atacar castelo">⚔️</button>';
+      return '<div class="tdso-item">' + avatarHtml(u, 32) +
         '<div class="tdso-item-info" data-profile="' + esc(u.username) + '">' +
         '  <div class="tdso-item-name">' + nameLabel(u) + '</div>' +
-        '  <div class="tdso-item-sub">@' + esc(u.username.replace(/^@/, '')) + ' · ⚔️ ' + formatNum(u.power) + '</div>' +
-        '</div>' + btn + '</div>';
+        '  <div class="tdso-item-sub">@' + esc(u.username.replace(/^@/, '')) + ' · ⚔️ ' + formatNum(u.power) + ' · 🏰 Nv.' + (u.castleWallLevel || 1) + '</div>' +
+        '</div>' + atkBtn + btn + '</div>';
     }).join('');
 
     var incomingHtml = state.incomingFriends.length
-      ? '<div class="tdso-card" style="border-color:#d97706;">' +
-        '  <div class="tdso-card-title">📩 Pedidos recebidos (' + state.incomingFriends.length + ')</div>' +
+      ? '<div class="tdso-card" style="border-color:#d97706;"><div class="tdso-card-title">📩 Pedidos recebidos (' + state.incomingFriends.length + ')</div>' +
         state.incomingFriends.map(function (u) {
-          return '<div class="tdso-item">' +
-            avatarHtml(u, 32) +
+          return '<div class="tdso-item">' + avatarHtml(u, 32) +
             '<div class="tdso-item-info" data-profile="' + esc(u.username) + '"><div class="tdso-item-name">' + nameLabel(u) + '</div><div class="tdso-item-sub">' + esc(u.username) + '</div></div>' +
             '<button type="button" class="tdso-btn tdso-btn-green tdso-btn-sm" data-fr-accept="' + esc(u.username) + '">✓</button>' +
-            '<button type="button" class="tdso-btn tdso-btn-danger tdso-btn-sm" data-fr-remove="' + esc(u.username) + '">×</button>' +
-            '</div>';
-        }).join('') + '</div>'
-      : '';
+            '<button type="button" class="tdso-btn tdso-btn-danger tdso-btn-sm" data-fr-remove="' + esc(u.username) + '">×</button></div>';
+        }).join('') + '</div>' : '';
 
     var listHtml = state.friends.length
       ? state.friends.map(function (u) {
           var onlineDot = isOnlineRecent(u.lastSeen) ? '🟢 ' : '';
-          return '<div class="tdso-item">' +
-            avatarHtml(u, 34) +
+          return '<div class="tdso-item">' + avatarHtml(u, 34) +
             '<div class="tdso-item-info" data-profile="' + esc(u.username) + '">' +
             '  <div class="tdso-item-name">' + onlineDot + nameLabel(u) + '</div>' +
             '  <div class="tdso-item-sub">⚔️ ' + formatNum(u.power) + ' · ' + esc(formatSeen(u.lastSeen)) + '</div>' +
             '</div>' +
-            '<button type="button" class="tdso-btn tdso-btn-primary tdso-btn-sm" data-dm-open="' + esc(u.username) + '">💬 DM</button>' +
-            '<button type="button" class="tdso-btn tdso-btn-danger tdso-btn-sm" data-fr-remove="' + esc(u.username) + '" title="Remover">×</button>' +
-            '</div>';
+            '<button type="button" class="tdso-btn tdso-btn-primary tdso-btn-sm" data-dm-open="' + esc(u.username) + '">💬</button>' +
+            '<button type="button" class="tdso-btn tdso-btn-red tdso-btn-sm" data-atk-jump="' + esc(u.username) + '" title="Atacar castelo">⚔️</button>' +
+            '<button type="button" class="tdso-btn tdso-btn-danger tdso-btn-sm" data-fr-remove="' + esc(u.username) + '">×</button></div>';
         }).join('')
       : '<div class="tdso-empty">Você ainda não adicionou amigos. Busque jogadores acima!</div>';
 
     var outHtml = state.outgoingFriends.length
       ? '<div class="tdso-card"><div class="tdso-card-title">⏳ Pedidos enviados (' + state.outgoingFriends.length + ')</div>' +
         state.outgoingFriends.map(function (u) {
-          return '<div class="tdso-item">' +
-            avatarHtml(u, 28) +
+          return '<div class="tdso-item">' + avatarHtml(u, 28) +
             '<div class="tdso-item-info" data-profile="' + esc(u.username) + '"><div class="tdso-item-name">' + nameLabel(u) + '</div></div>' +
-            '<button type="button" class="tdso-btn tdso-btn-ghost tdso-btn-sm" data-fr-remove="' + esc(u.username) + '">Cancelar</button>' +
-            '</div>';
-        }).join('') + '</div>'
-      : '';
+            '<button type="button" class="tdso-btn tdso-btn-ghost tdso-btn-sm" data-fr-remove="' + esc(u.username) + '">Cancelar</button></div>';
+        }).join('') + '</div>' : '';
 
     els.friendsPanel.innerHTML = [
       '<div class="tdso-card">',
@@ -1185,22 +1221,235 @@
 
     bindProfileClicks(els.friendsPanel);
     els.friendsPanel.querySelector('#tdso-fr-refresh').addEventListener('click', function () { loadFriends(false); });
-    els.friendsPanel.querySelector('#tdso-fr-form').addEventListener('submit', function (e) {
-      e.preventDefault();
-      searchPlayers(els.friendsPanel.querySelector('#tdso-fr-search').value);
-    });
+    els.friendsPanel.querySelector('#tdso-fr-form').addEventListener('submit', function (e) { e.preventDefault(); searchPlayers(els.friendsPanel.querySelector('#tdso-fr-search').value); });
     bindAttrClick(els.friendsPanel, 'data-fr-add', function (u) { friendAction('request', u); });
     bindAttrClick(els.friendsPanel, 'data-fr-accept', function (u) { friendAction('accept', u); });
     bindAttrClick(els.friendsPanel, 'data-fr-remove', function (u) { friendAction('remove', u); });
     bindAttrClick(els.friendsPanel, 'data-dm-open', openDmWith);
+    bindAttrClick(els.friendsPanel, 'data-atk-jump', function (u) { openCastleAttackTab(u); });
   }
 
-  // ---------- MAPA / DISPUTA DE TERRITÓRIOS ----------
-  function renderMap() {
+  // ---------- GUERRA (Castelos PvP + Mapa de Territórios) ----------
+  function renderMapView() {
     if (!els.mapPanel) return;
+    els.mapPanel.innerHTML = [
+      '<div class="tdso-subtabs">',
+      '  <button type="button" class="tdso-subtab ' + (state.mapMode === 'castles' ? 'active' : '') + '" id="tdso-sub-castles">🏰 Castelos (PvP)</button>',
+      '  <button type="button" class="tdso-subtab ' + (state.mapMode === 'territories' ? 'active' : '') + '" id="tdso-sub-terr">🗺️ Territórios</button>',
+      '</div>',
+      '<div id="tdso-map-content" class="tdso-col"></div>'
+    ].join('');
+
+    els.mapPanel.querySelector('#tdso-sub-castles').addEventListener('click', function () {
+      state.mapMode = 'castles'; renderMapView(); loadCastleTargets(true);
+    });
+    els.mapPanel.querySelector('#tdso-sub-terr').addEventListener('click', function () {
+      state.mapMode = 'territories'; renderMapView(); loadTerritories(true);
+    });
+
+    if (state.mapMode === 'castles') renderCastlesPanel();
+    else renderTerritoriesPanel();
+  }
+
+  function openCastleAttackTab(targetUsername) {
+    closeProfileSheet();
+    state.mapMode = 'castles';
+    switchTab('map');
+    if (targetUsername && state.token) {
+      doAttackCastle(targetUsername, state.castleReinforceGold || 0, false);
+    }
+  }
+
+  function renderCastlesPanel() {
+    var host = els.mapPanel.querySelector('#tdso-map-content');
+    if (!host) return;
+    if (!state.token || !state.user) {
+      host.innerHTML = '<div class="tdso-card"><div class="tdso-empty">Faça login na aba <strong>Conta</strong> para atacar castelos, melhorar sua muralha e ativar escudos.</div></div>';
+      return;
+    }
+
+    var u = state.user;
+    var r = u.resources || { food: 0, wood: 0, stone: 0, iron: 0 };
+    var wallLvl = Number(u.castleWallLevel) || 1;
+    var wallMax = Number(u.castleWallMax) || 20;
+    var wallPct = Number(u.castleWallBonusPct) || (wallLvl * 5);
+    var wallCost = Number(u.castleWallUpgradeCost) || (wallLvl < wallMax ? wallLvl * 350 : 0);
+    var shields = state.catalogShields || FALLBACK_SHIELDS;
+    var myShieldTxt = u.castleShielded
+      ? '🛡️ Escudo ativo (' + formatRemaining(u.castleShieldRemainingMs) + ')'
+      : '⚠️ Sem escudo (pode ser atacado)';
+
+    var prevRefEl = host.querySelector('#tdso-c-ref');
+    if (prevRefEl) state.castleReinforceGold = Math.max(0, Math.min(10000, Math.floor(Number(prevRefEl.value) || 0)));
+
+    var raidReportHtml = '';
+    if (state.lastCastleRaid) {
+      var lr = state.lastCastleRaid;
+      var bd = lr.breakdown || {};
+      var resLoot = (bd.lootFood || 0) + (bd.lootWood || 0) + (bd.lootStone || 0) + (bd.lootIron || 0);
+      raidReportHtml = '<div class="tdso-battle-box" style="border-color:' + (lr.victory ? '#22c55e' : '#ef4444') + ';">' +
+        '<div><strong>' + (lr.victory ? '🔥 CASTELO SAQUEADO!' : '🛡️ ATAQUE REPELIDO!') + '</strong> contra <strong>' + esc(lr.target) + '</strong></div>' +
+        '<div>Ataque: ' + formatNum(bd.attackerTotal) + ' (+' + (bd.attackerRollPct || 0) + '% sorte) · Defesa: ' + formatNum(bd.defenderTotal) + ' (Muralha Nv.' + (bd.wallLevel || 1) + ', +' + (bd.wallBonusPct || 5) + '%)</div>' +
+        (lr.victory
+          ? '<div style="color:#4ade80;">Saque: +🪙 ' + formatNum(bd.lootGold) + ' ouro · +📦 ' + formatNum(resLoot) + ' rec. (🌾' + formatNum(bd.lootFood) + ' 🪵' + formatNum(bd.lootWood) + ' 🪨' + formatNum(bd.lootStone) + ' ⛏️' + formatNum(bd.lootIron) + ') · +' + formatNum(bd.powerGain) + ' poder!</div>' +
+            '<div class="tdso-note">O castelo inimigo ganhou escudo automático de 30 min.</div>'
+          : '<div style="color:#fca5a5;">A muralha inimiga segurou seu exército. O defensor recebeu troféu de +' + formatNum(bd.defenseTrophy) + ' ouro.</div>') +
+        '</div>';
+    }
+
+    var targetsHtml = state.castleTargets.length
+      ? state.castleTargets.map(function (t) {
+          var loot = t.estimatedLoot || {};
+          var statusBtn;
+          if (t.castleShielded) {
+            statusBtn = '<span class="tdso-note" style="color:#7dd3fc;">🛡️ ' + esc(formatRemaining(t.castleShieldRemainingMs)) + '</span>';
+          } else if (t.pairCooldownRemainingMs > 0) {
+            statusBtn = '<span class="tdso-note" style="color:#fbbf24;">⏳ ' + esc(formatRemaining(t.pairCooldownRemainingMs)) + '</span>';
+          } else {
+            statusBtn = '<button type="button" class="tdso-btn tdso-btn-red tdso-btn-sm" data-atk-castle="' + esc(t.username) + '"' + (state.busyCastle ? ' disabled' : '') + '>⚔️ Atacar</button>';
+          }
+          return '<div class="tdso-item">' +
+            avatarHtml(t, 34) +
+            '<div class="tdso-item-info" data-profile="' + esc(t.username) + '">' +
+            '  <div class="tdso-item-name">' + nameLabel(t) + '</div>' +
+            '  <div class="tdso-item-sub">⚔️ ' + formatNum(t.power) + ' · 🧱 Nv.' + (t.castleWallLevel || 1) + ' (~' + formatNum(t.defenseEstimate) + ' def)</div>' +
+            '  <div class="tdso-item-sub" style="color:#4ade80;">Saque est.: 🪙' + formatNum(loot.gold) + ' · 📦' + formatNum(loot.totalRes) + '</div>' +
+            '</div>' + statusBtn + '</div>';
+        }).join('')
+      : '<div class="tdso-empty">Nenhum outro castelo encontrado ainda. Quando mais jogadores criarem conta, eles aparecem aqui para você atacar!</div>';
+
+    var logsHtml = state.castleLogs.length
+      ? state.castleLogs.slice(0, 12).map(function (l) {
+          var isAtk = l.attacker === u.username;
+          var won = l.winner === u.username;
+          var tag = isAtk ? (won ? '⚔️ Você saqueou' : '❌ Falhou contra') : (won ? '🛡️ Você defendeu de' : '🔥 Você foi saqueado por');
+          var other = isAtk ? l.defender : l.attacker;
+          var resSum = (l.lootFood || 0) + (l.lootWood || 0) + (l.lootStone || 0) + (l.lootIron || 0);
+          var lootTxt = (l.lootGold > 0 || resSum > 0) ? (' · 🪙' + formatNum(l.lootGold) + ' 📦' + formatNum(resSum)) : '';
+          return '<div class="tdso-note" style="padding:6px 8px;background:#081220;border-radius:8px;border-left:3px solid ' + (won ? '#22c55e' : '#ef4444') + ';">' +
+            '<strong>' + tag + ' ' + esc(other) + '</strong> (' + formatNum(l.attackerPower) + ' vs ' + formatNum(l.defenderPower) + ')' + lootTxt +
+            ' <span style="float:right;color:#64748b;">' + esc(formatTime(l.at)) + '</span></div>';
+        }).join('')
+      : '<div class="tdso-note">Nenhuma batalha entre castelos registrada ainda.</div>';
+
+    host.innerHTML = [
+      '<div class="tdso-card">',
+      '  <div class="tdso-card-title"><span>🏰 Meu Castelo Online</span><button type="button" id="tdso-c-refresh" class="tdso-btn tdso-btn-ghost tdso-btn-sm">↻</button></div>',
+      '  <div class="tdso-note" style="color:' + (u.castleShielded ? '#7dd3fc' : '#fde68a') + ';">' + myShieldTxt + '</div>',
+      '  <div class="tdso-stats-grid">',
+      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(u.power) + '</div><div class="tdso-stat-l">Poder</div></div>',
+      '    <div class="tdso-stat"><div class="tdso-stat-v">Nv.' + wallLvl + ' (+' + wallPct + '%)</div><div class="tdso-stat-l">Muralha</div></div>',
+      '    <div class="tdso-stat"><div class="tdso-stat-v">🪙 ' + formatNum(u.gold) + '</div><div class="tdso-stat-l">Ouro</div></div>',
+      '  </div>',
+      '  <div class="tdso-res-strip">',
+      '    <div class="tdso-res-pill">🌾 ' + formatNum(r.food) + '</div>',
+      '    <div class="tdso-res-pill">🪵 ' + formatNum(r.wood) + '</div>',
+      '    <div class="tdso-res-pill">🪨 ' + formatNum(r.stone) + '</div>',
+      '    <div class="tdso-res-pill">⛏️ ' + formatNum(r.iron) + '</div>',
+      '  </div>',
+      '  <div class="tdso-row">',
+      wallLvl < wallMax
+        ? '<button type="button" id="tdso-c-wall" class="tdso-btn tdso-btn-primary" style="flex:1;"' + (state.busyCastle ? ' disabled' : '') + '>🧱 Upar Muralha (' + formatNum(wallCost) + ' ouro)</button>'
+        : '<span class="tdso-note">Muralha no nível máximo!</span>',
+      '  </div>',
+      '  <div class="tdso-note">Escudo de Paz (quebra se você atacar outro castelo):</div>',
+      '  <div class="tdso-row" style="flex-wrap:wrap;">' + Object.keys(shields).map(function (id) {
+        var s = shields[id];
+        return '<button type="button" class="tdso-btn tdso-btn-ghost tdso-btn-sm" data-shield="' + esc(id) + '"' + (state.busyCastle ? ' disabled' : '') + '>🛡️ ' + esc(s.label.replace('Escudo ', '')) + ' (' + formatNum(s.price) + ')</button>';
+      }).join('') + '</div>',
+      '</div>',
+      raidReportHtml,
+      '<div class="tdso-card">',
+      '  <div class="tdso-card-title"><span>🎯 Castelos para Atacar</span><span class="tdso-note">Saque: 10% ouro / 15% rec.</span></div>',
+      '  <div class="tdso-row">',
+      '    <span class="tdso-note" style="white-space:nowrap;">Reforço (ouro):</span>',
+      '    <input id="tdso-c-ref" class="tdso-input" type="number" min="0" max="10000" value="' + esc(state.castleReinforceGold) + '" inputmode="numeric" />',
+      '  </div>',
+      '  <div class="tdso-note">Cada 1 ouro extra soma +2 poder de ataque. Seu castelo local offline nunca é afetado.</div>',
+      '  <div class="tdso-col">' + targetsHtml + '</div>',
+      '</div>',
+      '<div class="tdso-card"><div class="tdso-card-title">📜 Relatórios de Raide</div>' + logsHtml + '</div>'
+    ].join('');
+
+    bindProfileClicks(host);
+    host.querySelector('#tdso-c-refresh').addEventListener('click', function () { loadCastleTargets(false); });
+    var wallBtn = host.querySelector('#tdso-c-wall');
+    if (wallBtn) wallBtn.addEventListener('click', doUpgradeWall);
+    bindAttrClick(host, 'data-shield', doBuyShield);
+    bindAttrClick(host, 'data-atk-castle', function (target) {
+      var refVal = Math.max(0, Math.min(10000, Math.floor(Number((host.querySelector('#tdso-c-ref') || {}).value) || 0)));
+      state.castleReinforceGold = refVal;
+      doAttackCastle(target, refVal, false);
+    });
+  }
+
+  function doUpgradeWall() {
+    state.busyCastle = true; renderCastlesPanel();
+    apiFetch('/api/castle/upgrade-wall', { method: 'POST', body: {} }, 20000)
+      .then(function (data) {
+        if (data.user) state.user = data.user;
+        setStatus('Muralha evoluída para Nv.' + data.wallLevel + ' (+' + data.wallBonusPct + '% defesa, +' + data.addedPower + ' poder)!', 'ok');
+        renderAccount();
+        loadRanking(true);
+        return loadCastleTargets(true);
+      })
+      .catch(function (err) { if (!handleAuthError(err)) setStatus(err.message, 'err'); })
+      .finally(function () { state.busyCastle = false; if (state.mapMode === 'castles') renderCastlesPanel(); });
+  }
+
+  function doBuyShield(shieldId) {
+    state.busyCastle = true; renderCastlesPanel();
+    apiFetch('/api/castle/shield', { method: 'POST', body: { shieldId: shieldId } }, 20000)
+      .then(function (data) {
+        if (data.user) state.user = data.user;
+        setStatus('🛡️ ' + data.shieldLabel + ' ativado no seu castelo!', 'ok');
+        renderAccount();
+        return loadCastleTargets(true);
+      })
+      .catch(function (err) { if (!handleAuthError(err)) setStatus(err.message, 'err'); })
+      .finally(function () { state.busyCastle = false; if (state.mapMode === 'castles') renderCastlesPanel(); });
+  }
+
+  function doAttackCastle(target, reinforceGold, breakShield) {
+    state.busyCastle = true;
+    if (state.mapMode === 'castles') renderCastlesPanel();
+    setStatus('Marchando tropas até o castelo de ' + target + '...', 'info');
+    apiFetch('/api/castle/attack', {
+      method: 'POST',
+      body: { target: target, reinforceGold: reinforceGold || 0, breakShield: !!breakShield }
+    }, 25000)
+      .then(function (data) {
+        if (data.user) state.user = data.user;
+        state.lastCastleRaid = { victory: !!data.victory, target: target, breakdown: data.breakdown || {} };
+        setStatus(
+          data.victory ? 'Vitória! Você saqueou o castelo de ' + target + '!' : 'Derrota! O castelo de ' + target + ' resistiu ao ataque.',
+          data.victory ? 'ok' : 'warn'
+        );
+        renderAccount();
+        loadRanking(true);
+        return loadCastleTargets(true);
+      })
+      .catch(function (err) {
+        if (err && err.data && err.data.needsShieldBreak && !breakShield) {
+          if (window.confirm('Atacar outro castelo vai remover seu Escudo de Paz atual. Deseja atacar mesmo assim?')) {
+            state.busyCastle = false;
+            doAttackCastle(target, reinforceGold, true);
+            return;
+          }
+          setStatus('Ataque cancelado (seu escudo foi mantido).', 'info');
+          return;
+        }
+        if (!handleAuthError(err)) setStatus(err.message, 'err');
+      })
+      .finally(function () { state.busyCastle = false; if (state.mapMode === 'castles') renderCastlesPanel(); });
+  }
+
+  function renderTerritoriesPanel() {
+    var host = els.mapPanel.querySelector('#tdso-map-content');
+    if (!host) return;
     if (!state.territories.length) {
-      els.mapPanel.innerHTML = '<div class="tdso-card"><div class="tdso-empty">Mapa ainda não carregado. <button type="button" id="tdso-map-init" class="tdso-btn tdso-btn-primary tdso-btn-sm">Carregar mapa</button></div></div>';
-      var initBtn = els.mapPanel.querySelector('#tdso-map-init');
+      host.innerHTML = '<div class="tdso-card"><div class="tdso-empty">Mapa ainda não carregado. <button type="button" id="tdso-map-init" class="tdso-btn tdso-btn-primary tdso-btn-sm">Carregar mapa</button></div></div>';
+      var initBtn = host.querySelector('#tdso-map-init');
       if (initBtn) initBtn.addEventListener('click', function () { loadTerritories(false); });
       return;
     }
@@ -1217,12 +1466,11 @@
       var ownerTxt = isMine ? 'Seu domínio' : (t.ownerInfo ? (t.ownerInfo.displayName || t.ownerInfo.username) : 'Neutro');
       var borderStyle = (!isMine && t.ownerInfo) ? 'border-color:' + safeColor(t.ownerInfo.frameColor) + ';' : '';
       return '<button type="button" class="' + cls + '" data-terr="' + esc(t.id) + '" style="' + borderStyle + '">' +
-        (t.shielded ? '<span class="tdso-tile-shield" title="Protegido por escudo">🛡️</span>' : '') +
+        (t.shielded ? '<span class="tdso-tile-shield">🛡️</span>' : '') +
         '<span class="tdso-tile-ic">' + esc(t.icon) + '</span>' +
         '<span class="tdso-tile-name">' + esc(t.name) + '</span>' +
         '<span class="tdso-tile-stars">' + stars + '</span>' +
-        '<span class="tdso-tile-owner">' + esc(ownerTxt) + '</span>' +
-        '</button>';
+        '<span class="tdso-tile-owner">' + esc(ownerTxt) + '</span></button>';
     }).join('');
 
     var sel = state.territories.find(function (t) { return t.id === state.selectedTerritoryId; }) || state.territories[0];
@@ -1235,175 +1483,113 @@
       ? '<span class="tdso-click-user" data-profile="' + esc(sel.ownerInfo.username) + '">' + avatarHtml(sel.ownerInfo, 24) + ' <strong>' + nameLabel(sel.ownerInfo) + '</strong></span>'
       : '<strong>Guarnição Neutra</strong>';
 
-    var actionsHtml = '';
-    if (!state.token || !state.user) {
-      actionsHtml = '<div class="tdso-note">Faça login na aba <strong>Conta</strong> para conquistar territórios.</div>';
-    } else if (selMine) {
-      actionsHtml = [
-        '<div class="tdso-note">Tributos acumulados: <strong>🪙 ' + formatNum(sel.pendingGold) + '</strong> ouro · <strong>📦 ' + formatNum(sel.pendingRes) + '</strong> rec.</div>',
-        '<button type="button" id="tdso-t-collect" class="tdso-btn tdso-btn-green"' + (sel.canCollect && !state.busyMap ? '' : ' disabled') + '>💰 Coletar tributos deste território</button>',
-        '<div class="tdso-row">',
-        '  <input id="tdso-t-ref-gold" class="tdso-input" type="number" min="100" max="10000" value="250" inputmode="numeric" />',
-        '  <button type="button" id="tdso-t-reinforce" class="tdso-btn tdso-btn-primary"' + (state.busyMap ? ' disabled' : '') + '>🛡️ Reforçar</button>',
-        '</div>',
-        '<div class="tdso-note">Cada 1 ouro reforça +2 de poder na guarnição local.</div>'
-      ].join('');
-    } else if (sel.shielded) {
-      actionsHtml = '<div class="tdso-note-warn">🛡️ Sob escudo após captura recente. Libera em <strong>' + esc(formatRemaining(sel.shieldRemainingMs)) + '</strong>.</div>';
-    } else {
-      actionsHtml = [
-        '<div class="tdso-row">',
-        '  <input id="tdso-t-atk-gold" class="tdso-input" type="number" min="0" max="10000" value="0" inputmode="numeric" placeholder="Ouro de reforço (0-10000)" />',
-        '  <button type="button" id="tdso-t-attack" class="tdso-btn tdso-btn-gold"' + (state.busyMap ? ' disabled' : '') + '>⚔️ ' + (sel.owner ? 'Disputar' : 'Conquistar') + '</button>',
-        '</div>',
-        '<div class="tdso-note">Seu poder: <strong>' + formatNum(state.user.power) + '</strong> vs Defesa estimada: <strong>~' + formatNum(defEstimate) + '</strong> (cada 1 ouro extra = +2 poder de ataque).</div>'
-      ].join('');
-    }
+    var actionsHtml = !state.token || !state.user
+      ? '<div class="tdso-note">Faça login na aba <strong>Conta</strong> para conquistar territórios.</div>'
+      : (selMine
+        ? '<div class="tdso-note">Tributos acumulados: <strong>🪙 ' + formatNum(sel.pendingGold) + '</strong> ouro · <strong>📦 ' + formatNum(sel.pendingRes) + '</strong> rec.</div>' +
+          '<button type="button" id="tdso-t-collect" class="tdso-btn tdso-btn-green"' + (sel.canCollect && !state.busyMap ? '' : ' disabled') + '>💰 Coletar tributos</button>' +
+          '<div class="tdso-row"><input id="tdso-t-ref-gold" class="tdso-input" type="number" min="100" max="10000" value="250" inputmode="numeric" />' +
+          '<button type="button" id="tdso-t-reinforce" class="tdso-btn tdso-btn-primary"' + (state.busyMap ? ' disabled' : '') + '>🛡️ Reforçar</button></div>'
+        : (sel.shielded
+          ? '<div class="tdso-note-warn">🛡️ Sob escudo após captura recente. Libera em <strong>' + esc(formatRemaining(sel.shieldRemainingMs)) + '</strong>.</div>'
+          : '<div class="tdso-row"><input id="tdso-t-atk-gold" class="tdso-input" type="number" min="0" max="10000" value="0" inputmode="numeric" />' +
+            '<button type="button" id="tdso-t-attack" class="tdso-btn tdso-btn-gold"' + (state.busyMap ? ' disabled' : '') + '>⚔️ ' + (sel.owner ? 'Disputar' : 'Conquistar') + '</button></div>' +
+            '<div class="tdso-note">Seu poder: <strong>' + formatNum(state.user.power) + '</strong> vs Defesa ~<strong>' + formatNum(defEstimate) + '</strong>.</div>'));
 
-    var battleReportHtml = '';
-    if (state.lastBattle) {
-      var lb = state.lastBattle;
-      var bd = lb.breakdown || {};
-      battleReportHtml = '<div class="tdso-battle-box" style="border-color:' + (lb.victory ? '#22c55e' : '#ef4444') + ';">' +
-        '<div><strong>' + (lb.victory ? '🎉 VITÓRIA!' : '💀 DERROTA!') + '</strong> em <strong>' + esc(lb.territoryName) + '</strong></div>' +
-        '<div>Ataque: ' + formatNum(bd.attackerTotal) + ' (+' + (bd.attackerRollPct || 0) + '% sorte) · Defesa: ' + formatNum(bd.defenderTotal) + ' (+' + (bd.defenderRollPct || 0) + '% sorte)</div>' +
-        (lb.victory ? '<div style="color:#4ade80;">Recompensa: +' + formatNum(bd.goldReward) + ' ouro · +' + formatNum(bd.powerGain) + ' poder!</div>' : '<div style="color:#fca5a5;">Tente treinar o exército ou investir reforço de ouro.</div>') +
-        '</div>';
-    }
+    var battleReportHtml = state.lastBattle
+      ? '<div class="tdso-battle-box" style="border-color:' + (state.lastBattle.victory ? '#22c55e' : '#ef4444') + ';">' +
+        '<div><strong>' + (state.lastBattle.victory ? '🎉 VITÓRIA!' : '💀 DERROTA!') + '</strong> em <strong>' + esc(state.lastBattle.territoryName) + '</strong></div>' +
+        '<div>Ataque: ' + formatNum((state.lastBattle.breakdown || {}).attackerTotal) + ' · Defesa: ' + formatNum((state.lastBattle.breakdown || {}).defenderTotal) + '</div></div>'
+      : '';
 
     var army = state.catalogArmy || FALLBACK_ARMY;
     var armyHtml = Object.keys(army).map(function (id) {
       var p = army[id];
-      return '<div class="tdso-pkg">' +
-        '<div><div class="tdso-pkg-name">' + esc(p.label) + '</div><div class="tdso-pkg-price">🪙 ' + formatNum(p.price) + ' ouro</div></div>' +
-        '<button type="button" class="tdso-btn tdso-btn-primary tdso-btn-sm" data-army="' + esc(id) + '"' + (state.busyMap || !state.user ? ' disabled' : '') + '>Treinar</button>' +
-        '</div>';
+      return '<div class="tdso-pkg"><div><div class="tdso-pkg-name">' + esc(p.label) + '</div><div class="tdso-pkg-price">🪙 ' + formatNum(p.price) + ' ouro</div></div>' +
+        '<button type="button" class="tdso-btn tdso-btn-primary tdso-btn-sm" data-army="' + esc(id) + '"' + (state.busyMap || !state.user ? ' disabled' : '') + '>Treinar</button></div>';
     }).join('');
 
     var histHtml = state.battles.slice(0, 10).map(function (b) {
-      var defTxt = b.defender || 'Neutro';
-      return '<div class="tdso-note" style="padding:5px 7px;background:#081220;border-radius:8px;">' +
-        '<strong>' + esc(b.winner) + '</strong> venceu em <strong>' + esc(b.territoryName) + '</strong> (' +
-        esc(b.attacker) + ' ' + formatNum(b.attackerPower) + ' vs ' + esc(defTxt) + ' ' + formatNum(b.defenderPower) + ')' +
-        ' <span style="float:right;color:#64748b;">' + esc(formatTime(b.at)) + '</span></div>';
+      return '<div class="tdso-note" style="padding:5px 7px;background:#081220;border-radius:8px;"><strong>' + esc(b.winner) + '</strong> venceu em <strong>' + esc(b.territoryName) + '</strong> (' +
+        esc(b.attacker) + ' ' + formatNum(b.attackerPower) + ' vs ' + esc(b.defender || 'Neutro') + ' ' + formatNum(b.defenderPower) + ') <span style="float:right;color:#64748b;">' + esc(formatTime(b.at)) + '</span></div>';
     }).join('');
 
-    els.mapPanel.innerHTML = [
+    host.innerHTML = [
       '<div class="tdso-card">',
-      '  <div class="tdso-card-title">',
-      '    <span>🏰 ' + myTerr.length + '/' + state.territories.length + ' · +' + formatNum(totalIncome) + '/h</span>',
-      '    <div class="tdso-row">',
-      '      <button type="button" id="tdso-t-collect-all" class="tdso-btn tdso-btn-green tdso-btn-sm"' + (myTerr.length && !state.busyMap ? '' : ' disabled') + '>Coletar (' + formatNum(totalPending) + ')</button>',
-      '      <button type="button" id="tdso-map-refresh" class="tdso-btn tdso-btn-ghost tdso-btn-sm">↻</button>',
-      '    </div>',
-      '  </div>',
-      '  <div class="tdso-map-grid">' + gridHtml + '</div>',
-      '</div>',
+      '  <div class="tdso-card-title"><span>🏰 ' + myTerr.length + '/' + state.territories.length + ' · +' + formatNum(totalIncome) + '/h</span>' +
+      '    <div class="tdso-row"><button type="button" id="tdso-t-collect-all" class="tdso-btn tdso-btn-green tdso-btn-sm"' + (myTerr.length && !state.busyMap ? '' : ' disabled') + '>Coletar (' + formatNum(totalPending) + ')</button>' +
+      '    <button type="button" id="tdso-map-refresh" class="tdso-btn tdso-btn-ghost tdso-btn-sm">↻</button></div></div>',
+      '  <div class="tdso-map-grid">' + gridHtml + '</div></div>',
       battleReportHtml,
       '<div class="tdso-terr-detail">',
       '  <div class="tdso-card-title"><span>' + esc(sel.icon) + ' ' + esc(sel.name) + '</span><span class="tdso-note">' + esc(sel.region) + '</span></div>',
       '  <div class="tdso-row" style="justify-content:space-between;font-size:12.5px;"><span>Dono: ' + ownerRow + '</span><span>🛡️ +' + sel.defenseBonus + '%</span></div>',
-      '  <div class="tdso-stats-grid">',
-      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(sel.garrisonPower) + '</div><div class="tdso-stat-l">Guarnição</div></div>',
-      '    <div class="tdso-stat"><div class="tdso-stat-v">+' + formatNum(sel.incomeGold) + '</div><div class="tdso-stat-l">Ouro/h</div></div>',
-      '    <div class="tdso-stat"><div class="tdso-stat-v">+' + formatNum(sel.incomeRes) + '</div><div class="tdso-stat-l">Rec/h</div></div>',
-      '  </div>',
-      actionsHtml,
-      '</div>',
+      '  <div class="tdso-stats-grid">' +
+      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(sel.garrisonPower) + '</div><div class="tdso-stat-l">Guarnição</div></div>' +
+      '    <div class="tdso-stat"><div class="tdso-stat-v">+' + formatNum(sel.incomeGold) + '</div><div class="tdso-stat-l">Ouro/h</div></div>' +
+      '    <div class="tdso-stat"><div class="tdso-stat-v">+' + formatNum(sel.incomeRes) + '</div><div class="tdso-stat-l">Rec/h</div></div></div>',
+      actionsHtml, '</div>',
       '<div class="tdso-card"><div class="tdso-card-title">⚔️ Treinar Exército</div>' + armyHtml + '</div>',
       histHtml ? '<div class="tdso-card"><div class="tdso-card-title">📜 Últimas Batalhas</div>' + histHtml + '</div>' : ''
     ].join('');
 
-    bindProfileClicks(els.mapPanel);
-    bindAttrClick(els.mapPanel, 'data-terr', function (id) { state.selectedTerritoryId = id; renderMap(); });
-    els.mapPanel.querySelector('#tdso-map-refresh').addEventListener('click', function () { loadTerritories(false); });
-
-    var collectAll = els.mapPanel.querySelector('#tdso-t-collect-all');
-    if (collectAll) collectAll.addEventListener('click', function () { doCollectTerritory(''); });
-    var collectOne = els.mapPanel.querySelector('#tdso-t-collect');
-    if (collectOne) collectOne.addEventListener('click', function () { doCollectTerritory(sel.id); });
-    var atkBtn = els.mapPanel.querySelector('#tdso-t-attack');
-    if (atkBtn) atkBtn.addEventListener('click', function () {
-      var val = Math.floor(Number((els.mapPanel.querySelector('#tdso-t-atk-gold') || {}).value) || 0);
-      doAttackTerritory(sel.id, val);
-    });
-    var refBtn = els.mapPanel.querySelector('#tdso-t-reinforce');
-    if (refBtn) refBtn.addEventListener('click', function () {
-      var val = Math.floor(Number((els.mapPanel.querySelector('#tdso-t-ref-gold') || {}).value) || 0);
-      doReinforceTerritory(sel.id, val);
-    });
-    bindAttrClick(els.mapPanel, 'data-army', doTrainArmy);
+    bindProfileClicks(host);
+    bindAttrClick(host, 'data-terr', function (id) { state.selectedTerritoryId = id; renderTerritoriesPanel(); });
+    host.querySelector('#tdso-map-refresh').addEventListener('click', function () { loadTerritories(false); });
+    var ca = host.querySelector('#tdso-t-collect-all'); if (ca) ca.addEventListener('click', function () { doCollectTerritory(''); });
+    var co = host.querySelector('#tdso-t-collect'); if (co) co.addEventListener('click', function () { doCollectTerritory(sel.id); });
+    var ab = host.querySelector('#tdso-t-attack'); if (ab) ab.addEventListener('click', function () { doAttackTerritory(sel.id, Math.floor(Number((host.querySelector('#tdso-t-atk-gold') || {}).value) || 0)); });
+    var rb = host.querySelector('#tdso-t-reinforce'); if (rb) rb.addEventListener('click', function () { doReinforceTerritory(sel.id, Math.floor(Number((host.querySelector('#tdso-t-ref-gold') || {}).value) || 0)); });
+    bindAttrClick(host, 'data-army', doTrainArmy);
   }
 
   function doAttackTerritory(territoryId, reinforceGold) {
-    state.busyMap = true;
-    renderMap();
-    setStatus('Marchando tropas para batalha...', 'info');
+    state.busyMap = true; renderTerritoriesPanel();
     apiFetch('/api/territories/attack', { method: 'POST', body: { territoryId: territoryId, reinforceGold: reinforceGold } }, 25000)
       .then(function (data) {
         if (data.user) state.user = data.user;
-        state.lastBattle = {
-          victory: !!data.victory,
-          territoryName: data.territory ? data.territory.name : territoryId,
-          breakdown: data.breakdown || {}
-        };
-        setStatus(data.victory ? 'Território conquistado! 🛡️ Escudo de 15 min ativado.' : 'Ataque repelido! Reforce seu exército.', data.victory ? 'ok' : 'warn');
-        renderAccount();
-        loadRanking(true);
-        return loadTerritories(true);
+        state.lastBattle = { victory: !!data.victory, territoryName: data.territory ? data.territory.name : territoryId, breakdown: data.breakdown || {} };
+        setStatus(data.victory ? 'Território conquistado! 🛡️ Escudo de 15 min ativado.' : 'Ataque repelido!', data.victory ? 'ok' : 'warn');
+        renderAccount(); loadRanking(true); return loadTerritories(true);
       })
-      .catch(function (err) {
-        if (!handleAuthError(err)) setStatus(err.message, 'err');
-      })
-      .finally(function () { state.busyMap = false; renderMap(); });
+      .catch(function (err) { if (!handleAuthError(err)) setStatus(err.message, 'err'); })
+      .finally(function () { state.busyMap = false; if (state.mapMode === 'territories') renderTerritoriesPanel(); });
   }
 
   function doReinforceTerritory(territoryId, gold) {
-    state.busyMap = true;
-    renderMap();
+    state.busyMap = true; renderTerritoriesPanel();
     apiFetch('/api/territories/reinforce', { method: 'POST', body: { territoryId: territoryId, gold: gold } }, 20000)
       .then(function (data) {
         if (data.user) state.user = data.user;
         setStatus('Guarnição reforçada em +' + formatNum(data.addedGarrison) + ' poder!', 'ok');
-        renderAccount();
-        return loadTerritories(true);
+        renderAccount(); return loadTerritories(true);
       })
-      .catch(function (err) {
-        if (!handleAuthError(err)) setStatus(err.message, 'err');
-      })
-      .finally(function () { state.busyMap = false; renderMap(); });
+      .catch(function (err) { if (!handleAuthError(err)) setStatus(err.message, 'err'); })
+      .finally(function () { state.busyMap = false; if (state.mapMode === 'territories') renderTerritoriesPanel(); });
   }
 
   function doCollectTerritory(territoryId) {
-    state.busyMap = true;
-    renderMap();
+    state.busyMap = true; renderTerritoriesPanel();
     apiFetch('/api/territories/collect', { method: 'POST', body: territoryId ? { territoryId: territoryId } : {} }, 20000)
       .then(function (data) {
         if (data.user) state.user = data.user;
         setStatus('Coletado: +' + formatNum(data.goldEarned) + ' ouro e +' + formatNum(data.resEarned) + ' recursos!', 'ok');
-        renderAccount();
-        return loadTerritories(true);
+        renderAccount(); return loadTerritories(true);
       })
-      .catch(function (err) {
-        if (!handleAuthError(err)) setStatus(err.message, 'err');
-      })
-      .finally(function () { state.busyMap = false; renderMap(); });
+      .catch(function (err) { if (!handleAuthError(err)) setStatus(err.message, 'err'); })
+      .finally(function () { state.busyMap = false; if (state.mapMode === 'territories') renderTerritoriesPanel(); });
   }
 
   function doTrainArmy(packId) {
-    state.busyMap = true;
-    renderMap();
+    state.busyMap = true; renderTerritoriesPanel();
     apiFetch('/api/army/train', { method: 'POST', body: { packId: packId } }, 20000)
       .then(function (data) {
         if (data.user) state.user = data.user;
         setStatus('Exército treinado! +' + formatNum(data.addedPower) + ' poder permanente.', 'ok');
-        renderAccount();
-        loadRanking(true);
+        renderAccount(); loadRanking(true);
       })
-      .catch(function (err) {
-        if (!handleAuthError(err)) setStatus(err.message, 'err');
-      })
-      .finally(function () { state.busyMap = false; renderMap(); });
+      .catch(function (err) { if (!handleAuthError(err)) setStatus(err.message, 'err'); })
+      .finally(function () { state.busyMap = false; if (state.mapMode === 'territories') renderTerritoriesPanel(); });
   }
 
   // ---------- RANKING ----------
@@ -1412,29 +1598,28 @@
     var items = state.ranking.length
       ? state.ranking.map(function (r, idx) {
           var medal = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : '#' + (idx + 1)));
+          var sh = r.castleShielded ? ' 🛡️' : '';
           return '<div class="tdso-item" data-profile="' + esc(r.username) + '" style="cursor:pointer;">' +
             '<span class="tdso-rank-pos">' + medal + '</span>' +
             avatarHtml(r, 32) +
             '<div class="tdso-item-info">' +
-            '  <div class="tdso-item-name">' + nameLabel(r) + '</div>' +
-            '  <div class="tdso-item-sub">⚔️ ' + formatNum(r.power) + ' · 🪙 ' + formatNum(r.gold) + ' · 🏰 ' + (r.territoriesCount || 0) + ' · ' + (r.wins || 0) + 'V/' + (r.losses || 0) + 'D</div>' +
+            '  <div class="tdso-item-name">' + nameLabel(r) + sh + '</div>' +
+            '  <div class="tdso-item-sub">⚔️ ' + formatNum(r.power) + ' · 🪙 ' + formatNum(r.gold) + ' · 🧱Nv.' + (r.castleWallLevel || 1) + ' · ' + (r.wins || 0) + 'V/' + (r.losses || 0) + 'D</div>' +
             '</div></div>';
         }).join('')
       : '<div class="tdso-empty">Nenhum jogador no ranking ainda.</div>';
 
     els.rankPanel.innerHTML = [
       '<div class="tdso-row" style="justify-content:space-between;">',
-      '  <span class="tdso-note">Toque em um jogador para ver o perfil</span>',
+      '  <span class="tdso-note">Toque em um jogador para ver o perfil ou atacar</span>',
       '  <button type="button" id="tdso-rank-refresh" class="tdso-btn tdso-btn-ghost tdso-btn-sm">↻ Atualizar</button>',
-      '</div>',
-      '<div class="tdso-col">' + items + '</div>'
+      '</div><div class="tdso-col">' + items + '</div>'
     ].join('');
-
     els.rankPanel.querySelector('#tdso-rank-refresh').addEventListener('click', function () { loadRanking(false); });
     bindProfileClicks(els.rankPanel);
   }
 
-  // ---------- PERFIL PÚBLICO (SHEET) ----------
+  // ---------- PERFIL PÚBLICO ----------
   function renderProfileSheet() {
     if (!els.profileSheet || !state.profileView) return;
     var pv = state.profileView;
@@ -1450,43 +1635,38 @@
 
     var p = pv.data;
     var frBtn = '';
-    if (p.friendship === 'self') {
-      frBtn = '<button type="button" id="tdso-ps-edit" class="tdso-btn tdso-btn-primary">✏️ Editar meu perfil</button>';
-    } else if (state.token) {
+    if (p.friendship === 'self') frBtn = '<button type="button" id="tdso-ps-edit" class="tdso-btn tdso-btn-primary">✏️ Editar meu perfil</button>';
+    else if (state.token) {
       if (p.friendship === 'accepted') frBtn = '<button type="button" id="tdso-ps-rem" class="tdso-btn tdso-btn-danger tdso-btn-sm">Remover amigo</button>';
       else if (p.friendship === 'pending_in') frBtn = '<button type="button" id="tdso-ps-acc" class="tdso-btn tdso-btn-green tdso-btn-sm">Aceitar pedido</button>';
       else if (p.friendship === 'pending_out') frBtn = '<button type="button" id="tdso-ps-rem" class="tdso-btn tdso-btn-ghost tdso-btn-sm">Cancelar pedido</button>';
-      else frBtn = '<button type="button" id="tdso-ps-add" class="tdso-btn tdso-btn-gold tdso-btn-sm">+ Adicionar amigo</button>';
+      else frBtn = '<button type="button" id="tdso-ps-add" class="tdso-btn tdso-btn-gold tdso-btn-sm">+ Amigo</button>';
     }
 
-    var dmBtn = (state.token && p.friendship !== 'self')
-      ? '<button type="button" id="tdso-ps-dm" class="tdso-btn tdso-btn-primary tdso-btn-sm">💬 Mensagem</button>'
+    var dmBtn = (state.token && p.friendship !== 'self') ? '<button type="button" id="tdso-ps-dm" class="tdso-btn tdso-btn-primary tdso-btn-sm">💬 Mensagem</button>' : '';
+    var atkBtn = (state.token && p.friendship !== 'self')
+      ? (p.castleShielded
+        ? '<span class="tdso-note" style="color:#7dd3fc;">🛡️ Castelo protegido (' + esc(formatRemaining(p.castleShieldRemainingMs)) + ')</span>'
+        : '<button type="button" id="tdso-ps-atk" class="tdso-btn tdso-btn-red tdso-btn-sm">⚔️ Atacar castelo</button>')
       : '';
-    var mapBtn = (Array.isArray(p.territories) && p.territories.length)
-      ? '<button type="button" id="tdso-ps-map" class="tdso-btn tdso-btn-ghost tdso-btn-sm">🗺️ Ver território</button>'
-      : '';
-
+    var mapBtn = (Array.isArray(p.territories) && p.territories.length) ? '<button type="button" id="tdso-ps-map" class="tdso-btn tdso-btn-ghost tdso-btn-sm">🗺️ Território</button>' : '';
     var terrList = (Array.isArray(p.territories) && p.territories.length)
       ? '<div class="tdso-note">Territórios: ' + p.territories.map(function (t) { return esc(t.icon + ' ' + t.name); }).join(', ') + '</div>'
       : '<div class="tdso-note">Nenhum território dominado ainda.</div>';
 
     els.profileSheet.innerHTML = [
       '<div class="tdso-sheet-card">',
-      '  <div class="tdso-row">',
-      avatarHtml(p, 58),
-      '    <div style="flex:1;min-width:0;">',
-      '      <div style="font-weight:800;font-size:16px;color:#f8fafc;">' + nameLabel(p) + '</div>',
-      '      <div class="tdso-note">' + esc(p.username) + ' · ' + esc(formatSeen(p.lastSeen)) + '</div>',
-      '    </div>',
-      '  </div>',
+      '  <div class="tdso-row">' + avatarHtml(p, 58) +
+      '    <div style="flex:1;min-width:0;"><div style="font-weight:800;font-size:16px;color:#f8fafc;">' + nameLabel(p) + '</div>' +
+      '    <div class="tdso-note">' + esc(p.username) + ' · ' + esc(formatSeen(p.lastSeen)) + '</div>' +
+      '    <div class="tdso-note">🧱 Muralha Nv.' + (p.castleWallLevel || 1) + ' (+' + ((p.castleWallLevel || 1) * 5) + '% def)</div></div></div>',
       p.bio ? '<div class="tdso-card" style="padding:8px 10px;font-size:12.5px;color:#cbd5e1;">' + esc(p.bio) + '</div>' : '',
-      '  <div class="tdso-stats-grid">',
-      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(p.power) + '</div><div class="tdso-stat-l">Poder</div></div>',
-      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(p.gold) + '</div><div class="tdso-stat-l">Ouro</div></div>',
-      '    <div class="tdso-stat"><div class="tdso-stat-v">' + (p.wins || 0) + '/' + (p.losses || 0) + '</div><div class="tdso-stat-l">V/D</div></div>',
-      '  </div>',
+      '  <div class="tdso-stats-grid">' +
+      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(p.power) + '</div><div class="tdso-stat-l">Poder</div></div>' +
+      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(p.gold) + '</div><div class="tdso-stat-l">Ouro</div></div>' +
+      '    <div class="tdso-stat"><div class="tdso-stat-v">' + (p.wins || 0) + '/' + (p.losses || 0) + '</div><div class="tdso-stat-l">V/D</div></div></div>',
       terrList,
-      '  <div class="tdso-row" style="flex-wrap:wrap;justify-content:center;">' + frBtn + dmBtn + mapBtn + '</div>',
+      '  <div class="tdso-row" style="flex-wrap:wrap;justify-content:center;">' + frBtn + dmBtn + atkBtn + mapBtn + '</div>',
       '  <button type="button" id="tdso-ps-close" class="tdso-btn tdso-btn-ghost">Fechar</button>',
       '</div>'
     ].join('');
@@ -1494,26 +1674,15 @@
     els.profileSheet.querySelector('#tdso-ps-close').addEventListener('click', closeProfileSheet);
     var bEdit = els.profileSheet.querySelector('#tdso-ps-edit');
     if (bEdit) bEdit.addEventListener('click', function () {
-      closeProfileSheet();
-      state.editingProfile = true;
-      state.editAvatar = state.user.avatar || '👑';
-      state.editFrame = state.user.frameColor || '#38bdf8';
-      switchTab('account');
-      renderAccount();
+      closeProfileSheet(); state.editingProfile = true; state.editAvatar = state.user.avatar || '👑'; state.editFrame = state.user.frameColor || '#38bdf8'; switchTab('account'); renderAccount();
     });
-    var bAdd = els.profileSheet.querySelector('#tdso-ps-add');
-    if (bAdd) bAdd.addEventListener('click', function () { friendAction('request', p.username); });
-    var bAcc = els.profileSheet.querySelector('#tdso-ps-acc');
-    if (bAcc) bAcc.addEventListener('click', function () { friendAction('accept', p.username); });
-    var bRem = els.profileSheet.querySelector('#tdso-ps-rem');
-    if (bRem) bRem.addEventListener('click', function () { friendAction('remove', p.username); });
-    var bDm = els.profileSheet.querySelector('#tdso-ps-dm');
-    if (bDm) bDm.addEventListener('click', function () { openDmWith(p.username); });
-    var bMap = els.profileSheet.querySelector('#tdso-ps-map');
-    if (bMap) bMap.addEventListener('click', function () {
-      state.selectedTerritoryId = p.territories[0].id;
-      closeProfileSheet();
-      switchTab('map');
+    var bAdd = els.profileSheet.querySelector('#tdso-ps-add'); if (bAdd) bAdd.addEventListener('click', function () { friendAction('request', p.username); });
+    var bAcc = els.profileSheet.querySelector('#tdso-ps-acc'); if (bAcc) bAcc.addEventListener('click', function () { friendAction('accept', p.username); });
+    var bRem = els.profileSheet.querySelector('#tdso-ps-rem'); if (bRem) bRem.addEventListener('click', function () { friendAction('remove', p.username); });
+    var bDm = els.profileSheet.querySelector('#tdso-ps-dm'); if (bDm) bDm.addEventListener('click', function () { openDmWith(p.username); });
+    var bAtk = els.profileSheet.querySelector('#tdso-ps-atk'); if (bAtk) bAtk.addEventListener('click', function () { openCastleAttackTab(p.username); });
+    var bMap = els.profileSheet.querySelector('#tdso-ps-map'); if (bMap) bMap.addEventListener('click', function () {
+      state.selectedTerritoryId = p.territories[0].id; state.mapMode = 'territories'; closeProfileSheet(); switchTab('map');
     });
   }
 
@@ -1529,21 +1698,13 @@
     }).join('') + '</div>';
   }
 
-  function bindSocialButtons(container) {
-    bindAttrClick(container, 'data-oauth', startSocialAuth);
-  }
-
   function startSocialAuth(providerId) {
     var meta = SOCIAL_META.find(function (x) { return x.id === providerId; });
     if (!meta) return;
     var baseUrl = els.urlInput ? cleanUrl(els.urlInput.value) : state.url;
     if (!baseUrl) { setStatus('Informe a URL do servidor no Render primeiro.', 'err'); return; }
-    state.url = baseUrl;
-    writeStorage(KEY_URL, state.url);
-    if (state.connected && !state.oauth[providerId]) {
-      setStatus('Ative ' + meta.label + ' no Render definindo ' + meta.envHint + '.', 'warn');
-      return;
-    }
+    state.url = baseUrl; writeStorage(KEY_URL, state.url);
+    if (state.connected && !state.oauth[providerId]) { setStatus('Ative ' + meta.label + ' no Render definindo ' + meta.envHint + '.', 'warn'); return; }
     var returnUrl = window.location.origin + window.location.pathname + window.location.search;
     var startUrl = state.url + '/api/auth/oauth/' + encodeURIComponent(providerId) + '/start?return_url=' + encodeURIComponent(returnUrl);
     if (state.token) startUrl += '&link_token=' + encodeURIComponent(state.token);
@@ -1555,7 +1716,6 @@
   function renderAccount() {
     var box = els.accountPanel;
     if (!box) return;
-
     if (!state.token || !state.user) {
       box.innerHTML = [
         '<div class="tdso-card">',
@@ -1566,13 +1726,10 @@
         '  <input id="tdso-auth-user" class="tdso-input" type="text" placeholder="Usuário (ex.: @carlosp1985)" autocapitalize="none" autocomplete="username" />',
         '  <input id="tdso-auth-email" class="tdso-input" type="email" placeholder="E-mail (opcional no login, útil no cadastro/Pix)" autocapitalize="none" autocomplete="email" />',
         '  <input id="tdso-auth-pass" class="tdso-input" type="password" placeholder="Senha (mínimo 6 caracteres)" autocomplete="current-password" />',
-        '  <div class="tdso-row">',
-        '    <button type="button" id="tdso-btn-login" class="tdso-btn tdso-btn-primary" style="flex:1;">Entrar</button>',
-        '    <button type="button" id="tdso-btn-register" class="tdso-btn tdso-btn-ghost" style="flex:1;">Criar conta</button>',
-        '  </div>',
+        '  <div class="tdso-row"><button type="button" id="tdso-btn-login" class="tdso-btn tdso-btn-primary" style="flex:1;">Entrar</button><button type="button" id="tdso-btn-register" class="tdso-btn tdso-btn-ghost" style="flex:1;">Criar conta</button></div>',
         '</div>'
       ].join('');
-      bindSocialButtons(box);
+      bindAttrClick(box, 'data-oauth', startSocialAuth);
       box.querySelector('#tdso-btn-login').addEventListener('click', function () { doAuth('login'); });
       box.querySelector('#tdso-btn-register').addEventListener('click', function () { doAuth('register'); });
       return;
@@ -1583,83 +1740,58 @@
     var prevEmail = (box.querySelector('#tdso-pix-email') && box.querySelector('#tdso-pix-email').value) || state.lastKnownEmail || u.email || '';
     var prevCpf = (box.querySelector('#tdso-pix-cpf') && box.querySelector('#tdso-pix-cpf').value) || '';
 
-    var editorHtml = '';
-    if (state.editingProfile) {
-      editorHtml = [
-        '<div class="tdso-card" style="border-color:#38bdf8;">',
-        '  <div class="tdso-card-title"><span>✏️ Editar perfil</span><button type="button" id="tdso-pe-cancel" class="tdso-btn tdso-btn-ghost tdso-btn-sm">Fechar</button></div>',
-        '  <input id="tdso-pe-name" class="tdso-input" type="text" maxlength="28" placeholder="Nome de exibição" value="' + esc(u.displayName || '') + '" />',
-        '  <input id="tdso-pe-clan" class="tdso-input" type="text" maxlength="6" placeholder="Sigla do clã (ex.: TDS)" value="' + esc(u.clanTag || '') + '" autocapitalize="characters" />',
-        '  <textarea id="tdso-pe-bio" class="tdso-textarea" rows="2" maxlength="160" placeholder="Seu lema ou bio...">' + esc(u.bio || '') + '</textarea>',
-        '  <div class="tdso-note">Escolha seu emblema:</div>',
-        '  <div class="tdso-av-picker">' + state.avatars.map(function (av) {
-          return '<button type="button" class="tdso-av-opt ' + (state.editAvatar === av ? 'active' : '') + '" data-pick-av="' + esc(av) + '">' + esc(av) + '</button>';
-        }).join('') + '</div>',
-        '  <div class="tdso-note">Cor da moldura:</div>',
-        '  <div class="tdso-color-row">' + state.frames.map(function (fc) {
-          return '<button type="button" class="tdso-color-opt ' + (state.editFrame === fc ? 'active' : '') + '" style="background:' + safeColor(fc) + ';" data-pick-fr="' + esc(fc) + '"></button>';
-        }).join('') + '</div>',
-        '  <input id="tdso-pe-url" class="tdso-input" type="url" maxlength="250" placeholder="Link https:// de foto (opcional)" value="' + esc(u.avatarUrl || '') + '" />',
-        '  <button type="button" id="tdso-pe-save" class="tdso-btn tdso-btn-green">Salvar perfil</button>',
-        '</div>'
-      ].join('');
-    }
+    var editorHtml = state.editingProfile ? [
+      '<div class="tdso-card" style="border-color:#38bdf8;">',
+      '  <div class="tdso-card-title"><span>✏️ Editar perfil</span><button type="button" id="tdso-pe-cancel" class="tdso-btn tdso-btn-ghost tdso-btn-sm">Fechar</button></div>',
+      '  <input id="tdso-pe-name" class="tdso-input" type="text" maxlength="28" placeholder="Nome de exibição" value="' + esc(u.displayName || '') + '" />',
+      '  <input id="tdso-pe-clan" class="tdso-input" type="text" maxlength="6" placeholder="Sigla do clã (ex.: TDS)" value="' + esc(u.clanTag || '') + '" autocapitalize="characters" />',
+      '  <textarea id="tdso-pe-bio" class="tdso-textarea" rows="2" maxlength="160" placeholder="Seu lema ou bio...">' + esc(u.bio || '') + '</textarea>',
+      '  <div class="tdso-note">Escolha seu emblema:</div>',
+      '  <div class="tdso-av-picker">' + state.avatars.map(function (av) { return '<button type="button" class="tdso-av-opt ' + (state.editAvatar === av ? 'active' : '') + '" data-pick-av="' + esc(av) + '">' + esc(av) + '</button>'; }).join('') + '</div>',
+      '  <div class="tdso-note">Cor da moldura:</div>',
+      '  <div class="tdso-color-row">' + state.frames.map(function (fc) { return '<button type="button" class="tdso-color-opt ' + (state.editFrame === fc ? 'active' : '') + '" style="background:' + safeColor(fc) + ';" data-pick-fr="' + esc(fc) + '"></button>'; }).join('') + '</div>',
+      '  <input id="tdso-pe-url" class="tdso-input" type="url" maxlength="250" placeholder="Link https:// de foto (opcional)" value="' + esc(u.avatarUrl || '') + '" />',
+      '  <button type="button" id="tdso-pe-save" class="tdso-btn tdso-btn-green">Salvar perfil</button>',
+      '</div>'
+    ].join('') : '';
 
     var catalog = state.catalogBrl || FALLBACK_CATALOG_BRL;
-    var pixHtml = '';
-    if (state.pixOrder) {
-      var po = state.pixOrder;
-      pixHtml = [
-        '<div class="tdso-pix-box">',
-        '  <div style="font-weight:700;font-size:13.5px;color:#4ade80;">Pix gerado · ' + esc(po.label) + ' (' + esc(po.priceText) + ')</div>',
-        po.qrImg ? '<img class="tdso-pix-qr" src="' + esc(po.qrImg) + '" alt="QR Code Pix" />' : '<div class="tdso-note">Use o código Copia e Cola abaixo.</div>',
-        po.qrText ? '<textarea class="tdso-textarea tdso-mono" rows="3" readonly>' + esc(po.qrText) + '</textarea>' : '',
-        '  <div class="tdso-note">Pedido: <strong>' + esc(po.referenceId) + '</strong></div>',
-        '  <div class="tdso-row" style="width:100%;flex-wrap:wrap;justify-content:center;">',
-        po.qrText ? '<button type="button" id="tdso-pix-copy" class="tdso-btn tdso-btn-primary tdso-btn-sm">Copiar Pix</button>' : '',
-        '    <button type="button" id="tdso-pix-check" class="tdso-btn tdso-btn-gold tdso-btn-sm">Verificar</button>',
-        '    <button type="button" id="tdso-pix-close" class="tdso-btn tdso-btn-ghost tdso-btn-sm">Fechar</button>',
-        '  </div>',
-        '</div>'
-      ].join('');
-    }
+    var pixHtml = state.pixOrder ? [
+      '<div class="tdso-pix-box">',
+      '  <div style="font-weight:700;font-size:13.5px;color:#4ade80;">Pix gerado · ' + esc(state.pixOrder.label) + ' (' + esc(state.pixOrder.priceText) + ')</div>',
+      state.pixOrder.qrImg ? '<img class="tdso-pix-qr" src="' + esc(state.pixOrder.qrImg) + '" alt="QR Code Pix" />' : '<div class="tdso-note">Use o código Copia e Cola abaixo.</div>',
+      state.pixOrder.qrText ? '<textarea class="tdso-textarea tdso-mono" rows="3" readonly>' + esc(state.pixOrder.qrText) + '</textarea>' : '',
+      '  <div class="tdso-note">Pedido: <strong>' + esc(state.pixOrder.referenceId) + '</strong></div>',
+      '  <div class="tdso-row" style="width:100%;flex-wrap:wrap;justify-content:center;">' +
+      (state.pixOrder.qrText ? '<button type="button" id="tdso-pix-copy" class="tdso-btn tdso-btn-primary tdso-btn-sm">Copiar Pix</button>' : '') +
+      '    <button type="button" id="tdso-pix-check" class="tdso-btn tdso-btn-gold tdso-btn-sm">Verificar</button>' +
+      '    <button type="button" id="tdso-pix-close" class="tdso-btn tdso-btn-ghost tdso-btn-sm">Fechar</button></div></div>'
+    ].join('') : '';
 
     var adminHtml = u.isAdmin ? [
       '<div class="tdso-card">',
       '  <div class="tdso-card-title"><span>Painel Admin</span><span class="tdso-badge-admin">[ADMIN]</span></div>',
       '  <input id="tdso-adm-target" class="tdso-input" type="text" placeholder="Usuário alvo (vazio = você)" autocapitalize="none" />',
-      '  <div class="tdso-row">',
-      '    <input id="tdso-adm-amount" class="tdso-input" type="number" min="1" max="10000000" value="5000" inputmode="numeric" />',
-      '    <button type="button" id="tdso-adm-grant" class="tdso-btn tdso-btn-primary">Admin +Ouro</button>',
-      '  </div>',
-      '</div>'
+      '  <div class="tdso-row"><input id="tdso-adm-amount" class="tdso-input" type="number" min="1" max="10000000" value="5000" inputmode="numeric" />' +
+      '  <button type="button" id="tdso-adm-grant" class="tdso-btn tdso-btn-primary">Admin +Ouro</button></div></div>'
     ].join('') : '';
 
     box.innerHTML = [
       '<div class="tdso-card">',
-      '  <div class="tdso-row">',
-      avatarHtml(u, 52),
-      '    <div style="flex:1;min-width:0;">',
-      '      <div style="font-weight:800;font-size:15px;color:#f8fafc;">' + nameLabel(u) + '</div>',
-      '      <div class="tdso-note">' + esc(u.username) + (u.vip ? ' · VIP ativo 👑' : '') + '</div>',
-      u.bio ? '<div class="tdso-note" style="color:#cbd5e1;margin-top:2px;">' + esc(u.bio) + '</div>' : '',
-      '    </div>',
-      '    <button type="button" id="tdso-refresh-state" class="tdso-btn tdso-btn-ghost tdso-btn-sm">↻</button>',
-      '  </div>',
-      '  <div class="tdso-stats-grid">',
-      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(u.gold) + '</div><div class="tdso-stat-l">Ouro</div></div>',
-      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(u.power) + '</div><div class="tdso-stat-l">Poder</div></div>',
-      '    <div class="tdso-stat"><div class="tdso-stat-v">' + (u.wins || 0) + '/' + (u.losses || 0) + '</div><div class="tdso-stat-l">V/D</div></div>',
-      '  </div>',
+      '  <div class="tdso-row">' + avatarHtml(u, 52) +
+      '    <div style="flex:1;min-width:0;"><div style="font-weight:800;font-size:15px;color:#f8fafc;">' + nameLabel(u) + '</div>' +
+      '    <div class="tdso-note">' + esc(u.username) + (u.vip ? ' · VIP ativo 👑' : '') + ' · 🧱 Muralha Nv.' + (u.castleWallLevel || 1) + '</div>' +
+      (u.bio ? '<div class="tdso-note" style="color:#cbd5e1;margin-top:2px;">' + esc(u.bio) + '</div>' : '') + '</div>' +
+      '    <button type="button" id="tdso-refresh-state" class="tdso-btn tdso-btn-ghost tdso-btn-sm">↻</button></div>',
+      '  <div class="tdso-stats-grid">' +
+      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(u.gold) + '</div><div class="tdso-stat-l">Ouro</div></div>' +
+      '    <div class="tdso-stat"><div class="tdso-stat-v">' + formatNum(u.power) + '</div><div class="tdso-stat-l">Poder</div></div>' +
+      '    <div class="tdso-stat"><div class="tdso-stat-v">' + (u.wins || 0) + '/' + (u.losses || 0) + '</div><div class="tdso-stat-l">V/D</div></div></div>',
       '  <button type="button" id="tdso-btn-edit-prof" class="tdso-btn tdso-btn-ghost">' + (state.editingProfile ? 'Fechar edição' : '✏️ Editar perfil / Avatar / Bio') + '</button>',
       '</div>',
       editorHtml,
-      '<div class="tdso-card">',
-      '  <div class="tdso-card-title"><span>🔗 Vincular redes sociais</span></div>',
-      renderSocialButtonsHtml(u.linkedProviders || []),
-      '</div>',
-      '<div class="tdso-card">',
-      '  <div class="tdso-card-title"><span>💎 Recarga via Pix (PagBank)</span></div>',
+      '<div class="tdso-card"><div class="tdso-card-title"><span>🔗 Vincular redes sociais</span></div>' + renderSocialButtonsHtml(u.linkedProviders || []) + '</div>',
+      '<div class="tdso-card"><div class="tdso-card-title"><span>💎 Recarga via Pix (PagBank)</span></div>',
       state.pagbankReady ? '' : '<div class="tdso-note-warn">Configure <strong>PAGBANK_TOKEN</strong> e <strong>PAGBANK_WEBHOOK_SECRET</strong> no Render para liberar cobranças Pix.</div>',
       '  <input id="tdso-pix-name" class="tdso-input" type="text" placeholder="Nome completo do comprador" value="' + esc(prevName) + '" />',
       '  <input id="tdso-pix-email" class="tdso-input" type="email" placeholder="E-mail do comprador" autocapitalize="none" value="' + esc(prevEmail) + '" />',
@@ -1669,52 +1801,42 @@
         return '<div class="tdso-pkg"><div><div class="tdso-pkg-name">' + esc(p.label) + '</div><div class="tdso-pkg-price">' + esc(formatBRL(p.amountCents)) + '</div></div>' +
           '<button type="button" class="tdso-btn tdso-btn-gold tdso-btn-sm" data-pkg="' + esc(id) + '"' + (state.busyPix ? ' disabled' : '') + '>Gerar Pix</button></div>';
       }).join('') + '</div>',
-      pixHtml,
-      '</div>',
-      adminHtml,
+      pixHtml, '</div>', adminHtml,
       '<button type="button" id="tdso-btn-logout" class="tdso-btn tdso-btn-danger" style="width:100%;">Sair</button>'
     ].join('');
 
-    bindSocialButtons(box);
+    bindAttrClick(box, 'data-oauth', startSocialAuth);
     box.querySelector('#tdso-refresh-state').addEventListener('click', function () {
       setStatus('Atualizando conta...', 'info');
       loadState(false).then(function (d) { if (d && d.user) setStatus('Conta atualizada!', 'ok'); });
     });
     box.querySelector('#tdso-btn-edit-prof').addEventListener('click', function () {
       state.editingProfile = !state.editingProfile;
-      if (state.editingProfile) {
-        state.editAvatar = u.avatar || '👑';
-        state.editFrame = u.frameColor || '#38bdf8';
-      }
+      if (state.editingProfile) { state.editAvatar = u.avatar || '👑'; state.editFrame = u.frameColor || '#38bdf8'; }
       renderAccount();
     });
-
     if (state.editingProfile) {
       box.querySelector('#tdso-pe-cancel').addEventListener('click', function () { state.editingProfile = false; renderAccount(); });
       bindAttrClick(box, 'data-pick-av', function (av) { state.editAvatar = av; renderAccount(); });
       bindAttrClick(box, 'data-pick-fr', function (fc) { state.editFrame = fc; renderAccount(); });
       box.querySelector('#tdso-pe-save').addEventListener('click', saveProfile);
     }
-
-    var cpfInput = box.querySelector('#tdso-pix-cpf');
-    cpfInput.addEventListener('input', function () { this.value = formatCpfInput(this.value); });
+    box.querySelector('#tdso-pix-cpf').addEventListener('input', function () { this.value = formatCpfInput(this.value); });
     bindAttrClick(box, 'data-pkg', createPixOrder);
-
     if (state.pixOrder) {
-      var cp = box.querySelector('#tdso-pix-copy');
-      if (cp) cp.addEventListener('click', function () { copyText(state.pixOrder.qrText); });
+      var cp = box.querySelector('#tdso-pix-copy'); if (cp) cp.addEventListener('click', function () { copyText(state.pixOrder.qrText); });
       box.querySelector('#tdso-pix-check').addEventListener('click', verifyPixPayment);
       box.querySelector('#tdso-pix-close').addEventListener('click', function () { state.pixOrder = null; renderAccount(); });
     }
     if (u.isAdmin) box.querySelector('#tdso-adm-grant').addEventListener('click', doAdminGrant);
     box.querySelector('#tdso-btn-logout').addEventListener('click', function () {
       state.token = ''; state.user = null; state.pixOrder = null; state.lastKnownEmail = '';
-      state.dmPeer = null; state.dmConversations = []; state.friends = []; state.incomingFriends = []; state.outgoingFriends = []; state.dmUnread = 0; state.editingProfile = false;
+      state.dmPeer = null; state.dmConversations = []; state.friends = []; state.incomingFriends = []; state.outgoingFriends = [];
+      state.castleTargets = []; state.castleLogs = []; state.recentIncomingRaids = 0; state.dmUnread = 0; state.editingProfile = false;
       writeStorage(KEY_TOKEN, '');
       updateBadges();
       setStatus('Sessão encerrada.', 'info');
-      renderAccount();
-      renderChatView();
+      renderAccount(); renderChatView(); renderMapView();
     });
   }
 
@@ -1733,13 +1855,9 @@
         if (data.user) state.user = data.user;
         state.editingProfile = false;
         setStatus('Perfil salvo com sucesso!', 'ok');
-        renderAccount();
-        loadRanking(true);
-        loadChat(true);
+        renderAccount(); loadRanking(true); loadChat(true);
       })
-      .catch(function (err) {
-        if (!handleAuthError(err)) setStatus(err.message, 'err');
-      });
+      .catch(function (err) { if (!handleAuthError(err)) setStatus(err.message, 'err'); });
   }
 
   function doAuth(mode) {
@@ -1753,20 +1871,13 @@
       method: 'POST', body: { username: username, email: email, password: password }, showWakeHint: true
     }, 65000)
       .then(function (data) {
-        state.token = data.token;
-        state.user = data.user;
-        state.connected = true;
+        state.token = data.token; state.user = data.user; state.connected = true;
         if (email) state.lastKnownEmail = email;
         writeStorage(KEY_TOKEN, state.token);
-        syncUrlRowVisibility();
-        updateFab();
+        syncUrlRowVisibility(); updateFab();
         setStatus(mode === 'register' ? 'Conta criada!' : 'Login efetuado!', 'ok');
-        renderAccount();
-        renderChatView();
-        loadState(true);
-        loadRanking(true);
-        loadChat(true);
-        loadFriends(true);
+        renderAccount(); renderChatView(); renderMapView();
+        loadState(true); loadRanking(true); loadChat(true); loadFriends(true);
       })
       .catch(function (err) { setStatus(err.message, 'err'); });
   }
@@ -1779,16 +1890,14 @@
     apiFetch('/api/admin/grant', { method: 'POST', body: { target: target || state.user.username, amount: amount } }, 25000)
       .then(function (data) {
         if (data.user && data.user.username === state.user.username) state.user = data.user;
-        renderAccount();
-        loadRanking(true);
+        renderAccount(); loadRanking(true);
         setStatus('+' + formatNum(amount) + ' ouro creditado para ' + (data.user ? data.user.username : target) + '!', 'ok');
       })
       .catch(function (err) { if (!handleAuthError(err, true)) setStatus(err.message, 'err'); });
   }
 
   function createPixOrder(packageId) {
-    var catalog = state.catalogBrl || FALLBACK_CATALOG_BRL;
-    var pkg = catalog[packageId];
+    var pkg = (state.catalogBrl || FALLBACK_CATALOG_BRL)[packageId];
     if (!pkg) return;
     var customerName = ((els.accountPanel.querySelector('#tdso-pix-name') || {}).value || '').trim() || (state.user && state.user.username) || '';
     var customerEmail = ((els.accountPanel.querySelector('#tdso-pix-email') || {}).value || '').trim().toLowerCase();
@@ -1798,13 +1907,10 @@
     state.lastKnownEmail = customerEmail;
     state.lastGoldBeforePix = state.user ? Number(state.user.gold) || 0 : 0;
     state.lastVipBeforePix = state.user ? !!state.user.vip : false;
-    state.busyPix = true;
-    renderAccount();
+    state.busyPix = true; renderAccount();
     setStatus('Gerando cobrança Pix para ' + pkg.label + '...', 'info');
     apiFetch('/api/payments/pagbank/create', {
-      method: 'POST',
-      body: { packageId: packageId, customerName: customerName, customerEmail: customerEmail, taxId: taxId },
-      showWakeHint: true
+      method: 'POST', body: { packageId: packageId, customerName: customerName, customerEmail: customerEmail, taxId: taxId }, showWakeHint: true
     }, 65000)
       .then(function (data) {
         var order = data.order || {};
@@ -1829,26 +1935,17 @@
       if (!d || !d.user) return;
       if ((Number(d.user.gold) || 0) > (state.lastGoldBeforePix || 0) || (!!d.user.vip && !state.lastVipBeforePix)) {
         setStatus('Pagamento confirmado! Ouro/VIP creditado ✅', 'ok');
-        state.pixOrder = null;
-        renderAccount();
-        loadRanking(true);
-      } else {
-        setStatus('Ainda aguardando confirmação do webhook PagBank.', 'warn');
-      }
+        state.pixOrder = null; renderAccount(); loadRanking(true);
+      } else setStatus('Ainda aguardando confirmação do webhook PagBank.', 'warn');
     });
   }
 
-  function bindProfileClicks(container) {
-    bindAttrClick(container, 'data-profile', openProfileSheet);
-  }
+  function bindProfileClicks(container) { bindAttrClick(container, 'data-profile', openProfileSheet); }
 
   function bindAttrClick(container, attr, fn) {
     var nodes = container.querySelectorAll('[' + attr + ']');
     for (var i = 0; i < nodes.length; i++) {
-      nodes[i].addEventListener('click', function (e) {
-        e.stopPropagation();
-        fn(this.getAttribute(attr));
-      });
+      nodes[i].addEventListener('click', function (e) { e.stopPropagation(); fn(this.getAttribute(attr)); });
     }
   }
 
@@ -1863,12 +1960,8 @@
 
   function fallbackCopy(text) {
     var ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.focus();
-    ta.select();
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.focus(); ta.select();
     try { document.execCommand('copy'); setStatus('Código Pix copiado ✅', 'ok'); }
     catch (_) { setStatus('Selecione e copie manualmente o código Pix.', 'warn'); }
     document.body.removeChild(ta);
@@ -1878,8 +1971,7 @@
     consumeHashReturn();
     buildUi();
     if (state.pendingHashMsg) {
-      var hm = state.pendingHashMsg;
-      state.pendingHashMsg = null;
+      var hm = state.pendingHashMsg; state.pendingHashMsg = null;
       openModal();
       if (hm.openAccount) switchTab('account');
       setStatus(hm.text, hm.kind);

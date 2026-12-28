@@ -20,23 +20,77 @@ const ADMIN_USERS = new Set(
     .filter(Boolean)
 );
 
-// Catálogo validado exclusivamente no servidor
-const CATALOG = {
+// Termos extras de moderação configuráveis via variável de ambiente no Render
+const EXTRA_BLOCKLIST = (process.env.MODERATION_BLOCKLIST || '')
+  .split(',')
+  .map((s) => normalizeText(s))
+  .filter(Boolean);
+
+const BASE_BLOCKLIST = [
+  'macaco', 'crioulo', 'nazista', 'estuprador', 'suicidio', 'se mata', 'favelado'
+];
+
+// PagBank (configure no Render apenas com suas credenciais reais)
+const PAGBANK_TOKEN = process.env.PAGBANK_TOKEN || '';
+const PAGBANK_BASE_URL = (process.env.PAGBANK_BASE_URL || 'https://sandbox.api.pagseguro.com').replace(/\/$/, '');
+const PAGBANK_WEBHOOK_SECRET = process.env.PAGBANK_WEBHOOK_SECRET || '';
+
+const CATALOG_GOLD = {
   pack_farm: { price: 250, res: 3000 },
   pack_war: { price: 600, res: 8000 },
   pack_imperial: { price: 2500, res: 25000 },
   pack_mega: { price: 6000, res: 70000 }
 };
 
+// Pacotes Pix/BRL (valores em centavos validados só no servidor)
+const CATALOG_BRL = {
+  brl_1000: { label: '1.000 Ouro Real', amountCents: 490, gold: 1000 },
+  brl_5000: { label: '5.000 Ouro Real', amountCents: 1990, gold: 5000 },
+  brl_15000: { label: '15.000 Ouro Real + VIP', amountCents: 4990, gold: 15000, vip: true }
+};
+
+const chatRate = new Map();
+
+function normalizeText(str) {
+  return String(str || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function isModeratedMessage(text) {
+  const norm = normalizeText(text);
+  if (!norm) return true;
+  const all = BASE_BLOCKLIST.concat(EXTRA_BLOCKLIST);
+  for (let i = 0; i < all.length; i++) {
+    const term = all[i];
+    if (term && norm.includes(term)) return true;
+  }
+  return false;
+}
+
 function ensureDb() {
   if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
-  if (!fs.existsSync(DB_FILE)) fs.writeFileSync(DB_FILE, JSON.stringify({ users: {} }, null, 2));
+  if (!fs.existsSync(DB_FILE)) {
+    fs.writeFileSync(DB_FILE, JSON.stringify({ users: {}, chat: [], orders: {}, processedOrders: [] }, null, 2));
+  }
 }
 
 function readDb() {
   ensureDb();
-  try { return JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); }
-  catch (_) { return { users: {} }; }
+  try {
+    const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    if (!d.users) d.users = {};
+    if (!Array.isArray(d.chat)) d.chat = [];
+    if (!d.orders) d.orders = {};
+    if (!Array.isArray(d.processedOrders)) d.processedOrders = [];
+    return d;
+  } catch (_) {
+    return { users: {}, chat: [], orders: {}, processedOrders: [] };
+  }
 }
 
 function writeDb(db) {
@@ -60,7 +114,7 @@ function verifyPassword(pw, salt, storedHex) {
 }
 
 function signToken(username) {
-  const payload = Buffer.from(JSON.stringify({ u: username, exp: Date.now() + 7 * 24 * 60 * 60 * 1000 })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ u: username, exp: Date.now() + 7 * 86400000 })).toString('base64url');
   const sig = crypto.createHmac('sha256', TOKEN_SECRET).update(payload).digest('base64url');
   return payload + '.' + sig;
 }
@@ -93,7 +147,7 @@ function setCors(req, res) {
     res.setHeader('Vary', 'Origin');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization,x-webhook-token');
 }
 
 function sendJson(res, status, data) {
@@ -131,12 +185,16 @@ function publicProfile(user) {
 const server = http.createServer(async (req, res) => {
   setCors(req, res);
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
-
   const url = new URL(req.url, 'http://localhost');
 
   try {
     if (req.method === 'GET' && url.pathname === '/health') {
-      return sendJson(res, 200, { ok: true, service: 'trono-de-sangue', time: new Date().toISOString() });
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'trono-de-sangue',
+        pagbankReady: !!PAGBANK_TOKEN,
+        time: new Date().toISOString()
+      });
     }
 
     if (req.method === 'GET' && url.pathname === '/api/ranking') {
@@ -146,6 +204,41 @@ const server = http.createServer(async (req, res) => {
         .sort((a, b) => b.power - a.power || b.gold - a.gold)
         .slice(0, 20);
       return sendJson(res, 200, { ranking: top });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/chat') {
+      const db = readDb();
+      return sendJson(res, 200, { messages: db.chat.slice(-40) });
+    }
+
+    // Webhook PagBank (exige segredo configurado e aplica idempotência)
+    if (req.method === 'POST' && url.pathname === '/api/payments/pagbank/webhook') {
+      if (!PAGBANK_WEBHOOK_SECRET) {
+        return sendJson(res, 503, { error: 'PAGBANK_WEBHOOK_SECRET não configurado.' });
+      }
+      const headerTok = String(req.headers['x-webhook-token'] || '');
+      if (headerTok !== PAGBANK_WEBHOOK_SECRET) {
+        return sendJson(res, 401, { error: 'Webhook não autorizado.' });
+      }
+      const b = await readBody(req);
+      const refId = String(b.reference_id || '').trim();
+      const paid = Array.isArray(b.charges) && b.charges.some((c) => c && c.status === 'PAID');
+      if (!refId || !paid) return sendJson(res, 200, { ok: true, ignored: true });
+
+      const db = readDb();
+      if (db.processedOrders.includes(refId)) return sendJson(res, 200, { ok: true, duplicate: true });
+      const ord = db.orders[refId];
+      if (!ord || !db.users[ord.username]) return sendJson(res, 404, { error: 'Pedido não encontrado.' });
+
+      const pkg = CATALOG_BRL[ord.packageId];
+      if (pkg) {
+        db.users[ord.username].gold += pkg.gold;
+        if (pkg.vip) db.users[ord.username].vip = true;
+      }
+      ord.status = 'PAID';
+      db.processedOrders.push(refId);
+      writeDb(db);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/auth/register') {
@@ -160,15 +253,10 @@ const server = http.createServer(async (req, res) => {
       if (db.users[username]) return sendJson(res, 409, { error: 'Usuário já existe.' });
       const { salt, hash } = hashPassword(password);
       db.users[username] = {
-        username,
-        email,
-        salt,
-        passwordHash: hash,
+        username, email, salt, passwordHash: hash,
         gold: 500,
         resources: { food: 1000, wood: 1000, stone: 1000, iron: 1000 },
-        power: 1000,
-        vip: false,
-        snapshot: {}
+        power: 1000, vip: false, snapshot: {}
       };
       writeDb(db);
       return sendJson(res, 201, { token: signToken(username), user: publicProfile(db.users[username]) });
@@ -193,23 +281,84 @@ const server = http.createServer(async (req, res) => {
       const db = readDb();
       const user = db.users[authUser];
       if (!user) return sendJson(res, 404, { error: 'Conta não encontrada.' });
-      return sendJson(res, 200, { user: publicProfile(user), snapshot: user.snapshot || {} });
+      return sendJson(res, 200, { user: publicProfile(user), snapshot: user.snapshot || {}, catalogBrl: CATALOG_BRL });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/chat') {
+      const lastAt = chatRate.get(authUser) || 0;
+      if (Date.now() - lastAt < 2500) return sendJson(res, 429, { error: 'Aguarde 2,5s entre mensagens.' });
+      const b = await readBody(req);
+      const text = String(b.text || '').trim().slice(0, 180);
+      if (!text) return sendJson(res, 400, { error: 'Mensagem vazia.' });
+      if (isModeratedMessage(text)) {
+        return sendJson(res, 400, { error: 'Mensagem bloqueada pela moderação automática.' });
+      }
+      chatRate.set(authUser, Date.now());
+      const db = readDb();
+      const u = db.users[authUser];
+      db.chat.push({
+        user: authUser,
+        vip: !!(u && (isAdminUser(u) || u.vip)),
+        text,
+        at: Date.now()
+      });
+      if (db.chat.length > 80) db.chat = db.chat.slice(-80);
+      writeDb(db);
+      return sendJson(res, 201, { ok: true, messages: db.chat.slice(-40) });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/shop/buy') {
       const b = await readBody(req);
-      const item = CATALOG[b.itemId];
+      const item = CATALOG_GOLD[b.itemId];
       if (!item) return sendJson(res, 400, { error: 'Item inválido.' });
       const db = readDb();
       const user = db.users[authUser];
       if (!user) return sendJson(res, 404, { error: 'Conta não encontrada.' });
       if (user.gold < item.price) return sendJson(res, 400, { error: 'Ouro insuficiente.' });
       user.gold -= item.price;
-      ['food', 'wood', 'stone', 'iron'].forEach((k) => {
-        user.resources[k] = (user.resources[k] || 0) + item.res;
-      });
+      ['food', 'wood', 'stone', 'iron'].forEach((k) => { user.resources[k] = (user.resources[k] || 0) + item.res; });
       writeDb(db);
       return sendJson(res, 200, { ok: true, user: publicProfile(user) });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/payments/pagbank/create') {
+      if (!PAGBANK_TOKEN) {
+        return sendJson(res, 503, { error: 'Checkout PagBank ainda não configurado (defina PAGBANK_TOKEN no Render).' });
+      }
+      const b = await readBody(req);
+      const pkg = CATALOG_BRL[b.packageId];
+      if (!pkg) return sendJson(res, 400, { error: 'Pacote inválido.' });
+      const refId = 'TS-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex');
+      const db = readDb();
+      db.orders[refId] = { username: authUser, packageId: b.packageId, status: 'PENDING', createdAt: Date.now() };
+      writeDb(db);
+
+      // Modelo PagBank API v4 (QR Code Pix) — confira payload/URL atual na doc oficial PagBank ao ir para produção
+      const payload = {
+        reference_id: refId,
+        customer: {
+          name: String(b.customerName || authUser).slice(0, 60),
+          email: String(b.customerEmail || (db.users[authUser] && db.users[authUser].email) || '').trim(),
+          tax_id: String(b.taxId || '').replace(/\D/g, '')
+        },
+        items: [{ reference_id: b.packageId, name: pkg.label, quantity: 1, unit_amount: pkg.amountCents }],
+        qr_codes: [{ amount: { value: pkg.amountCents } }]
+      };
+      if (!payload.customer.email || payload.customer.tax_id.length !== 11) {
+        return sendJson(res, 400, { error: 'Informe e-mail válido e CPF (11 dígitos) para gerar Pix.' });
+      }
+
+      const resp = await fetch(PAGBANK_BASE_URL + '/orders', {
+        method: 'POST',
+        headers: {
+          Authorization: 'Bearer ' + PAGBANK_TOKEN,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+      const data = await resp.json();
+      if (!resp.ok) return sendJson(res, 502, { error: 'Falha PagBank', detail: data });
+      return sendJson(res, 200, { reference_id: refId, order: data });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/admin/grant') {
@@ -235,5 +384,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log('Trono de Sangue API rodando na porta ' + PORT);
+  console.log('Trono de Sangue API v2 rodando na porta ' + PORT);
 });

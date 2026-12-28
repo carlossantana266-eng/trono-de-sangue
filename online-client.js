@@ -85,15 +85,17 @@
     editAvatar: '👑',
     editFrame: '#38bdf8',
     profileView: null,
-    statusText: 'Pronto para ligar ao servidor.',
+    statusText: '',
     statusKind: 'info',
     pollTimer: null,
+    pixPollTimer: null,
+    pixChecking: false,
+    pixStatus: '',
     busyPix: false,
     pixOrder: null,
     lastKnownEmail: '',
-    lastGoldBeforePix: null,
-    lastVipBeforePix: null,
-    pendingHashMsg: null
+    pendingHashMsg: null,
+    lastHandledOAuthUrl: ''
   };
 
   var els = {};
@@ -211,6 +213,21 @@
     els.status.style.display = text ? 'block' : 'none';
   }
 
+  function isTransientStatus(text) {
+    return !text ||
+      text === 'Conectando ao servidor...' ||
+      text === 'Acordando servidor no Render (pode levar ~60s)...' ||
+      text === 'Pronto para ligar ao servidor.';
+  }
+
+  function setConnectedStatus() {
+    if (!state.v5Ready) {
+      setStatus('Conectado, mas execute supabase-v5.sql no Supabase para liberar Amigos, DMs, Territórios e Ataque entre Castelos.', 'warn');
+    } else {
+      setStatus(state.pagbankReady ? 'Conectado ✅ (Pix pronto)' : 'Conectado ✅', 'ok');
+    }
+  }
+
   function updateBadges() {
     var dmN = Number(state.dmUnread) || 0;
     var frN = state.incomingFriends ? state.incomingFriends.length : 0;
@@ -309,16 +326,60 @@
     window.addEventListener('mouseup', onEnd);
   }
 
+  var APP_OAUTH_RETURN_URL = 'br.com.tronodesangue.app://oauth/callback';
+
+  function getCapacitor() {
+    return window.Capacitor || null;
+  }
+
+  function isNativeApp() {
+    var cap = getCapacitor();
+    if (!cap) return false;
+    if (typeof cap.isNativePlatform === 'function') {
+      try { return !!cap.isNativePlatform(); } catch (_) {}
+    }
+    if (typeof cap.getPlatform === 'function') {
+      try { return cap.getPlatform() !== 'web'; } catch (_) {}
+    }
+    return false;
+  }
+
+  function isAndroidWebView() {
+    var ua = (navigator && navigator.userAgent) || '';
+    return /; wv\)|\bWebView\b/i.test(ua) || (/\bAndroid\b/i.test(ua) && /\bVersion\/\d+\.\d+/i.test(ua));
+  }
+
+  function extractOAuthParams(rawUrl) {
+    var params = {};
+    var s = String(rawUrl || '');
+    var hashIdx = s.indexOf('#');
+    var hashPart = hashIdx !== -1 ? s.slice(hashIdx + 1) : '';
+    var beforeHash = hashIdx !== -1 ? s.slice(0, hashIdx) : s;
+    var qIdx = beforeHash.indexOf('?');
+    var queryPart = qIdx !== -1 ? beforeHash.slice(qIdx + 1) : '';
+    [queryPart, hashPart].forEach(function (chunk) {
+      if (!chunk) return;
+      chunk.split('&').forEach(function (part) {
+        var eq = part.indexOf('=');
+        if (eq === -1) return;
+        try {
+          var k = decodeURIComponent(part.slice(0, eq));
+          var v = decodeURIComponent(part.slice(eq + 1).replace(/\+/g, ' '));
+          params[k] = v;
+        } catch (_) {}
+      });
+    });
+    return params;
+  }
+
   function consumeHashReturn() {
     var h = window.location.hash || '';
-    if (h.indexOf('tdso_token=') === -1 && h.indexOf('tdso_err=') === -1) return;
-    var params = {};
-    h.replace(/^#/, '').split('&').forEach(function (part) {
-      var eq = part.indexOf('=');
-      if (eq !== -1) params[decodeURIComponent(part.slice(0, eq))] = decodeURIComponent(part.slice(eq + 1));
-    });
+    var q = window.location.search || '';
+    if (h.indexOf('tdso_token=') === -1 && h.indexOf('tdso_err=') === -1 && q.indexOf('tdso_token=') === -1 && q.indexOf('tdso_err=') === -1) return;
+    var params = extractOAuthParams(q + h);
     if (window.history && typeof window.history.replaceState === 'function') {
-      window.history.replaceState(null, document.title, window.location.pathname + window.location.search);
+      var cleanSearch = q.replace(/([?&])(tdso_token|tdso_err|tdso_new)=[^&]*(&|$)/g, function (_, p1, _k, p3) { return p3 ? p1 : ''; }).replace(/[?&]$/, '');
+      window.history.replaceState(null, document.title, window.location.pathname + cleanSearch);
     } else {
       window.location.hash = '';
     }
@@ -328,6 +389,72 @@
       state.pendingHashMsg = { text: params.tdso_new === '1' ? 'Conta criada via rede social!' : 'Login social concluído!', kind: 'ok', openAccount: true };
     } else if (params.tdso_err) {
       state.pendingHashMsg = { text: params.tdso_err, kind: 'err', openAccount: true };
+    }
+  }
+
+  function handleOAuthReturnUrl(rawUrl) {
+    if (!rawUrl || rawUrl === state.lastHandledOAuthUrl) return false;
+    if (rawUrl.indexOf('tdso_token=') === -1 && rawUrl.indexOf('tdso_err=') === -1) return false;
+    var params = extractOAuthParams(rawUrl);
+    if (!params.tdso_token && !params.tdso_err) return false;
+    state.lastHandledOAuthUrl = rawUrl;
+    if (params.tdso_token) {
+      state.token = params.tdso_token;
+      writeStorage(KEY_TOKEN, state.token);
+      var okText = params.tdso_new === '1' ? 'Conta criada via rede social!' : 'Login social concluído!';
+      if (!els.overlay) {
+        state.pendingHashMsg = { text: okText, kind: 'ok', openAccount: true };
+        return true;
+      }
+      if (!state.open) openModal();
+      switchTab('account');
+      setStatus(okText, 'ok');
+      if (state.connected) {
+        renderAccount();
+        renderChatView();
+        loadState(true);
+        loadRanking(true);
+        loadChat(true);
+        loadFriends(true);
+      } else {
+        connectServer(true);
+      }
+      return true;
+    }
+    if (params.tdso_err) {
+      if (!els.overlay) {
+        state.pendingHashMsg = { text: params.tdso_err, kind: 'err', openAccount: true };
+        return true;
+      }
+      if (!state.open) openModal();
+      switchTab('account');
+      setStatus(params.tdso_err, 'err');
+      return true;
+    }
+    return false;
+  }
+
+  function bindNativeAppListeners() {
+    var cap = getCapacitor();
+    if (!cap || !cap.Plugins || !cap.Plugins.App || typeof cap.Plugins.App.addListener !== 'function') return;
+    if (window.__TDS_NATIVE_APP_BOUND__) return;
+    window.__TDS_NATIVE_APP_BOUND__ = true;
+    try {
+      cap.Plugins.App.addListener('appUrlOpen', function (data) {
+        var incoming = data && data.url ? String(data.url) : '';
+        if (!incoming) return;
+        var handled = handleOAuthReturnUrl(incoming);
+        if (handled && cap.Plugins.Browser && typeof cap.Plugins.Browser.close === 'function') {
+          try { Promise.resolve(cap.Plugins.Browser.close()).catch(function () {}); } catch (_) {}
+        }
+      });
+    } catch (_) {}
+    if (typeof cap.Plugins.App.getLaunchUrl === 'function') {
+      try {
+        Promise.resolve(cap.Plugins.App.getLaunchUrl()).then(function (launch) {
+          if (launch && launch.url) handleOAuthReturnUrl(String(launch.url));
+        }).catch(function () {});
+      } catch (_) {}
     }
   }
 
@@ -378,9 +505,11 @@
 
   function handleAuthError(err, clearOnNotFound) {
     if (err && state.token && (err.status === 401 || (clearOnNotFound && err.status === 404))) {
+      stopPixPolling();
       state.token = '';
       state.user = null;
       state.pixOrder = null;
+      state.pixStatus = '';
       state.dmPeer = null;
       state.dmConversations = [];
       state.friends = [];
@@ -416,7 +545,7 @@
     if (els.urlInput) els.urlInput.value = state.url;
     state.connecting = true;
     updateFab();
-    if (!silent) setStatus('Conectando ao servidor...', 'info');
+    if (!silent || !state.statusText) setStatus('Conectando ao servidor...', 'info');
 
     return apiFetch('/health', { showWakeHint: !silent }, 65000)
       .then(function (data) {
@@ -430,9 +559,8 @@
         }
         syncUrlRowVisibility();
         updateFab();
-        if (!silent) {
-          if (!state.v5Ready) setStatus('Conectado, mas execute supabase-v5.sql no Supabase para liberar Amigos, DMs, Territórios e Ataque entre Castelos.', 'warn');
-          else setStatus(state.pagbankReady ? 'Conectado ✅ (Pix pronto)' : 'Conectado ✅', 'ok');
+        if (!silent || isTransientStatus(state.statusText)) {
+          setConnectedStatus();
         }
         var tasks = [loadChat(true), loadRanking(true)];
         if (state.token) tasks.push(loadState(true));
@@ -917,8 +1045,13 @@
     document.body.classList.add('tdso-modal-open');
     els.overlay.classList.add('open');
     if (!state.connected && !state.connecting) connectServer(false);
-    else refreshActiveTab();
+    else {
+      if (state.connected && isTransientStatus(state.statusText)) setConnectedStatus();
+      else if (state.connecting && !state.statusText) setStatus('Conectando ao servidor...', 'info');
+      refreshActiveTab();
+    }
     startPolling();
+    if (state.pixOrder && state.pixStatus === 'PENDING') startPixPolling();
   }
 
   function closeModal() {
@@ -927,6 +1060,7 @@
     document.body.classList.remove('tdso-modal-open');
     els.overlay.classList.remove('open');
     stopPolling();
+    stopPixPolling();
   }
 
   function refreshActiveTab() {
@@ -1705,9 +1839,41 @@
     if (!baseUrl) { setStatus('Informe a URL do servidor no Render primeiro.', 'err'); return; }
     state.url = baseUrl; writeStorage(KEY_URL, state.url);
     if (state.connected && !state.oauth[providerId]) { setStatus('Ative ' + meta.label + ' no Render definindo ' + meta.envHint + '.', 'warn'); return; }
-    var returnUrl = window.location.origin + window.location.pathname + window.location.search;
+
+    var nativeApp = isNativeApp();
+    var returnUrl = nativeApp
+      ? APP_OAUTH_RETURN_URL
+      : (window.location.origin + window.location.pathname + window.location.search);
     var startUrl = state.url + '/api/auth/oauth/' + encodeURIComponent(providerId) + '/start?return_url=' + encodeURIComponent(returnUrl);
     if (state.token) startUrl += '&link_token=' + encodeURIComponent(state.token);
+
+    if (nativeApp) {
+      setStatus('Abrindo ' + meta.label + ' no navegador do sistema...', 'info');
+      var cap = getCapacitor();
+      if (cap && cap.Plugins && cap.Plugins.Browser && typeof cap.Plugins.Browser.open === 'function') {
+        try {
+          Promise.resolve(cap.Plugins.Browser.open({ url: startUrl })).catch(function () {
+            setStatus('Não foi possível abrir o navegador do sistema. Tente novamente ou use usuário e senha.', 'err');
+          });
+          return;
+        } catch (_) {}
+      }
+      var extWin = window.open(startUrl, '_system');
+      if (!extWin) {
+        setStatus('Abra o login ' + meta.label + ' no navegador externo do celular (Chrome) para concluir.', 'warn');
+      }
+      return;
+    }
+
+    if (isAndroidWebView()) {
+      setStatus('Abrindo ' + meta.label + ' fora do WebView...', 'info');
+      var wvWin = window.open(startUrl, '_system') || window.open(startUrl, '_blank', 'noopener');
+      if (!wvWin) {
+        setStatus('O login com ' + meta.label + ' exige o navegador do sistema (Chrome). Abra este site fora do WebView ou use usuário e senha.', 'warn');
+      }
+      return;
+    }
+
     setStatus('Abrindo autenticação com ' + meta.label + '...', 'info');
     var popup = window.open(startUrl, 'tdso_oauth_' + providerId, 'width=500,height=660,menubar=no,toolbar=no,status=no');
     if (!popup) window.location.href = startUrl;
@@ -1756,15 +1922,19 @@
     ].join('') : '';
 
     var catalog = state.catalogBrl || FALLBACK_CATALOG_BRL;
+    var pixStatusLabel = state.pixStatus === 'PENDING'
+      ? 'Aguardando pagamento (PENDING) — verificação automática ativa'
+      : (state.pixStatus ? 'Status do pedido: ' + state.pixStatus : 'Aguardando confirmação do PagBank');
     var pixHtml = state.pixOrder ? [
       '<div class="tdso-pix-box">',
       '  <div style="font-weight:700;font-size:13.5px;color:#4ade80;">Pix gerado · ' + esc(state.pixOrder.label) + ' (' + esc(state.pixOrder.priceText) + ')</div>',
       state.pixOrder.qrImg ? '<img class="tdso-pix-qr" src="' + esc(state.pixOrder.qrImg) + '" alt="QR Code Pix" />' : '<div class="tdso-note">Use o código Copia e Cola abaixo.</div>',
       state.pixOrder.qrText ? '<textarea class="tdso-textarea tdso-mono" rows="3" readonly>' + esc(state.pixOrder.qrText) + '</textarea>' : '',
       '  <div class="tdso-note">Pedido: <strong>' + esc(state.pixOrder.referenceId) + '</strong></div>',
+      '  <div id="tdso-pix-status" class="tdso-note">' + esc(pixStatusLabel) + '</div>',
       '  <div class="tdso-row" style="width:100%;flex-wrap:wrap;justify-content:center;">' +
       (state.pixOrder.qrText ? '<button type="button" id="tdso-pix-copy" class="tdso-btn tdso-btn-primary tdso-btn-sm">Copiar Pix</button>' : '') +
-      '    <button type="button" id="tdso-pix-check" class="tdso-btn tdso-btn-gold tdso-btn-sm">Verificar</button>' +
+      '    <button type="button" id="tdso-pix-check" class="tdso-btn tdso-btn-gold tdso-btn-sm"' + (state.pixChecking ? ' disabled' : '') + '>Verificar</button>' +
       '    <button type="button" id="tdso-pix-close" class="tdso-btn tdso-btn-ghost tdso-btn-sm">Fechar</button></div></div>'
     ].join('') : '';
 
@@ -1825,12 +1995,13 @@
     bindAttrClick(box, 'data-pkg', createPixOrder);
     if (state.pixOrder) {
       var cp = box.querySelector('#tdso-pix-copy'); if (cp) cp.addEventListener('click', function () { copyText(state.pixOrder.qrText); });
-      box.querySelector('#tdso-pix-check').addEventListener('click', verifyPixPayment);
-      box.querySelector('#tdso-pix-close').addEventListener('click', function () { state.pixOrder = null; renderAccount(); });
+      box.querySelector('#tdso-pix-check').addEventListener('click', function () { verifyPixPayment(false); });
+      box.querySelector('#tdso-pix-close').addEventListener('click', function () { stopPixPolling(); state.pixOrder = null; state.pixStatus = ''; renderAccount(); });
     }
     if (u.isAdmin) box.querySelector('#tdso-adm-grant').addEventListener('click', doAdminGrant);
     box.querySelector('#tdso-btn-logout').addEventListener('click', function () {
-      state.token = ''; state.user = null; state.pixOrder = null; state.lastKnownEmail = '';
+      stopPixPolling();
+      state.token = ''; state.user = null; state.pixOrder = null; state.pixStatus = ''; state.lastKnownEmail = '';
       state.dmPeer = null; state.dmConversations = []; state.friends = []; state.incomingFriends = []; state.outgoingFriends = [];
       state.castleTargets = []; state.castleLogs = []; state.recentIncomingRaids = 0; state.dmUnread = 0; state.editingProfile = false;
       writeStorage(KEY_TOKEN, '');
@@ -1896,6 +2067,35 @@
       .catch(function (err) { if (!handleAuthError(err, true)) setStatus(err.message, 'err'); });
   }
 
+  function updatePixStatusText(text) {
+    var el = els.accountPanel && els.accountPanel.querySelector('#tdso-pix-status');
+    if (el) el.textContent = text;
+  }
+
+  function stopPixPolling() {
+    if (state.pixPollTimer) {
+      clearInterval(state.pixPollTimer);
+      state.pixPollTimer = null;
+    }
+  }
+
+  function startPixPolling() {
+    stopPixPolling();
+    if (!state.token || !state.pixOrder || !state.pixOrder.referenceId || state.pixOrder.referenceId === '-') return;
+    if (state.pixStatus && state.pixStatus !== 'PENDING') return;
+    state.pixPollTimer = setInterval(function () {
+      if (!state.open || !state.token || !state.pixOrder || !state.pixOrder.referenceId || state.pixOrder.referenceId === '-') {
+        stopPixPolling();
+        return;
+      }
+      if (state.pixStatus && state.pixStatus !== 'PENDING') {
+        stopPixPolling();
+        return;
+      }
+      verifyPixPayment(true);
+    }, 5000);
+  }
+
   function createPixOrder(packageId) {
     var pkg = (state.catalogBrl || FALLBACK_CATALOG_BRL)[packageId];
     if (!pkg) return;
@@ -1905,8 +2105,7 @@
     if (!customerEmail || customerEmail.indexOf('@') === -1) { setStatus('Informe um e-mail válido para gerar o Pix.', 'err'); return; }
     if (taxId.length !== 11) { setStatus('Informe um CPF válido com 11 dígitos.', 'err'); return; }
     state.lastKnownEmail = customerEmail;
-    state.lastGoldBeforePix = state.user ? Number(state.user.gold) || 0 : 0;
-    state.lastVipBeforePix = state.user ? !!state.user.vip : false;
+    stopPixPolling();
     state.busyPix = true; renderAccount();
     setStatus('Gerando cobrança Pix para ' + pkg.label + '...', 'info');
     apiFetch('/api/payments/pagbank/create', {
@@ -1922,22 +2121,77 @@
             if (lnk && lnk.href && String(lnk.rel || '').toUpperCase().indexOf('PNG') !== -1) { qrImg = lnk.href; break; }
           }
         }
-        state.pixOrder = { referenceId: data.reference_id || order.reference_id || '-', label: pkg.label, priceText: formatBRL(pkg.amountCents), qrText: qr.text || '', qrImg: qrImg };
-        setStatus('Pix gerado! Copie o código ou escaneie o QR Code.', 'ok');
+        var refId = data.reference_id || order.reference_id || '';
+        state.pixOrder = { referenceId: refId || '-', label: pkg.label, priceText: formatBRL(pkg.amountCents), qrText: qr.text || '', qrImg: qrImg };
+        state.pixStatus = refId ? 'PENDING' : '';
+        setStatus('Pix gerado! Copie o código ou escaneie o QR Code. Verificação automática ativa.', 'ok');
+        if (refId) startPixPolling();
       })
       .catch(function (err) { handleAuthError(err); setStatus(err.message, 'err'); })
       .finally(function () { state.busyPix = false; renderAccount(); });
   }
 
-  function verifyPixPayment() {
-    setStatus('Verificando pagamento...', 'info');
-    loadState(false).then(function (d) {
-      if (!d || !d.user) return;
-      if ((Number(d.user.gold) || 0) > (state.lastGoldBeforePix || 0) || (!!d.user.vip && !state.lastVipBeforePix)) {
-        setStatus('Pagamento confirmado! Ouro/VIP creditado ✅', 'ok');
-        state.pixOrder = null; renderAccount(); loadRanking(true);
-      } else setStatus('Ainda aguardando confirmação do webhook PagBank.', 'warn');
-    });
+  function verifyPixPayment(isAuto) {
+    if (!state.pixOrder || !state.pixOrder.referenceId || state.pixOrder.referenceId === '-') {
+      stopPixPolling();
+      if (!isAuto) setStatus('Nenhum pedido Pix ativo para verificar.', 'warn');
+      return Promise.resolve(false);
+    }
+    if (state.pixChecking) return Promise.resolve(false);
+    var refId = state.pixOrder.referenceId;
+    state.pixChecking = true;
+    var chkBtn = els.accountPanel && els.accountPanel.querySelector('#tdso-pix-check');
+    if (chkBtn) chkBtn.disabled = true;
+    if (!isAuto) setStatus('Verificando status do pagamento Pix...', 'info');
+
+    return apiFetch('/api/payments/pagbank/status/' + encodeURIComponent(refId), {}, 20000)
+      .then(function (data) {
+        if (!state.pixOrder || state.pixOrder.referenceId !== refId) return false;
+        var ordStatus = String((data && data.status) || '').toUpperCase();
+        state.pixStatus = ordStatus || state.pixStatus;
+
+        if (data && data.paid === true) {
+          stopPixPolling();
+          if (data.user) state.user = data.user;
+          state.pixOrder = null;
+          state.pixStatus = 'PAID';
+          setStatus('Pagamento Pix confirmado! Ouro/VIP creditado ✅', 'ok');
+          renderAccount();
+          loadState(true);
+          loadRanking(true);
+          return true;
+        }
+
+        if (!ordStatus || ordStatus === 'PENDING') {
+          state.pixStatus = 'PENDING';
+          updatePixStatusText('Aguardando pagamento (PENDING) — verificação automática ativa');
+          if (!state.pixPollTimer && state.open) startPixPolling();
+          if (!isAuto) setStatus('Pagamento ainda pendente (PENDING). Verificando automaticamente...', 'warn');
+          return false;
+        }
+
+        stopPixPolling();
+        updatePixStatusText('Status do pedido: ' + ordStatus);
+        setStatus('Pagamento não confirmado (status: ' + ordStatus + ').', 'err');
+        return false;
+      })
+      .catch(function (err) {
+        if (!state.pixOrder || state.pixOrder.referenceId !== refId) return false;
+        if (handleAuthError(err, true)) { stopPixPolling(); return false; }
+        if (err && err.status === 404) {
+          stopPixPolling();
+          updatePixStatusText('Pedido não encontrado no servidor.');
+          if (!isAuto) setStatus('Pedido Pix não encontrado no servidor.', 'err');
+          return false;
+        }
+        if (!isAuto) setStatus('Erro ao verificar Pix: ' + err.message, 'err');
+        return false;
+      })
+      .finally(function () {
+        state.pixChecking = false;
+        var btn = els.accountPanel && els.accountPanel.querySelector('#tdso-pix-check');
+        if (btn) btn.disabled = false;
+      });
   }
 
   function bindProfileClicks(container) { bindAttrClick(container, 'data-profile', openProfileSheet); }
@@ -1970,6 +2224,12 @@
   function init() {
     consumeHashReturn();
     buildUi();
+    bindNativeAppListeners();
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && state.open && state.pixOrder && state.pixStatus === 'PENDING') {
+        verifyPixPayment(true);
+      }
+    });
     if (state.pendingHashMsg) {
       var hm = state.pendingHashMsg; state.pendingHashMsg = null;
       openModal();

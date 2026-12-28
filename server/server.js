@@ -34,7 +34,18 @@ const BASE_BLOCKLIST = [
 ];
 
 const PAGBANK_TOKEN = (process.env.PAGBANK_TOKEN || '').trim();
-const PAGBANK_BASE_URL = (process.env.PAGBANK_BASE_URL || 'https://sandbox.api.pagseguro.com').trim().replace(/\/+$/, '');
+const PAGBANK_BASE_URL = (() => {
+  const raw = String(process.env.PAGBANK_BASE_URL || '').trim();
+  const match = raw.match(/https?:\/\/[^\s\]\)\"'<>]+/i);
+  const candidate = match ? match[0] : (raw || 'https://sandbox.api.pagseguro.com');
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.origin + parsed.pathname.replace(/\/orders\/?$/i, '').replace(/\/+$/, '');
+    }
+  } catch (_) {}
+  return 'https://sandbox.api.pagseguro.com';
+})();
 const PAGBANK_WEBHOOK_SECRET = (process.env.PAGBANK_WEBHOOK_SECRET || '').trim();
 const PAGBANK_WEBHOOK_URL_TOKEN = PAGBANK_WEBHOOK_SECRET
   ? crypto.createHmac('sha256', PAGBANK_WEBHOOK_SECRET).update('pagbank-webhook-url-v1').digest('hex').slice(0, 32)

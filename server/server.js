@@ -8,6 +8,10 @@ const DB_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DB_DIR, 'db.json');
 const TOKEN_SECRET = process.env.TOKEN_SECRET || crypto.randomBytes(32).toString('hex');
 
+const SUPABASE_URL = (process.env.SUPABASE_URL || '').trim().replace(/\/+$/, '');
+const SUPABASE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY || '').trim();
+const USE_SUPABASE = !!(SUPABASE_URL && SUPABASE_KEY);
+
 const ALLOWED_ORIGINS = (process.env.CORS_ORIGIN || 'https://carlossantana266-eng.github.io')
   .split(',')
   .map((s) => s.trim().replace(/\/+$/, ''))
@@ -77,6 +81,11 @@ const CATALOG_BRL = {
 };
 
 const chatRate = new Map();
+let healthCache = { checkedAt: 0, ready: !USE_SUPABASE, error: '' };
+
+function defaultResources() {
+  return { food: 1000, wood: 1000, stone: 1000, iron: 1000 };
+}
 
 function normalizeText(str) {
   return String(str || '')
@@ -99,15 +108,107 @@ function isModeratedMessage(text) {
   return false;
 }
 
-function ensureDb() {
+function timingSafeEqualStr(a, b) {
+  const ba = Buffer.from(String(a || ''));
+  const bb = Buffer.from(String(b || ''));
+  if (ba.length !== bb.length) return false;
+  return crypto.timingSafeEqual(ba, bb);
+}
+
+// ---------- Camada de Persistência (Supabase REST ou fallback local) ----------
+
+function rowToUser(row) {
+  if (!row) return null;
+  return {
+    username: String(row.username),
+    email: String(row.email || ''),
+    salt: String(row.salt || ''),
+    passwordHash: String(row.password_hash || ''),
+    authProvider: String(row.auth_provider || 'local'),
+    oauth: row.oauth && typeof row.oauth === 'object' ? row.oauth : {},
+    gold: Number(row.gold) || 0,
+    resources: row.resources && typeof row.resources === 'object' ? row.resources : defaultResources(),
+    power: Number(row.power) || 0,
+    vip: !!row.vip,
+    snapshot: row.snapshot && typeof row.snapshot === 'object' ? row.snapshot : {},
+    createdAt: Number(row.created_at) || 0
+  };
+}
+
+function userToRow(user) {
+  return {
+    username: String(user.username),
+    email: String(user.email || '').trim().toLowerCase(),
+    salt: String(user.salt || ''),
+    password_hash: String(user.passwordHash || ''),
+    auth_provider: String(user.authProvider || 'local'),
+    oauth: user.oauth && typeof user.oauth === 'object' ? user.oauth : {},
+    gold: Math.floor(Number(user.gold) || 0),
+    resources: user.resources && typeof user.resources === 'object' ? user.resources : defaultResources(),
+    power: Math.floor(Number(user.power) || 0),
+    vip: !!user.vip,
+    snapshot: user.snapshot && typeof user.snapshot === 'object' ? user.snapshot : {},
+    created_at: Number(user.createdAt) || Date.now()
+  };
+}
+
+function supabaseHeaders(extra) {
+  const headers = Object.assign({
+    apikey: SUPABASE_KEY,
+    'Content-Type': 'application/json'
+  }, extra || {});
+  if (!SUPABASE_KEY.startsWith('sb_secret_')) {
+    headers.Authorization = 'Bearer ' + SUPABASE_KEY;
+  }
+  return headers;
+}
+
+async function supabaseRequest(endpoint, options) {
+  options = options || {};
+  const init = {
+    method: options.method || 'GET',
+    headers: supabaseHeaders(options.headers),
+    signal: AbortSignal.timeout(options.timeoutMs || 10000)
+  };
+  if (options.body !== undefined) {
+    init.body = JSON.stringify(options.body);
+  }
+  let res;
+  try {
+    res = await fetch(SUPABASE_URL + endpoint, init);
+  } catch (netErr) {
+    const err = new Error('Falha ao conectar ao Supabase: ' + (netErr.message || 'erro de rede'));
+    err.status = 503;
+    err.dbError = true;
+    throw err;
+  }
+  if (res.status === 204) return null;
+  const raw = await res.text();
+  let data = null;
+  if (raw) {
+    try { data = JSON.parse(raw); } catch (_) { data = { message: raw }; }
+  }
+  if (!res.ok) {
+    const msg = (data && (data.message || data.error || data.details || data.hint)) || ('Erro Supabase HTTP ' + res.status);
+    const err = new Error(String(msg));
+    err.status = res.status;
+    err.code = data && data.code;
+    err.dbError = true;
+    throw err;
+  }
+  return data;
+}
+
+// Fallback local em arquivo JSON (usado apenas se SUPABASE_URL/KEY não estiverem definidos)
+function ensureDbFile() {
   if (!fs.existsSync(DB_DIR)) fs.mkdirSync(DB_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
     fs.writeFileSync(DB_FILE, JSON.stringify({ users: {}, chat: [], orders: {}, processedOrders: [] }, null, 2));
   }
 }
 
-function readDb() {
-  ensureDb();
+function readLocalDb() {
+  ensureDbFile();
   try {
     const d = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
     if (!d.users) d.users = {};
@@ -120,12 +221,325 @@ function readDb() {
   }
 }
 
-function writeDb(db) {
-  ensureDb();
+function writeLocalDb(db) {
+  ensureDbFile();
   const tmp = DB_FILE + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, DB_FILE);
 }
+
+const store = {
+  async checkHealth(force) {
+    if (!USE_SUPABASE) return { db: 'local-file', dbReady: true, persistent: false };
+    if (!force && Date.now() - healthCache.checkedAt < 20000) {
+      return {
+        db: 'supabase',
+        dbReady: healthCache.ready,
+        persistent: true,
+        dbError: healthCache.ready ? undefined : healthCache.error
+      };
+    }
+    try {
+      await supabaseRequest('/rest/v1/tds_users?select=username&limit=1', { timeoutMs: 4000 });
+      healthCache = { checkedAt: Date.now(), ready: true, error: '' };
+    } catch (err) {
+      healthCache = { checkedAt: Date.now(), ready: false, error: err.message || 'indisponivel' };
+    }
+    return {
+      db: 'supabase',
+      dbReady: healthCache.ready,
+      persistent: true,
+      dbError: healthCache.ready ? undefined : healthCache.error
+    };
+  },
+
+  async getUser(username) {
+    const key = String(username || '').trim().toLowerCase();
+    if (!key) return null;
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      return db.users[key] || null;
+    }
+    const rows = await supabaseRequest('/rest/v1/tds_users?select=*&username=eq.' + encodeURIComponent(key) + '&limit=1');
+    return Array.isArray(rows) && rows[0] ? rowToUser(rows[0]) : null;
+  },
+
+  async usernameExists(username) {
+    const u = await this.getUser(username);
+    return !!u;
+  },
+
+  async findUserByEmail(email) {
+    const clean = String(email || '').trim().toLowerCase();
+    if (!clean) return null;
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      return Object.values(db.users).find((u) => u && u.email && u.email.toLowerCase() === clean) || null;
+    }
+    const rows = await supabaseRequest(
+      '/rest/v1/tds_users?select=*&email=eq.' + encodeURIComponent(clean) + '&order=created_at.asc&limit=1'
+    );
+    return Array.isArray(rows) && rows[0] ? rowToUser(rows[0]) : null;
+  },
+
+  async findUserByOAuth(providerKey, providerId) {
+    const idStr = String(providerId || '');
+    if (!providerKey || !idStr) return null;
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      return Object.values(db.users).find((u) => u && u.oauth && u.oauth[providerKey] === idStr) || null;
+    }
+    const filter = JSON.stringify({ [providerKey]: idStr });
+    const rows = await supabaseRequest(
+      '/rest/v1/tds_users?select=*&oauth=cs.' + encodeURIComponent(filter) + '&limit=1'
+    );
+    return Array.isArray(rows) && rows[0] ? rowToUser(rows[0]) : null;
+  },
+
+  async createUser(userObj) {
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      if (db.users[userObj.username]) {
+        const err = new Error('Usuário já existe.');
+        err.status = 409;
+        throw err;
+      }
+      const created = Object.assign({ createdAt: Date.now() }, userObj);
+      db.users[userObj.username] = created;
+      writeLocalDb(db);
+      return created;
+    }
+    try {
+      const rows = await supabaseRequest('/rest/v1/tds_users', {
+        method: 'POST',
+        headers: { Prefer: 'return=representation' },
+        body: userToRow(userObj)
+      });
+      return Array.isArray(rows) && rows[0] ? rowToUser(rows[0]) : userObj;
+    } catch (err) {
+      if (err.status === 409 || err.code === '23505') {
+        const conflict = new Error('Usuário já existe.');
+        conflict.status = 409;
+        throw conflict;
+      }
+      throw err;
+    }
+  },
+
+  async updateUser(username, patch) {
+    const key = String(username || '').trim().toLowerCase();
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      if (!db.users[key]) return null;
+      Object.assign(db.users[key], patch);
+      writeLocalDb(db);
+      return db.users[key];
+    }
+    const rowPatch = {};
+    if (patch.email !== undefined) rowPatch.email = String(patch.email || '').trim().toLowerCase();
+    if (patch.oauth !== undefined) rowPatch.oauth = patch.oauth;
+    if (patch.vip !== undefined) rowPatch.vip = !!patch.vip;
+    if (patch.snapshot !== undefined) rowPatch.snapshot = patch.snapshot;
+    if (patch.resources !== undefined) rowPatch.resources = patch.resources;
+    if (patch.power !== undefined) rowPatch.power = Math.floor(Number(patch.power) || 0);
+    if (patch.gold !== undefined) rowPatch.gold = Math.floor(Number(patch.gold) || 0);
+
+    const rows = await supabaseRequest(
+      '/rest/v1/tds_users?username=eq.' + encodeURIComponent(key),
+      {
+        method: 'PATCH',
+        headers: { Prefer: 'return=representation' },
+        body: rowPatch
+      }
+    );
+    return Array.isArray(rows) && rows[0] ? rowToUser(rows[0]) : null;
+  },
+
+  async adjustGold(username, goldDelta, setVip, resDelta) {
+    const key = String(username || '').trim().toLowerCase();
+    const delta = Math.floor(Number(goldDelta) || 0);
+    const rDelta = Math.floor(Number(resDelta) || 0);
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      const user = db.users[key];
+      if (!user) return { status: 'not_found' };
+      if (delta < 0 && user.gold < Math.abs(delta)) return { status: 'insufficient' };
+      user.gold += delta;
+      if (setVip) user.vip = true;
+      if (rDelta > 0) {
+        if (!user.resources) user.resources = defaultResources();
+        ['food', 'wood', 'stone', 'iron'].forEach((k) => {
+          user.resources[k] = (Number(user.resources[k]) || 0) + rDelta;
+        });
+      }
+      writeLocalDb(db);
+      return { status: 'ok', user };
+    }
+    const rows = await supabaseRequest('/rest/v1/rpc/tds_adjust_gold', {
+      method: 'POST',
+      body: {
+        p_username: key,
+        p_gold_delta: delta,
+        p_set_vip: !!setVip,
+        p_res_delta: rDelta
+      }
+    });
+    if (Array.isArray(rows) && rows[0]) {
+      return { status: 'ok', user: rowToUser(rows[0]) };
+    }
+    const exists = await this.usernameExists(key);
+    return { status: exists ? 'insufficient' : 'not_found' };
+  },
+
+  async getRanking() {
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      return Object.values(db.users)
+        .map((u) => ({ username: u.username, power: u.power || 0, gold: u.gold || 0 }))
+        .sort((a, b) => b.power - a.power || b.gold - a.gold)
+        .slice(0, 20);
+    }
+    const rows = await supabaseRequest(
+      '/rest/v1/tds_users?select=username,power,gold&order=power.desc,gold.desc&limit=20'
+    );
+    return (Array.isArray(rows) ? rows : []).map((r) => ({
+      username: r.username,
+      power: Number(r.power) || 0,
+      gold: Number(r.gold) || 0
+    }));
+  },
+
+  async getChat() {
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      return db.chat.slice(-40);
+    }
+    const rows = await supabaseRequest('/rest/v1/tds_chat?select=id,username,vip,text,at&order=id.desc&limit=40');
+    return (Array.isArray(rows) ? rows : [])
+      .reverse()
+      .map((r) => ({
+        user: r.username,
+        vip: !!r.vip,
+        text: r.text,
+        at: Number(r.at) || 0
+      }));
+  },
+
+  async addChatMessage(entry) {
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      db.chat.push(entry);
+      if (db.chat.length > 80) db.chat = db.chat.slice(-80);
+      writeLocalDb(db);
+      return db.chat.slice(-40);
+    }
+    const rows = await supabaseRequest('/rest/v1/tds_chat', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: {
+        username: entry.user,
+        vip: !!entry.vip,
+        text: entry.text,
+        at: entry.at
+      }
+    });
+    const inserted = Array.isArray(rows) && rows[0] ? rows[0] : null;
+    if (inserted && inserted.id && Math.random() < 0.1) {
+      const cutoff = Number(inserted.id) - 200;
+      if (cutoff > 0) {
+        supabaseRequest('/rest/v1/tds_chat?id=lt.' + cutoff, { method: 'DELETE' }).catch(() => {});
+      }
+    }
+    return this.getChat();
+  },
+
+  async createOrder(refId, username, packageId) {
+    const now = Date.now();
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      db.orders[refId] = { username, packageId, status: 'PENDING', createdAt: now };
+      writeLocalDb(db);
+      return db.orders[refId];
+    }
+    await supabaseRequest('/rest/v1/tds_orders', {
+      method: 'POST',
+      headers: { Prefer: 'return=minimal' },
+      body: {
+        reference_id: refId,
+        username,
+        package_id: packageId,
+        status: 'PENDING',
+        created_at: now
+      }
+    });
+    return { reference_id: refId, username, packageId, status: 'PENDING', createdAt: now };
+  },
+
+  async setOrderStatus(refId, status) {
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      if (db.orders[refId]) {
+        db.orders[refId].status = status;
+        writeLocalDb(db);
+      }
+      return;
+    }
+    await supabaseRequest(
+      '/rest/v1/tds_orders?reference_id=eq.' + encodeURIComponent(refId),
+      {
+        method: 'PATCH',
+        headers: { Prefer: 'return=minimal' },
+        body: { status }
+      }
+    );
+  },
+
+  async getOrder(refId) {
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      const ord = db.orders[refId];
+      if (!ord) return null;
+      return { referenceId: refId, username: ord.username, packageId: ord.packageId, status: ord.status };
+    }
+    const rows = await supabaseRequest(
+      '/rest/v1/tds_orders?select=reference_id,username,package_id,status&reference_id=eq.' + encodeURIComponent(refId) + '&limit=1'
+    );
+    if (!Array.isArray(rows) || !rows[0]) return null;
+    return {
+      referenceId: rows[0].reference_id,
+      username: rows[0].username,
+      packageId: rows[0].package_id,
+      status: rows[0].status
+    };
+  },
+
+  async completeOrder(refId, goldAmount, grantVip) {
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      if (db.processedOrders.includes(refId)) return { status: 'duplicate' };
+      const ord = db.orders[refId];
+      if (!ord) return { status: 'not_found' };
+      if (!db.users[ord.username]) return { status: 'user_not_found' };
+      if (goldAmount > 0) db.users[ord.username].gold += goldAmount;
+      if (grantVip) db.users[ord.username].vip = true;
+      ord.status = 'PAID';
+      db.processedOrders.push(refId);
+      writeLocalDb(db);
+      return { status: 'ok', username: ord.username };
+    }
+    const res = await supabaseRequest('/rest/v1/rpc/tds_complete_order', {
+      method: 'POST',
+      body: {
+        p_reference_id: refId,
+        p_gold: Math.floor(Number(goldAmount) || 0),
+        p_vip: !!grantVip
+      }
+    });
+    return res && typeof res === 'object' ? res : { status: 'not_found' };
+  }
+};
+
+// ---------- Autenticação / Senhas / Tokens ----------
 
 function hashPassword(pw, salt) {
   const s = salt || crypto.randomBytes(16).toString('hex');
@@ -153,9 +567,7 @@ function verifySignedPayload(tok) {
   const parts = tok.trim().split('.');
   if (parts.length !== 2) return null;
   const expected = crypto.createHmac('sha256', TOKEN_SECRET).update(parts[0]).digest('base64url');
-  const b1 = Buffer.from(parts[1]);
-  const b2 = Buffer.from(expected);
-  if (b1.length !== b2.length || !crypto.timingSafeEqual(b1, b2)) return null;
+  if (!timingSafeEqualStr(parts[1], expected)) return null;
   try {
     const data = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
     if (!data || Date.now() > data.exp) return null;
@@ -259,7 +671,7 @@ function publicProfile(user) {
   };
 }
 
-function makeUniqueUsername(db, rawBase, provider) {
+async function makeUniqueUsername(rawBase, provider) {
   let base = String(rawBase || '')
     .toLowerCase()
     .normalize('NFD')
@@ -272,11 +684,11 @@ function makeUniqueUsername(db, rawBase, provider) {
   if (base.length < 3) {
     base = 'rei_' + provider.slice(0, 3);
   }
-  if (!db.users[base]) return base;
+  if (!(await store.usernameExists(base))) return base;
 
-  for (let i = 2; i <= 999; i++) {
+  for (let i = 2; i <= 25; i++) {
     const candidate = (base.slice(0, 26) + '_' + i).slice(0, 32);
-    if (!db.users[candidate]) return candidate;
+    if (!(await store.usernameExists(candidate))) return candidate;
   }
   return (base.slice(0, 22) + '_' + crypto.randomBytes(3).toString('hex')).slice(0, 32);
 }
@@ -450,10 +862,14 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
 
   try {
-    if (req.method === 'GET' && url.pathname === '/health') {
-      return sendJson(res, 200, {
+    if (req.method === 'GET' && (url.pathname === '/health' || url.pathname === '/')) {
+      const dbInfo = await store.checkHealth(url.searchParams.get('fresh') === '1');
+      const body = {
         ok: true,
         service: 'trono-de-sangue',
+        db: dbInfo.db,
+        dbReady: dbInfo.dbReady,
+        persistent: dbInfo.persistent,
         pagbankReady: !!PAGBANK_TOKEN,
         oauth: {
           google: !!(OAUTH_PROVIDERS.google.clientId && OAUTH_PROVIDERS.google.clientSecret),
@@ -461,24 +877,22 @@ const server = http.createServer(async (req, res) => {
           github: !!(OAUTH_PROVIDERS.github.clientId && OAUTH_PROVIDERS.github.clientSecret)
         },
         time: new Date().toISOString()
-      });
+      };
+      if (dbInfo.dbError) body.dbError = dbInfo.dbError;
+      return sendJson(res, 200, body);
     }
 
     if (req.method === 'GET' && url.pathname === '/api/ranking') {
-      const db = readDb();
-      const top = Object.values(db.users)
-        .map((u) => ({ username: u.username, power: u.power || 0, gold: u.gold || 0 }))
-        .sort((a, b) => b.power - a.power || b.gold - a.gold)
-        .slice(0, 20);
+      const top = await store.getRanking();
       return sendJson(res, 200, { ranking: top });
     }
 
     if (req.method === 'GET' && url.pathname === '/api/chat') {
-      const db = readDb();
-      return sendJson(res, 200, { messages: db.chat.slice(-40) });
+      const messages = await store.getChat();
+      return sendJson(res, 200, { messages });
     }
 
-    // OAuth 2.0 Start: /api/auth/oauth/:provider/start
+    // OAuth 2.0 Start
     const oauthStartMatch = req.method === 'GET' && url.pathname.match(/^\/api\/auth\/oauth\/(google|discord|github)\/start$/);
     if (oauthStartMatch) {
       const providerKey = oauthStartMatch[1];
@@ -517,7 +931,7 @@ const server = http.createServer(async (req, res) => {
       return res.end();
     }
 
-    // OAuth 2.0 Callback: /api/auth/oauth/:provider/callback
+    // OAuth 2.0 Callback
     const oauthCbMatch = req.method === 'GET' && url.pathname.match(/^\/api\/auth\/oauth\/(google|discord|github)\/callback$/);
     if (oauthCbMatch) {
       const providerKey = oauthCbMatch[1];
@@ -551,56 +965,62 @@ const server = http.createServer(async (req, res) => {
       try {
         const redirectUri = getServerBaseUrl(req) + '/api/auth/oauth/' + providerKey + '/callback';
         const profile = await fetchOAuthProfile(providerKey, code, redirectUri);
-        const db = readDb();
 
         let user = null;
         let isNew = false;
 
-        // 1. Se o jogador já estava logado e pediu para vincular a rede social
-        if (stateData.lu && db.users[stateData.lu]) {
-          user = db.users[stateData.lu];
-          if (!user.oauth) user.oauth = {};
-          user.oauth[providerKey] = profile.providerId;
-          if (!user.email && profile.email) user.email = profile.email;
-        }
-
-        // 2. Procura conta já vinculada a este providerId
-        if (!user) {
-          user = Object.values(db.users).find(
-            (u) => u && u.oauth && u.oauth[providerKey] === profile.providerId
-          ) || null;
-        }
-
-        // 3. Procura conta existente com o mesmo e-mail verificado (ex.: admin @carlosp1985)
-        if (!user && profile.email) {
-          user = Object.values(db.users).find(
-            (u) => u && u.email && u.email.toLowerCase() === profile.email
-          ) || null;
-          if (user) {
-            if (!user.oauth) user.oauth = {};
-            user.oauth[providerKey] = profile.providerId;
+        // 1. Vincular rede social à conta já logada
+        if (stateData.lu) {
+          const loggedUser = await store.getUser(stateData.lu);
+          if (loggedUser) {
+            const nextOauth = Object.assign({}, loggedUser.oauth || {}, { [providerKey]: profile.providerId });
+            const patch = { oauth: nextOauth };
+            if (!loggedUser.email && profile.email) patch.email = profile.email;
+            user = (await store.updateUser(loggedUser.username, patch)) || loggedUser;
           }
         }
 
-        // 4. Cria uma nova conta automaticamente
+        // 2. Procurar conta já vinculada ao providerId
         if (!user) {
-          const username = makeUniqueUsername(db, profile.displayName, providerKey);
-          user = {
-            username,
-            email: profile.email || '',
-            authProvider: providerKey,
-            oauth: { [providerKey]: profile.providerId },
-            gold: 500,
-            resources: { food: 1000, wood: 1000, stone: 1000, iron: 1000 },
-            power: 1000,
-            vip: false,
-            snapshot: {}
-          };
-          db.users[username] = user;
-          isNew = true;
+          user = await store.findUserByOAuth(providerKey, profile.providerId);
         }
 
-        writeDb(db);
+        // 3. Procurar conta existente pelo mesmo e-mail verificado (ex.: admin @carlosp1985)
+        if (!user && profile.email) {
+          const byEmail = await store.findUserByEmail(profile.email);
+          if (byEmail) {
+            const nextOauth = Object.assign({}, byEmail.oauth || {}, { [providerKey]: profile.providerId });
+            user = (await store.updateUser(byEmail.username, { oauth: nextOauth })) || byEmail;
+          }
+        }
+
+        // 4. Criar nova conta automaticamente
+        if (!user) {
+          for (let attempt = 0; attempt < 3 && !user; attempt++) {
+            const username = await makeUniqueUsername(profile.displayName, providerKey);
+            try {
+              user = await store.createUser({
+                username,
+                email: profile.email || '',
+                salt: '',
+                passwordHash: '',
+                authProvider: providerKey,
+                oauth: { [providerKey]: profile.providerId },
+                gold: 500,
+                resources: defaultResources(),
+                power: 1000,
+                vip: false,
+                snapshot: {},
+                createdAt: Date.now()
+              });
+              isNew = true;
+            } catch (createErr) {
+              if (createErr.status !== 409) throw createErr;
+            }
+          }
+          if (!user) throw new Error('Não foi possível criar um nome de usuário único.');
+        }
+
         const token = signToken(user.username);
         return sendHtml(res, 200, renderOAuthCallbackPage({
           ok: true,
@@ -621,7 +1041,7 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 503, { error: 'PAGBANK_WEBHOOK_SECRET não configurado.' });
       }
       const headerTok = String(req.headers['x-webhook-token'] || '');
-      if (headerTok !== PAGBANK_WEBHOOK_SECRET) {
+      if (!timingSafeEqualStr(headerTok, PAGBANK_WEBHOOK_SECRET)) {
         return sendJson(res, 401, { error: 'Webhook não autorizado.' });
       }
       const b = await readBody(req);
@@ -629,19 +1049,16 @@ const server = http.createServer(async (req, res) => {
       const paid = Array.isArray(b.charges) && b.charges.some((c) => c && c.status === 'PAID');
       if (!refId || !paid) return sendJson(res, 200, { ok: true, ignored: true });
 
-      const db = readDb();
-      if (db.processedOrders.includes(refId)) return sendJson(res, 200, { ok: true, duplicate: true });
-      const ord = db.orders[refId];
-      if (!ord || !db.users[ord.username]) return sendJson(res, 404, { error: 'Pedido não encontrado.' });
+      const ord = await store.getOrder(refId);
+      if (!ord) return sendJson(res, 404, { error: 'Pedido não encontrado.' });
+      if (ord.status === 'PAID') return sendJson(res, 200, { ok: true, duplicate: true });
 
       const pkg = CATALOG_BRL[ord.packageId];
-      if (pkg) {
-        db.users[ord.username].gold += pkg.gold;
-        if (pkg.vip) db.users[ord.username].vip = true;
+      const result = await store.completeOrder(refId, pkg ? pkg.gold : 0, !!(pkg && pkg.vip));
+      if (result.status === 'duplicate') return sendJson(res, 200, { ok: true, duplicate: true });
+      if (result.status === 'not_found' || result.status === 'user_not_found') {
+        return sendJson(res, 404, { error: 'Pedido não encontrado.' });
       }
-      ord.status = 'PAID';
-      db.processedOrders.push(refId);
-      writeDb(db);
       return sendJson(res, 200, { ok: true });
     }
 
@@ -653,25 +1070,29 @@ const server = http.createServer(async (req, res) => {
       if (!/^[a-z0-9_@.-]{3,32}$/.test(username) || password.length < 6) {
         return sendJson(res, 400, { error: 'Usuário inválido ou senha menor que 6 caracteres.' });
       }
-      const db = readDb();
-      if (db.users[username]) return sendJson(res, 409, { error: 'Usuário já existe.' });
       const { salt, hash } = hashPassword(password);
-      db.users[username] = {
-        username, email, salt, passwordHash: hash,
+      const created = await store.createUser({
+        username,
+        email,
+        salt,
+        passwordHash: hash,
+        authProvider: 'local',
+        oauth: {},
         gold: 500,
-        resources: { food: 1000, wood: 1000, stone: 1000, iron: 1000 },
-        power: 1000, vip: false, snapshot: {}
-      };
-      writeDb(db);
-      return sendJson(res, 201, { token: signToken(username), user: publicProfile(db.users[username]) });
+        resources: defaultResources(),
+        power: 1000,
+        vip: false,
+        snapshot: {},
+        createdAt: Date.now()
+      });
+      return sendJson(res, 201, { token: signToken(username), user: publicProfile(created) });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/auth/login') {
       const b = await readBody(req);
       const username = String(b.username || '').trim().toLowerCase();
       const password = String(b.password || '');
-      const db = readDb();
-      const user = db.users[username];
+      const user = await store.getUser(username);
       if (!user || !verifyPassword(password, user.salt, user.passwordHash)) {
         return sendJson(res, 401, { error: 'Usuário ou senha inválidos.' });
       }
@@ -682,8 +1103,7 @@ const server = http.createServer(async (req, res) => {
     if (!authUser) return sendJson(res, 401, { error: 'Autenticação necessária.' });
 
     if (req.method === 'GET' && url.pathname === '/api/state') {
-      const db = readDb();
-      const user = db.users[authUser];
+      const user = await store.getUser(authUser);
       if (!user) return sendJson(res, 404, { error: 'Conta não encontrada.' });
       return sendJson(res, 200, { user: publicProfile(user), snapshot: user.snapshot || {}, catalogBrl: CATALOG_BRL });
     }
@@ -697,32 +1117,26 @@ const server = http.createServer(async (req, res) => {
       if (isModeratedMessage(text)) {
         return sendJson(res, 400, { error: 'Mensagem bloqueada pela moderação automática.' });
       }
+      const u = await store.getUser(authUser);
+      if (!u) return sendJson(res, 404, { error: 'Conta não encontrada.' });
       chatRate.set(authUser, Date.now());
-      const db = readDb();
-      const u = db.users[authUser];
-      db.chat.push({
+      const messages = await store.addChatMessage({
         user: authUser,
-        vip: !!(u && (isAdminUser(u) || u.vip)),
+        vip: !!(isAdminUser(u) || u.vip),
         text,
         at: Date.now()
       });
-      if (db.chat.length > 80) db.chat = db.chat.slice(-80);
-      writeDb(db);
-      return sendJson(res, 201, { ok: true, messages: db.chat.slice(-40) });
+      return sendJson(res, 201, { ok: true, messages });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/shop/buy') {
       const b = await readBody(req);
       const item = CATALOG_GOLD[b.itemId];
       if (!item) return sendJson(res, 400, { error: 'Item inválido.' });
-      const db = readDb();
-      const user = db.users[authUser];
-      if (!user) return sendJson(res, 404, { error: 'Conta não encontrada.' });
-      if (user.gold < item.price) return sendJson(res, 400, { error: 'Ouro insuficiente.' });
-      user.gold -= item.price;
-      ['food', 'wood', 'stone', 'iron'].forEach((k) => { user.resources[k] = (user.resources[k] || 0) + item.res; });
-      writeDb(db);
-      return sendJson(res, 200, { ok: true, user: publicProfile(user) });
+      const resAdj = await store.adjustGold(authUser, -item.price, false, item.res);
+      if (resAdj.status === 'not_found') return sendJson(res, 404, { error: 'Conta não encontrada.' });
+      if (resAdj.status === 'insufficient') return sendJson(res, 400, { error: 'Ouro insuficiente.' });
+      return sendJson(res, 200, { ok: true, user: publicProfile(resAdj.user) });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/payments/pagbank/create') {
@@ -732,24 +1146,28 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       const pkg = CATALOG_BRL[b.packageId];
       if (!pkg) return sendJson(res, 400, { error: 'Pacote inválido.' });
+      const user = await store.getUser(authUser);
+      if (!user) return sendJson(res, 404, { error: 'Conta não encontrada.' });
+
+      const customerEmail = String(b.customerEmail || user.email || '').trim();
+      const taxId = String(b.taxId || '').replace(/\D/g, '');
+      if (!customerEmail || taxId.length !== 11) {
+        return sendJson(res, 400, { error: 'Informe e-mail válido e CPF (11 dígitos) para gerar Pix.' });
+      }
+
       const refId = 'TS-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex');
-      const db = readDb();
-      db.orders[refId] = { username: authUser, packageId: b.packageId, status: 'PENDING', createdAt: Date.now() };
-      writeDb(db);
+      await store.createOrder(refId, authUser, b.packageId);
 
       const payload = {
         reference_id: refId,
         customer: {
           name: String(b.customerName || authUser).slice(0, 60),
-          email: String(b.customerEmail || (db.users[authUser] && db.users[authUser].email) || '').trim(),
-          tax_id: String(b.taxId || '').replace(/\D/g, '')
+          email: customerEmail,
+          tax_id: taxId
         },
         items: [{ reference_id: b.packageId, name: pkg.label, quantity: 1, unit_amount: pkg.amountCents }],
         qr_codes: [{ amount: { value: pkg.amountCents } }]
       };
-      if (!payload.customer.email || payload.customer.tax_id.length !== 11) {
-        return sendJson(res, 400, { error: 'Informe e-mail válido e CPF (11 dígitos) para gerar Pix.' });
-      }
 
       const resp = await fetch(PAGBANK_BASE_URL + '/orders', {
         method: 'POST',
@@ -760,32 +1178,36 @@ const server = http.createServer(async (req, res) => {
         body: JSON.stringify(payload)
       });
       const data = await resp.json();
-      if (!resp.ok) return sendJson(res, 502, { error: 'Falha PagBank', detail: data });
+      if (!resp.ok) {
+        store.setOrderStatus(refId, 'FAILED').catch(() => {});
+        return sendJson(res, 502, { error: 'Falha PagBank', detail: data });
+      }
       return sendJson(res, 200, { reference_id: refId, order: data });
     }
 
     if (req.method === 'POST' && url.pathname === '/api/admin/grant') {
-      const db = readDb();
-      const user = db.users[authUser];
+      const user = await store.getUser(authUser);
       if (!user || !isAdminUser(user)) return sendJson(res, 403, { error: 'Apenas administradores.' });
       const b = await readBody(req);
       const targetName = String(b.target || authUser).trim().toLowerCase();
-      const target = db.users[targetName];
       const amount = Math.floor(Number(b.amount) || 0);
-      if (!target || amount <= 0 || amount > 10000000) {
+      if (!targetName || amount <= 0 || amount > 10000000) {
         return sendJson(res, 400, { error: 'Alvo ou quantidade inválida.' });
       }
-      target.gold += amount;
-      writeDb(db);
-      return sendJson(res, 200, { ok: true, user: publicProfile(target) });
+      const resAdj = await store.adjustGold(targetName, amount, false, 0);
+      if (resAdj.status !== 'ok') {
+        return sendJson(res, 400, { error: 'Alvo ou quantidade inválida.' });
+      }
+      return sendJson(res, 200, { ok: true, user: publicProfile(resAdj.user) });
     }
 
     return sendJson(res, 404, { error: 'Rota não encontrada.' });
   } catch (err) {
-    return sendJson(res, 400, { error: err.message || 'Erro interno.' });
+    const status = (err && err.status >= 400 && err.status < 600) ? err.status : (err && err.dbError ? 503 : 400);
+    return sendJson(res, status, { error: (err && err.message) || 'Erro interno.' });
   }
 });
 
 server.listen(PORT, () => {
-  console.log('Trono de Sangue API v2 rodando na porta ' + PORT);
+  console.log('Trono de Sangue API v3 rodando na porta ' + PORT + ' (db: ' + (USE_SUPABASE ? 'supabase' : 'local-file') + ')');
 });

@@ -527,9 +527,3 @@ body {
 .march-mini-track { width: 100%; height: 3px; background: rgba(255, 255, 255, 0.14); border-radius: 999px; overflow: hidden; }
 .march-mini-fill { height: 100%; width: 0%; background: #4ade80; transition: width 0.2s linear; }
 .march-card.attack .march-mini-fill { background: #f87171; }
-/* --- Ordem de z‑index da Cidadela (bottom → top) --- */
-#citadel-map { position: relative; overflow: hidden; isolation: isolate; }
-.citadel-layer-bg { z-index: 0; }                /* Fundo/mapa realista */
-.citadel-layer-buildings { z-index: 10; }       /* Edifícios fixos */
-#citadel-fx-canvas { z-index: 25; }             /* Canvas FX/heróis – clearRect afeta só aqui */
-.citadel-layer-labels, .citadel-layer-

@@ -1,5 +1,6 @@
 (() => {
   const SAVE_KEY = 'trono_de_sangue_v2';
+  const MAX_BUILDING_LV = 50;
 
   const BUILDINGS = {
     fortaleza: {
@@ -1406,9 +1407,27 @@
     );
   }
 
+  function formatDuration(secs) {
+    const s = Math.max(0, Math.floor(secs));
+    if (s < 60) return `${s}s`;
+    const m = Math.floor(s / 60);
+    const remS = s % 60;
+    if (m < 60) return remS > 0 ? `${m}m ${remS}s` : `${m}m`;
+    const h = Math.floor(m / 60);
+    const remM = m % 60;
+    return remM > 0 ? `${h}h ${remM}m` : `${h}h`;
+  }
+
   function getUpgradeCost(id) {
     const lv = state.levels[id];
-    const mult = Math.pow(1.45, lv - 1);
+    let mult;
+    if (lv <= 15) {
+      mult = Math.pow(1.45, lv - 1);
+    } else if (lv <= 30) {
+      mult = Math.pow(1.45, 14) * Math.pow(1.18, lv - 15);
+    } else {
+      mult = Math.pow(1.45, 14) * Math.pow(1.18, 15) * Math.pow(1.10, lv - 30);
+    }
     const base = BUILDINGS[id].baseCost;
     return {
       food: Math.round(base.food * mult),
@@ -1419,7 +1438,16 @@
   }
 
   function getUpgradeTime(id) {
-    const raw = BUILDINGS[id].baseTime * Math.pow(1.3, state.levels[id] - 1);
+    const lv = state.levels[id];
+    let timeMult;
+    if (lv <= 15) {
+      timeMult = Math.pow(1.3, lv - 1);
+    } else if (lv <= 30) {
+      timeMult = Math.pow(1.3, 14) * Math.pow(1.1, lv - 15);
+    } else {
+      timeMult = Math.pow(1.3, 14) * Math.pow(1.1, 15) * Math.pow(1.05, lv - 30);
+    }
+    const raw = BUILDINGS[id].baseTime * timeMult;
     const techRed = Math.max(0.5, 1 - (state.techs.engineering || 0) * 0.1);
     return Math.max(2, Math.round(raw * techRed));
   }
@@ -1482,7 +1510,7 @@
     if (state.buildQueue) {
       const secs = Math.max(0, Math.ceil((state.buildQueue.endsAt - Date.now()) / 1000));
       const bName = BUILDINGS[state.buildQueue.id].name.split(' ')[0];
-      queueEl.textContent = `Obra: ${bName} (${secs}s)`;
+      queueEl.textContent = `Obra: ${bName} (${formatDuration(secs)})`;
     } else {
       queueEl.textContent = 'Obras: 0/1';
     }
@@ -1520,7 +1548,7 @@
       const secs = Math.max(0, Math.ceil((state.buildQueue.endsAt - now) / 1000));
       const targetLv = state.levels[state.buildQueue.id] + 1;
       progTitle.textContent = `Construindo: ${BUILDINGS[state.buildQueue.id].name} (Nv.${targetLv})`;
-      progTime.textContent = `${secs}s`;
+      progTime.textContent = formatDuration(secs);
       progFill.style.width = `${pct}%`;
       speedupBar.hidden = false;
     } else {
@@ -1550,7 +1578,7 @@
   function checkBuildCompletion() {
     if (state.buildQueue && Date.now() >= state.buildQueue.endsAt) {
       const doneId = state.buildQueue.id;
-      state.levels[doneId] = Math.min(15, state.levels[doneId] + 1);
+      state.levels[doneId] = Math.min(MAX_BUILDING_LV, state.levels[doneId] + 1);
       state.buildQueue = null;
       sfx.done();
       spawnFloatText(`Nv.${state.levels[doneId]}!`, BUILDINGS[doneId].pos.x, BUILDINGS[doneId].pos.y, '#fde047');
@@ -1582,11 +1610,11 @@
     const lv = state.levels[id];
     const cost = getUpgradeCost(id);
     const time = getUpgradeTime(id);
-    const isMax = lv >= 15;
+    const isMax = lv >= MAX_BUILDING_LV;
     const blockedByCastle = id !== 'fortaleza' && lv >= state.levels.fortaleza;
 
     document.getElementById('sheet-title').textContent = def.name;
-    document.getElementById('sheet-level').textContent = `Nv. ${lv} / 15`;
+    document.getElementById('sheet-level').textContent = `Nv. ${lv} / ${MAX_BUILDING_LV}`;
     document.getElementById('sheet-desc').textContent = def.desc;
 
     document.getElementById('sheet-stats').innerHTML = `
@@ -1596,8 +1624,8 @@
 
     document.getElementById('sheet-costs').innerHTML = isMax
       ? '<strong>Nível máximo atingido!</strong>'
-      : `<div style="margin-bottom:4px;"><strong>Custo Nv.${lv + 1}</strong> • Tempo: ${time}s</div>
-         <div>Comida: ${cost.food} • Madeira: ${cost.wood} • Pedra: ${cost.stone} • Ferro: ${cost.iron}</div>`;
+      : `<div style="margin-bottom:4px;"><strong>Custo Nv.${lv + 1}</strong> • Tempo: ${formatDuration(time)}</div>
+         <div>Comida: ${cost.food.toLocaleString('pt-BR')} • Madeira: ${cost.wood.toLocaleString('pt-BR')} • Pedra: ${cost.stone.toLocaleString('pt-BR')} • Ferro: ${cost.iron.toLocaleString('pt-BR')}</div>`;
 
     const btn = document.getElementById('sheet-upgrade');
     if (isMax) { btn.textContent = 'Nível Máximo'; btn.disabled = true; }
@@ -1746,7 +1774,7 @@
     const id = selectedBuilding;
     const lv = state.levels[id];
     const cost = getUpgradeCost(id);
-    if (lv >= 15 || !canAfford(cost)) { sfx.error(); return; }
+    if (lv >= MAX_BUILDING_LV || !canAfford(cost)) { sfx.error(); return; }
 
     state.resources.food -= cost.food;
     state.resources.wood -= cost.wood;

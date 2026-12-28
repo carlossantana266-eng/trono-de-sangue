@@ -13,6 +13,7 @@ const entries = [
   'loja-extra.js',
   'reino-expansao.js',
   'cronicas-pack.js',
+  'salvage-system.js',
   'online-client.js',
   'manifest.json',
   'sw.js',

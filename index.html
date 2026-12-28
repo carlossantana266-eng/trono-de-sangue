@@ -268,11 +268,18 @@
     </button>
   </nav>
 
-      <script src="game.js?v=15"></script>
+        <script src="game.js?v=15"></script>
   <script src="admin.js?v=2"></script>
   <script src="extras.js?v=2"></script>
   <script src="loja-extra.js?v=1"></script>
+  <script src="reino-expansao.js?v=1"></script>
+  <script>
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    }
+  </script>
 </body>
 </html>
+
 
 

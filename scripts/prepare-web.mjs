@@ -14,6 +14,7 @@ const entries = [
   'reino-expansao.js',
   'cronicas-pack.js',
   'salvage-system.js',
+  'salvage-combat.js',
   'online-client.js',
   'manifest.json',
   'sw.js',

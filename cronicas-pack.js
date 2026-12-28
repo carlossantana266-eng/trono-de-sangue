@@ -721,25 +721,26 @@
 
   function positionBtn() {
     if (!openBtn) return;
+    const dock = document.getElementById('ts-bottom-dock');
+    if (dock && openBtn.parentElement === dock) {
+      openBtn.style.right = '';
+      openBtn.style.bottom = '';
+      openBtn.style.left = '';
+      return;
+    }
+    openBtn.style.bottom = '';
     const rx = document.getElementById('ts-rx-btn');
     const ex = document.getElementById('ts-extras-btn');
-    const adm = document.getElementById('ts-admin-btn');
     if (rx) {
       const rr = rx.getBoundingClientRect();
-      const ar = adm ? adm.getBoundingClientRect() : { right: 0 };
       if (rr.width > 10) {
-        const spaceLeft = rr.left - ar.right;
-        if (spaceLeft >= 92) {
-          openBtn.style.right = Math.ceil(window.innerWidth - rr.left + 5) + 'px';
-          openBtn.style.bottom = Math.ceil(window.innerHeight - rr.bottom) + 'px';
-          return;
-        }
+        openBtn.style.right = Math.ceil(window.innerWidth - rr.left + 6) + 'px';
+        return;
       }
     }
     if (ex) {
       const er = ex.getBoundingClientRect();
-      openBtn.style.right = Math.ceil(window.innerWidth - er.right) + 'px';
-      openBtn.style.bottom = Math.ceil(window.innerHeight - er.top + 5) + 'px';
+      openBtn.style.right = Math.ceil(window.innerWidth - er.left + 84) + 'px';
     }
   }
 

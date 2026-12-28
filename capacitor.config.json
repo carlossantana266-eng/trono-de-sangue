@@ -1,0 +1,16 @@
+{
+  "appId": "br.com.tronodesangue.app",
+  "appName": "Trono de Sangue",
+  "webDir": "www",
+  "server": {
+    "url": "https://carlossantana266-eng.github.io/trono-de-sangue/",
+    "androidScheme": "https",
+    "cleartext": false,
+    "allowNavigation": [
+      "carlossantana266-eng.github.io"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false
+  }
+}

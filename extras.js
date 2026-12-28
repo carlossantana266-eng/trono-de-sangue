@@ -348,27 +348,59 @@
     else layer.style.background = 'linear-gradient(180deg, rgba(255,242,190,.06) 0%, rgba(255,242,190,0) 100%)';
   }
 
+  function syncActiveTabClass() {
+    const worldTab = document.getElementById('tab-world');
+    document.body.classList.toggle('ts-tab-world', !!(worldTab && worldTab.classList.contains('active')));
+  }
+
+  function adoptDockButtons() {
+    const dockBar = document.getElementById('ts-bottom-dock');
+    if (!dockBar) return;
+    const ordered = [
+      document.getElementById('ts-cr-btn'),
+      document.getElementById('ts-rx-btn'),
+      document.getElementById('ts-extras-dock')
+    ].filter(Boolean);
+    let changed = false;
+    for (let i = 0; i < ordered.length; i++) {
+      if (ordered[i].parentElement !== dockBar || dockBar.children[i] !== ordered[i]) {
+        changed = true;
+        break;
+      }
+    }
+    if (changed) {
+      ordered.forEach((el) => dockBar.appendChild(el));
+    }
+  }
+
   function applyDockClearance() {
+    syncActiveTabClass();
+    adoptDockButtons();
+
     const nav = document.querySelector('.hud-bottom');
-    let navH = 68;
+    let navH = 64;
     if (nav) {
       const r = nav.getBoundingClientRect();
       const dist = Math.ceil(window.innerHeight - r.top);
-      if (dist > 30 && dist < 140) navH = dist;
+      if (dist > 30 && dist < 160) navH = dist;
       else if (r.height > 20) navH = Math.ceil(r.height);
     }
-    const dockBottom = navH + 5;
+    const dockBottom = navH + 6;
+    document.documentElement.style.setProperty('--ts-nav-h', navH + 'px');
     document.documentElement.style.setProperty('--ts-dock-bottom', dockBottom + 'px');
 
-    const needPad = dockBottom + 42;
+    const dockBar = document.getElementById('ts-bottom-dock');
+    const dockH = dockBar ? Math.max(36, Math.ceil(dockBar.getBoundingClientRect().height)) : 40;
+    const needPad = navH + dockH + 24;
+    document.documentElement.style.setProperty('--ts-main-pad-bottom', needPad + 'px');
+
     let scroller = document.querySelector('main, .app, #app, .game-container');
     if (!scroller && nav && nav.previousElementSibling) {
       const ov = getComputedStyle(nav.previousElementSibling).overflowY;
       if (ov === 'auto' || ov === 'scroll') scroller = nav.previousElementSibling;
     }
     if (scroller) {
-      const cur = parseFloat(getComputedStyle(scroller).paddingBottom) || 0;
-      if (cur < needPad) scroller.style.paddingBottom = needPad + 'px';
+      if (scroller.style.paddingBottom) scroller.style.paddingBottom = '';
     } else {
       const bodyPad = parseFloat(getComputedStyle(document.body).paddingBottom) || 0;
       let spacer = document.getElementById('ts-dock-spacer');
@@ -469,10 +501,16 @@
     document.body.appendChild(dayNightLayer);
     applyTheme(dayNightLayer);
 
+    const bottomDock = document.createElement('div');
+    bottomDock.id = 'ts-bottom-dock';
+    bottomDock.setAttribute('role', 'toolbar');
+    bottomDock.setAttribute('aria-label', 'Atalhos do reino');
+
     const dock = document.createElement('div');
     dock.id = 'ts-extras-dock';
     dock.innerHTML = `<button type="button" class="ts-dock-btn" id="ts-extras-btn">🎁 Extras <span id="ts-extras-badge"></span></button>`;
-    document.body.appendChild(dock);
+    bottomDock.appendChild(dock);
+    document.body.appendChild(bottomDock);
 
     const openBtn = dock.querySelector('#ts-extras-btn');
     const badgeEl = dock.querySelector('#ts-extras-badge');
@@ -918,12 +956,12 @@
     document.addEventListener('pointerdown', () => { ensureAudio(); }, { once: true, passive: true });
     document.addEventListener('click', (e) => {
       const t = e.target;
-      if (!t || !t.closest || t.closest('#ts-extras-overlay, #ts-extras-dock, #ts-offline-overlay, #ts-admin-overlay, #ts-admin-btn, #ts-le-modal, #ts-le-fab, #ts-le-embedded, #ts-rx-overlay, #ts-rx-btn')) return;
+      if (!t || !t.closest || t.closest('#ts-extras-overlay, #ts-extras-dock, #ts-bottom-dock, #ts-offline-overlay, #ts-admin-overlay, #ts-admin-btn, #ts-le-modal, #ts-le-fab, #ts-le-embedded, #ts-rx-overlay, #ts-rx-btn, #ts-cr-overlay, #ts-cr-btn')) return;
       const btn = t.closest('button, .nav-btn, [role="button"]');
       if (!btn) return;
       const txt = (btn.textContent || '') + ' ' + (btn.className || '');
       extras.stats.clicks += 1;
-      if (btn.classList && btn.classList.contains('nav-btn')) { playSfx('tap'); vibrate(10); scheduleBadgeSync(); }
+      if (btn.classList && btn.classList.contains('nav-btn')) { playSfx('tap'); vibrate(10); scheduleBadgeSync(); setTimeout(applyDockClearance, 0); }
       else if (/comprar|buy|loja|adquirir|ba[uú]|pacote|invocar/i.test(txt)) { playSfx('coin'); vibrate(25); extras.stats.buys += 1; }
       else if (/melhorar|evoluir|construir|subir|forjar|upgrade|build/i.test(txt)) { playSfx('hammer'); vibrate(30); extras.stats.builds += 1; }
       else if (/atacar|marchar|explorar|coletar|batalha|expedi/i.test(txt)) { playSfx('horn'); vibrate(35); extras.stats.battles += 1; }
@@ -976,12 +1014,25 @@
     });
 
     if (typeof MutationObserver !== 'undefined') {
-      const mo = new MutationObserver(() => scheduleBadgeSync());
+      const mo = new MutationObserver(() => {
+        scheduleBadgeSync();
+        const cr = document.getElementById('ts-cr-btn');
+        const rx = document.getElementById('ts-rx-btn');
+        if ((cr && cr.parentElement !== bottomDock) || (rx && rx.parentElement !== bottomDock)) {
+          applyDockClearance();
+        }
+      });
       mo.observe(document.body, { childList: true, subtree: true });
+      const worldTab = document.getElementById('tab-world');
+      if (worldTab) {
+        const tabMo = new MutationObserver(() => applyDockClearance());
+        tabMo.observe(worldTab, { attributes: true, attributeFilter: ['class'] });
+      }
     }
 
     applyDockClearance();
-    setTimeout(() => { applyDockClearance(); syncNativeHeroBadges(); }, 350);
+    setTimeout(() => { applyDockClearance(); syncNativeHeroBadges(); }, 150);
+    setTimeout(() => { applyDockClearance(); syncNativeHeroBadges(); }, 450);
     window.addEventListener('resize', applyDockClearance);
     renderAll();
   }

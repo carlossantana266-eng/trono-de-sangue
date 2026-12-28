@@ -121,11 +121,36 @@ const COLLECT_CAP_HOURS = 24;
 const MAX_GARRISON = 50000;
 const MAX_REINFORCE_GOLD = 10000;
 
+const CASTLE_WALL_MAX = 20;
+const CASTLE_WALL_DEF_PCT_PER_LVL = 5;
+const CASTLE_WALL_POWER_BONUS = 40;
+const CASTLE_RECOVERY_SHIELD_MS = 30 * 60 * 1000;
+const CASTLE_ATTACK_COOLDOWN_MS = 30 * 1000;
+const CASTLE_PAIR_COOLDOWN_MS = 10 * 60 * 1000;
+const CASTLE_LOOT_GOLD_PCT = 0.10;
+const CASTLE_LOOT_GOLD_CAP = 1500;
+const CASTLE_LOOT_RES_PCT = 0.15;
+const CASTLE_LOOT_RES_CAP = 2000;
+const CASTLE_DEFENSE_TROPHY_GOLD = 50;
+
+const CASTLE_SHIELDS = {
+  shield_2h:  { label: 'Escudo 2 horas',  durationMs: 2  * 3600 * 1000, price: 200 },
+  shield_6h:  { label: 'Escudo 6 horas',  durationMs: 6  * 3600 * 1000, price: 500 },
+  shield_24h: { label: 'Escudo 24 horas', durationMs: 24 * 3600 * 1000, price: 1500 }
+};
+
+function wallUpgradeCost(level) {
+  const lvl = Math.max(1, Math.min(CASTLE_WALL_MAX, Math.floor(Number(level) || 1)));
+  return lvl * 350;
+}
+
 const chatRate = new Map();
 const dmRate = new Map();
 const attackRate = new Map();
+const castleAttackRate = new Map();
+const castlePairRate = new Map();
 const lastSeenTouch = new Map();
-let healthCache = { checkedAt: 0, ready: !USE_SUPABASE, v4Ready: !USE_SUPABASE, error: '' };
+let healthCache = { checkedAt: 0, ready: !USE_SUPABASE, v4Ready: !USE_SUPABASE, v5Ready: !USE_SUPABASE, error: '' };
 
 function defaultResources() {
   return { food: 1000, wood: 1000, stone: 1000, iron: 1000 };
@@ -233,7 +258,11 @@ function rowToUser(row) {
     frameColor: String(row.frame_color || '#38bdf8'),
     wins: Number(row.wins) || 0,
     losses: Number(row.losses) || 0,
-    lastSeen: Number(row.last_seen) || 0
+    lastSeen: Number(row.last_seen) || 0,
+    castleShieldUntil: Number(row.castle_shield_until) || 0,
+    castleWallLevel: Math.max(1, Math.min(CASTLE_WALL_MAX, Number(row.castle_wall_level) || 1)),
+    lastAttackedAt: Number(row.last_attacked_at) || 0,
+    lastAttackedBy: String(row.last_attacked_by || '')
   };
 }
 
@@ -259,7 +288,11 @@ function userToRow(user) {
     frame_color: String(user.frameColor || '#38bdf8'),
     wins: Math.floor(Number(user.wins) || 0),
     losses: Math.floor(Number(user.losses) || 0),
-    last_seen: Number(user.lastSeen) || Date.now()
+    last_seen: Number(user.lastSeen) || Date.now(),
+    castle_shield_until: Number(user.castleShieldUntil) || 0,
+    castle_wall_level: Math.max(1, Math.min(CASTLE_WALL_MAX, Math.floor(Number(user.castleWallLevel) || 1))),
+    last_attacked_at: Number(user.lastAttackedAt) || 0,
+    last_attacked_by: String(user.lastAttackedBy || '')
   };
 }
 
@@ -295,6 +328,25 @@ function rowToBattle(r) {
     defenderPower: Number(r.defender_power) || 0,
     winner: String(r.winner || ''),
     goldReward: Number(r.gold_reward) || 0,
+    at: Number(r.at) || 0
+  };
+}
+
+function rowToCastleAttack(r) {
+  return {
+    id: Number(r.id) || 0,
+    attacker: String(r.attacker || ''),
+    defender: String(r.defender || ''),
+    attackerPower: Number(r.attacker_power) || 0,
+    defenderPower: Number(r.defender_power) || 0,
+    wallLevel: Math.max(1, Number(r.wall_level) || 1),
+    reinforceGold: Number(r.reinforce_gold) || 0,
+    winner: String(r.winner || ''),
+    lootGold: Number(r.loot_gold) || 0,
+    lootFood: Number(r.loot_food) || 0,
+    lootWood: Number(r.loot_wood) || 0,
+    lootStone: Number(r.loot_stone) || 0,
+    lootIron: Number(r.loot_iron) || 0,
     at: Number(r.at) || 0
   };
 }
@@ -339,10 +391,10 @@ async function supabaseRequest(endpoint, options) {
     let msg = (data && (data.message || data.error || data.details || data.hint)) || ('Erro Supabase HTTP ' + res.status);
     const code = data && data.code;
     if (
-      (code === '42P01' || code === '42703' || code === 'PGRST204' || code === 'PGRST205') &&
-      /(tds_friends|tds_dm|tds_territories|tds_battles|display_name|avatar_url|clan_tag|frame_color|last_seen)/i.test(String(msg))
+      (code === '42P01' || code === '42703' || code === 'PGRST202' || code === 'PGRST204' || code === 'PGRST205') &&
+      /(tds_friends|tds_dm|tds_territories|tds_battles|tds_castle_attacks|tds_apply_castle_raid_victory|display_name|avatar_url|clan_tag|frame_color|last_seen|castle_shield_until|castle_wall_level|last_attacked)/i.test(String(msg))
     ) {
-      msg = 'Execute o script supabase-v4.sql no SQL Editor do Supabase para ativar este recurso.';
+      msg = 'Execute o script supabase-v5.sql no SQL Editor do Supabase para ativar este recurso.';
     }
     const err = new Error(String(msg));
     err.status = res.status;
@@ -376,7 +428,9 @@ function ensureDbFile() {
       dmSeq: 0,
       territories: defaultLocalTerritories(),
       battles: [],
-      battleSeq: 0
+      battleSeq: 0,
+      castleAttacks: [],
+      castleAttackSeq: 0
     }, null, 2));
   }
 }
@@ -395,11 +449,14 @@ function readLocalDb() {
     if (!Array.isArray(d.territories) || !d.territories.length) d.territories = defaultLocalTerritories();
     if (!Array.isArray(d.battles)) d.battles = [];
     if (!d.battleSeq) d.battleSeq = d.battles.length;
+    if (!Array.isArray(d.castleAttacks)) d.castleAttacks = [];
+    if (!d.castleAttackSeq) d.castleAttackSeq = d.castleAttacks.length;
     return d;
   } catch (_) {
     return {
       users: {}, chat: [], orders: {}, processedOrders: [],
-      friends: [], dm: [], dmSeq: 0, territories: defaultLocalTerritories(), battles: [], battleSeq: 0
+      friends: [], dm: [], dmSeq: 0, territories: defaultLocalTerritories(), battles: [], battleSeq: 0,
+      castleAttacks: [], castleAttackSeq: 0
     };
   }
 }
@@ -413,18 +470,20 @@ function writeLocalDb(db) {
 
 const store = {
   async checkHealth(force) {
-    if (!USE_SUPABASE) return { db: 'local-file', dbReady: true, v4Ready: true, persistent: false };
+    if (!USE_SUPABASE) return { db: 'local-file', dbReady: true, v4Ready: true, v5Ready: true, persistent: false };
     if (!force && Date.now() - healthCache.checkedAt < 20000) {
       return {
         db: 'supabase',
         dbReady: healthCache.ready,
         v4Ready: healthCache.v4Ready,
+        v5Ready: healthCache.v5Ready,
         persistent: true,
         dbError: healthCache.ready ? undefined : healthCache.error
       };
     }
     let ready = false;
     let v4Ready = false;
+    let v5Ready = false;
     let errText = '';
     try {
       await supabaseRequest('/rest/v1/tds_users?select=username&limit=1', { timeoutMs: 4000 });
@@ -436,15 +495,25 @@ const store = {
       } catch (_) {
         v4Ready = false;
       }
+      if (v4Ready) {
+        try {
+          await supabaseRequest('/rest/v1/tds_castle_attacks?select=id&limit=1', { timeoutMs: 3000 });
+          await supabaseRequest('/rest/v1/tds_users?select=username,castle_wall_level,castle_shield_until&limit=1', { timeoutMs: 3000 });
+          v5Ready = true;
+        } catch (_) {
+          v5Ready = false;
+        }
+      }
     } catch (err) {
       ready = false;
       errText = err.message || 'indisponivel';
     }
-    healthCache = { checkedAt: Date.now(), ready, v4Ready, error: errText };
+    healthCache = { checkedAt: Date.now(), ready, v4Ready, v5Ready, error: errText };
     return {
       db: 'supabase',
       dbReady: ready,
       v4Ready,
+      v5Ready,
       persistent: true,
       dbError: ready ? undefined : errText
     };
@@ -471,10 +540,14 @@ const store = {
       return map;
     }
     const inList = unique.slice(0, 100).map(pgQuote).join(',');
-    const sel = 'username,email,gold,power,vip,display_name,bio,avatar,avatar_url,clan_tag,frame_color,wins,losses,last_seen,created_at';
-    const rows = await supabaseRequest(
-      '/rest/v1/tds_users?select=' + sel + '&username=in.(' + encodeURIComponent(inList) + ')'
-    );
+    const sel = 'username,email,gold,power,vip,display_name,bio,avatar,avatar_url,clan_tag,frame_color,wins,losses,last_seen,created_at,castle_shield_until,castle_wall_level,last_attacked_at,last_attacked_by';
+    let rows;
+    try {
+      rows = await supabaseRequest('/rest/v1/tds_users?select=' + sel + '&username=in.(' + encodeURIComponent(inList) + ')');
+    } catch (_) {
+      const selBasic = 'username,email,gold,power,vip,display_name,bio,avatar,avatar_url,clan_tag,frame_color,wins,losses,last_seen,created_at';
+      rows = await supabaseRequest('/rest/v1/tds_users?select=' + selBasic + '&username=in.(' + encodeURIComponent(inList) + ')');
+    }
     if (Array.isArray(rows)) {
       rows.forEach((r) => {
         const u = rowToUser(r);
@@ -560,7 +633,11 @@ const store = {
       frameColor: '#38bdf8',
       wins: 0,
       losses: 0,
-      lastSeen: Date.now()
+      lastSeen: Date.now(),
+      castleShieldUntil: 0,
+      castleWallLevel: 1,
+      lastAttackedAt: 0,
+      lastAttackedBy: ''
     }, userObj);
     if (!USE_SUPABASE) {
       const db = readLocalDb();
@@ -598,6 +675,10 @@ const store = {
         delete basic.wins;
         delete basic.losses;
         delete basic.last_seen;
+        delete basic.castle_shield_until;
+        delete basic.castle_wall_level;
+        delete basic.last_attacked_at;
+        delete basic.last_attacked_by;
         const rows2 = await supabaseRequest('/rest/v1/tds_users', {
           method: 'POST',
           headers: { Prefer: 'return=representation' },
@@ -635,6 +716,10 @@ const store = {
     if (patch.wins !== undefined) rowPatch.wins = Math.floor(Number(patch.wins) || 0);
     if (patch.losses !== undefined) rowPatch.losses = Math.floor(Number(patch.losses) || 0);
     if (patch.lastSeen !== undefined) rowPatch.last_seen = Number(patch.lastSeen) || Date.now();
+    if (patch.castleShieldUntil !== undefined) rowPatch.castle_shield_until = Math.max(0, Math.floor(Number(patch.castleShieldUntil) || 0));
+    if (patch.castleWallLevel !== undefined) rowPatch.castle_wall_level = Math.max(1, Math.min(CASTLE_WALL_MAX, Math.floor(Number(patch.castleWallLevel) || 1)));
+    if (patch.lastAttackedAt !== undefined) rowPatch.last_attacked_at = Math.max(0, Math.floor(Number(patch.lastAttackedAt) || 0));
+    if (patch.lastAttackedBy !== undefined) rowPatch.last_attacked_by = String(patch.lastAttackedBy || '');
 
     const rows = await supabaseRequest(
       '/rest/v1/tds_users?username=eq.' + encodeURIComponent(key),
@@ -703,7 +788,7 @@ const store = {
     } else {
       try {
         const raw = await supabaseRequest(
-          '/rest/v1/tds_users?select=username,email,power,gold,vip,display_name,avatar,avatar_url,clan_tag,frame_color,wins,losses,last_seen&order=power.desc,gold.desc&limit=20'
+          '/rest/v1/tds_users?select=username,email,power,gold,vip,display_name,avatar,avatar_url,clan_tag,frame_color,wins,losses,last_seen,castle_shield_until,castle_wall_level&order=power.desc,gold.desc&limit=20'
         );
         rows = Array.isArray(raw) ? raw.map(rowToUser) : [];
       } catch (_) {
@@ -1195,6 +1280,173 @@ const store = {
     return Array.isArray(rows) ? rows.map(rowToBattle) : [];
   },
 
+  // ---------- Ataque entre Castelos (PvP) ----------
+  async getCastleTargets(excludeUsername) {
+    const me = String(excludeUsername || '').trim().toLowerCase();
+    let rows = [];
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      rows = Object.values(db.users)
+        .filter((u) => u && u.username !== me)
+        .sort((a, b) => (b.power || 0) - (a.power || 0))
+        .slice(0, 40);
+    } else {
+      const sel = 'username,email,gold,resources,power,vip,display_name,bio,avatar,avatar_url,clan_tag,frame_color,wins,losses,last_seen,created_at,castle_shield_until,castle_wall_level,last_attacked_at,last_attacked_by';
+      const raw = await supabaseRequest(
+        '/rest/v1/tds_users?select=' + sel + '&username=neq.' + encodeURIComponent(me) + '&order=power.desc,gold.desc&limit=40'
+      );
+      rows = Array.isArray(raw) ? raw.map(rowToUser) : [];
+    }
+    return rows;
+  },
+
+  async applyCastleRaidVictory(attackerName, defenderName, now) {
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      const atk = db.users[attackerName];
+      const def = db.users[defenderName];
+      if (!atk) return { status: 'attacker_not_found' };
+      if (!def) return { status: 'defender_not_found' };
+      if (Number(def.castleShieldUntil || 0) > now) {
+        return { status: 'shielded', shieldUntil: Number(def.castleShieldUntil) };
+      }
+      if (!def.resources) def.resources = defaultResources();
+      if (!atk.resources) atk.resources = defaultResources();
+      const lootGold = Math.min(CASTLE_LOOT_GOLD_CAP, Math.max(0, Math.floor((Number(def.gold) || 0) * CASTLE_LOOT_GOLD_PCT)));
+      const lootFood = Math.min(CASTLE_LOOT_RES_CAP, Math.max(0, Math.floor((Number(def.resources.food) || 0) * CASTLE_LOOT_RES_PCT)));
+      const lootWood = Math.min(CASTLE_LOOT_RES_CAP, Math.max(0, Math.floor((Number(def.resources.wood) || 0) * CASTLE_LOOT_RES_PCT)));
+      const lootStone = Math.min(CASTLE_LOOT_RES_CAP, Math.max(0, Math.floor((Number(def.resources.stone) || 0) * CASTLE_LOOT_RES_PCT)));
+      const lootIron = Math.min(CASTLE_LOOT_RES_CAP, Math.max(0, Math.floor((Number(def.resources.iron) || 0) * CASTLE_LOOT_RES_PCT)));
+      const powerGain = Math.max(10, Math.min(60, Math.round(Math.max(0, Number(def.power) || 0) * 0.02)));
+
+      def.gold = Math.max(0, (Number(def.gold) || 0) - lootGold);
+      def.resources.food = Math.max(0, (Number(def.resources.food) || 0) - lootFood);
+      def.resources.wood = Math.max(0, (Number(def.resources.wood) || 0) - lootWood);
+      def.resources.stone = Math.max(0, (Number(def.resources.stone) || 0) - lootStone);
+      def.resources.iron = Math.max(0, (Number(def.resources.iron) || 0) - lootIron);
+      def.losses = (Number(def.losses) || 0) + 1;
+      def.castleShieldUntil = now + CASTLE_RECOVERY_SHIELD_MS;
+      def.lastAttackedAt = now;
+      def.lastAttackedBy = attackerName;
+
+      atk.gold = (Number(atk.gold) || 0) + lootGold;
+      atk.resources.food = (Number(atk.resources.food) || 0) + lootFood;
+      atk.resources.wood = (Number(atk.resources.wood) || 0) + lootWood;
+      atk.resources.stone = (Number(atk.resources.stone) || 0) + lootStone;
+      atk.resources.iron = (Number(atk.resources.iron) || 0) + lootIron;
+      atk.wins = (Number(atk.wins) || 0) + 1;
+      atk.power = (Number(atk.power) || 0) + powerGain;
+      atk.castleShieldUntil = 0;
+
+      writeLocalDb(db);
+      return {
+        status: 'ok',
+        lootGold, lootFood, lootWood, lootStone, lootIron, powerGain,
+        defenderShieldUntil: def.castleShieldUntil
+      };
+    }
+
+    const res = await supabaseRequest('/rest/v1/rpc/tds_apply_castle_raid_victory', {
+      method: 'POST',
+      body: {
+        p_attacker: attackerName,
+        p_defender: defenderName,
+        p_now: now,
+        p_shield_ms: CASTLE_RECOVERY_SHIELD_MS,
+        p_gold_pct: CASTLE_LOOT_GOLD_PCT,
+        p_gold_cap: CASTLE_LOOT_GOLD_CAP,
+        p_res_pct: CASTLE_LOOT_RES_PCT,
+        p_res_cap: CASTLE_LOOT_RES_CAP
+      }
+    });
+    return res && typeof res === 'object' ? res : { status: 'error' };
+  },
+
+  async addCastleAttack(entry) {
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      db.castleAttackSeq = (db.castleAttackSeq || 0) + 1;
+      const saved = {
+        id: db.castleAttackSeq,
+        attacker: entry.attacker,
+        defender: entry.defender,
+        attacker_power: Math.floor(entry.attackerPower),
+        defender_power: Math.floor(entry.defenderPower),
+        wall_level: Math.max(1, Math.floor(entry.wallLevel || 1)),
+        reinforce_gold: Math.floor(entry.reinforceGold || 0),
+        winner: entry.winner,
+        loot_gold: Math.floor(entry.lootGold || 0),
+        loot_food: Math.floor(entry.lootFood || 0),
+        loot_wood: Math.floor(entry.lootWood || 0),
+        loot_stone: Math.floor(entry.lootStone || 0),
+        loot_iron: Math.floor(entry.lootIron || 0),
+        at: entry.at
+      };
+      db.castleAttacks.push(saved);
+      if (db.castleAttacks.length > 200) db.castleAttacks = db.castleAttacks.slice(-200);
+      writeLocalDb(db);
+      return rowToCastleAttack(saved);
+    }
+    const rows = await supabaseRequest('/rest/v1/tds_castle_attacks', {
+      method: 'POST',
+      headers: { Prefer: 'return=representation' },
+      body: {
+        attacker: entry.attacker,
+        defender: entry.defender,
+        attacker_power: Math.floor(entry.attackerPower),
+        defender_power: Math.floor(entry.defenderPower),
+        wall_level: Math.max(1, Math.floor(entry.wallLevel || 1)),
+        reinforce_gold: Math.floor(entry.reinforceGold || 0),
+        winner: entry.winner,
+        loot_gold: Math.floor(entry.lootGold || 0),
+        loot_food: Math.floor(entry.lootFood || 0),
+        loot_wood: Math.floor(entry.lootWood || 0),
+        loot_stone: Math.floor(entry.lootStone || 0),
+        loot_iron: Math.floor(entry.lootIron || 0),
+        at: entry.at
+      }
+    });
+    return Array.isArray(rows) && rows[0] ? rowToCastleAttack(rows[0]) : entry;
+  },
+
+  async getCastleAttacks(limit, forUser) {
+    const n = Math.min(30, Math.max(1, Number(limit) || 20));
+    const u = forUser ? String(forUser).trim().toLowerCase() : '';
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      let list = db.castleAttacks.slice();
+      if (u) list = list.filter((x) => x.attacker === u || x.defender === u);
+      return list.slice(-n).reverse().map(rowToCastleAttack);
+    }
+    if (!u) {
+      const rows = await supabaseRequest('/rest/v1/tds_castle_attacks?select=*&order=id.desc&limit=' + n);
+      return Array.isArray(rows) ? rows.map(rowToCastleAttack) : [];
+    }
+    const [asAtk, asDef] = await Promise.all([
+      supabaseRequest('/rest/v1/tds_castle_attacks?select=*&attacker=eq.' + encodeURIComponent(u) + '&order=id.desc&limit=' + n),
+      supabaseRequest('/rest/v1/tds_castle_attacks?select=*&defender=eq.' + encodeURIComponent(u) + '&order=id.desc&limit=' + n)
+    ]);
+    const seen = new Set();
+    const out = [];
+    [].concat(Array.isArray(asAtk) ? asAtk : [], Array.isArray(asDef) ? asDef : []).forEach((r) => {
+      if (r && !seen.has(r.id)) { seen.add(r.id); out.push(r); }
+    });
+    out.sort((a, b) => Number(b.id) - Number(a.id));
+    return out.slice(0, n).map(rowToCastleAttack);
+  },
+
+  async countRecentIncomingRaids(username, sinceTs) {
+    const u = String(username || '').trim().toLowerCase();
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      return db.castleAttacks.filter((x) => x.defender === u && Number(x.at) >= sinceTs).length;
+    }
+    const rows = await supabaseRequest(
+      '/rest/v1/tds_castle_attacks?select=id&defender=eq.' + encodeURIComponent(u) + '&at=gte.' + Math.floor(sinceTs) + '&limit=50'
+    );
+    return Array.isArray(rows) ? rows.length : 0;
+  },
+
   // ---------- Pedidos PagBank ----------
   async createOrder(refId, username, packageId) {
     const now = Date.now();
@@ -1416,16 +1668,26 @@ function publicCard(user) {
     losses: Number(user.losses) || 0,
     lastSeen: Number(user.lastSeen) || 0,
     createdAt: Number(user.createdAt) || 0,
+    castleWallLevel: Math.max(1, Math.min(CASTLE_WALL_MAX, Number(user.castleWallLevel) || 1)),
+    castleWallBonusPct: Math.max(1, Math.min(CASTLE_WALL_MAX, Number(user.castleWallLevel) || 1)) * CASTLE_WALL_DEF_PCT_PER_LVL,
+    castleShieldUntil: Number(user.castleShieldUntil) || 0,
+    castleShielded: (Number(user.castleShieldUntil) || 0) > Date.now(),
+    castleShieldRemainingMs: Math.max(0, (Number(user.castleShieldUntil) || 0) - Date.now()),
+    lastAttackedAt: Number(user.lastAttackedAt) || 0,
+    lastAttackedBy: String(user.lastAttackedBy || ''),
     isAdmin: admin,
     vip: admin || !!user.vip
   };
 }
 
 function publicProfile(user) {
+  const wallLvl = Math.max(1, Math.min(CASTLE_WALL_MAX, Number(user.castleWallLevel) || 1));
   return Object.assign(publicCard(user), {
     email: user.email || '',
     resources: user.resources || defaultResources(),
-    linkedProviders: user.oauth ? Object.keys(user.oauth) : []
+    linkedProviders: user.oauth ? Object.keys(user.oauth) : [],
+    castleWallUpgradeCost: wallLvl < CASTLE_WALL_MAX ? wallUpgradeCost(wallLvl) : 0,
+    castleWallMax: CASTLE_WALL_MAX
   });
 }
 
@@ -1647,17 +1909,19 @@ const server = http.createServer(async (req, res) => {
       const body = {
         ok: true,
         service: 'trono-de-sangue',
-        version: 'v4',
+        version: 'v5',
         db: dbInfo.db,
         dbReady: dbInfo.dbReady,
         v4Ready: dbInfo.v4Ready,
+        v5Ready: dbInfo.v5Ready,
         persistent: dbInfo.persistent,
         pagbankReady: !!PAGBANK_TOKEN,
         features: {
           profiles: true,
           friends: true,
           dm: true,
-          territories: true
+          territories: true,
+          castlePvp: true
         },
         oauth: {
           google: !!(OAUTH_PROVIDERS.google.clientId && OAUTH_PROVIDERS.google.clientSecret),
@@ -1972,10 +2236,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/api/state') {
       const user = await store.getUser(authUser);
       if (!user) return sendJson(res, 404, { error: 'Conta não encontrada.' });
-      const [unreadDmCount, friendRels, allT] = await Promise.all([
+      const [unreadDmCount, friendRels, allT, recentIncomingRaids] = await Promise.all([
         store.getUnreadDmCount(authUser).catch(() => 0),
         store.getFriendRelationsFor(authUser).catch(() => []),
-        store.getTerritoriesRaw().catch(() => [])
+        store.getTerritoriesRaw().catch(() => []),
+        store.countRecentIncomingRaids(authUser, Date.now() - 24 * 3600 * 1000).catch(() => 0)
       ]);
       const pendingFriendRequests = friendRels.filter(
         (r) => r.status === 'pending' && r.requested_by !== authUser
@@ -1986,8 +2251,10 @@ const server = http.createServer(async (req, res) => {
         snapshot: user.snapshot || {},
         unreadDmCount,
         pendingFriendRequests,
+        recentIncomingRaids,
         catalogBrl: CATALOG_BRL,
         catalogArmy: CATALOG_ARMY,
+        catalogShields: CASTLE_SHIELDS,
         avatars: ALLOWED_AVATARS,
         frames: ALLOWED_FRAMES
       });
@@ -2349,6 +2616,247 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    // ---------- Ataque entre Castelos (PvP) ----------
+    if (req.method === 'GET' && url.pathname === '/api/castle/targets') {
+      const now = Date.now();
+      const [me, rawTargets, myLog] = await Promise.all([
+        store.getUser(authUser),
+        store.getCastleTargets(authUser),
+        store.getCastleAttacks(15, authUser).catch(() => [])
+      ]);
+      if (!me) return sendJson(res, 404, { error: 'Conta não encontrada.' });
+
+      const targets = rawTargets.map((u) => {
+        const card = publicCard(u);
+        const resObj = u.resources || defaultResources();
+        const estGold = Math.min(CASTLE_LOOT_GOLD_CAP, Math.max(0, Math.floor((Number(u.gold) || 0) * CASTLE_LOOT_GOLD_PCT)));
+        const estFood = Math.min(CASTLE_LOOT_RES_CAP, Math.max(0, Math.floor((Number(resObj.food) || 0) * CASTLE_LOOT_RES_PCT)));
+        const estWood = Math.min(CASTLE_LOOT_RES_CAP, Math.max(0, Math.floor((Number(resObj.wood) || 0) * CASTLE_LOOT_RES_PCT)));
+        const estStone = Math.min(CASTLE_LOOT_RES_CAP, Math.max(0, Math.floor((Number(resObj.stone) || 0) * CASTLE_LOOT_RES_PCT)));
+        const estIron = Math.min(CASTLE_LOOT_RES_CAP, Math.max(0, Math.floor((Number(resObj.iron) || 0) * CASTLE_LOOT_RES_PCT)));
+        const defEst = Math.round(Math.max(200, Number(u.power) || 0) * (1 + card.castleWallBonusPct / 100));
+        const pairAt = castlePairRate.get(authUser + '|' + u.username) || 0;
+        const pairRemainingMs = Math.max(0, CASTLE_PAIR_COOLDOWN_MS - (now - pairAt));
+        return Object.assign(card, {
+          defenseEstimate: defEst,
+          pairCooldownRemainingMs: pairRemainingMs,
+          estimatedLoot: {
+            gold: estGold,
+            food: estFood,
+            wood: estWood,
+            stone: estStone,
+            iron: estIron,
+            totalRes: estFood + estWood + estStone + estIron
+          }
+        });
+      });
+
+      return sendJson(res, 200, {
+        me: publicProfile(me),
+        targets,
+        logs: myLog,
+        globalCooldownRemainingMs: Math.max(0, CASTLE_ATTACK_COOLDOWN_MS - (now - (castleAttackRate.get(authUser) || 0))),
+        catalogShields: CASTLE_SHIELDS,
+        serverTime: now
+      });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/castle/log') {
+      const mineOnly = url.searchParams.get('mine') === '1';
+      const logs = await store.getCastleAttacks(25, mineOnly ? authUser : '');
+      return sendJson(res, 200, { logs });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/castle/upgrade-wall') {
+      const me = await store.getUser(authUser);
+      if (!me) return sendJson(res, 404, { error: 'Conta não encontrada.' });
+      const curLvl = Math.max(1, Math.min(CASTLE_WALL_MAX, Number(me.castleWallLevel) || 1));
+      if (curLvl >= CASTLE_WALL_MAX) {
+        return sendJson(res, 400, { error: 'Sua muralha já está no nível máximo (' + CASTLE_WALL_MAX + ').' });
+      }
+      const cost = wallUpgradeCost(curLvl);
+      const debit = await store.adjustGold(authUser, -cost, false, 0);
+      if (debit.status !== 'ok') {
+        return sendJson(res, 400, { error: 'Ouro insuficiente (necessário ' + cost + ' ouro).' });
+      }
+      const nextLvl = curLvl + 1;
+      const nextPower = (Number(debit.user.power) || 0) + CASTLE_WALL_POWER_BONUS;
+      const updated = (await store.updateUser(authUser, {
+        castleWallLevel: nextLvl,
+        power: nextPower
+      })) || Object.assign({}, debit.user, { castleWallLevel: nextLvl, power: nextPower });
+      return sendJson(res, 200, {
+        ok: true,
+        wallLevel: nextLvl,
+        wallBonusPct: nextLvl * CASTLE_WALL_DEF_PCT_PER_LVL,
+        addedPower: CASTLE_WALL_POWER_BONUS,
+        cost,
+        user: publicProfile(updated)
+      });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/castle/shield') {
+      const b = await readBody(req);
+      const pkg = CASTLE_SHIELDS[b.shieldId];
+      if (!pkg) return sendJson(res, 400, { error: 'Escudo inválido.' });
+      const now = Date.now();
+      const debit = await store.adjustGold(authUser, -pkg.price, false, 0);
+      if (debit.status !== 'ok') {
+        return sendJson(res, 400, { error: 'Ouro insuficiente para ativar ' + pkg.label + '.' });
+      }
+      const baseTime = Math.max(now, Number(debit.user.castleShieldUntil) || 0);
+      const nextUntil = Math.min(now + 48 * 3600 * 1000, baseTime + pkg.durationMs);
+      const updated = (await store.updateUser(authUser, { castleShieldUntil: nextUntil })) ||
+                      Object.assign({}, debit.user, { castleShieldUntil: nextUntil });
+      return sendJson(res, 200, {
+        ok: true,
+        shieldLabel: pkg.label,
+        castleShieldUntil: nextUntil,
+        user: publicProfile(updated)
+      });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/castle/attack') {
+      const now = Date.now();
+      const b = await readBody(req);
+      const target = String(b.target || '').trim().toLowerCase();
+      const reinforceGold = Math.min(MAX_REINFORCE_GOLD, Math.max(0, Math.floor(Number(b.reinforceGold) || 0)));
+      const breakShield = !!b.breakShield;
+
+      if (!validUsername(target)) return sendJson(res, 400, { error: 'Alvo inválido.' });
+      if (target === authUser) return sendJson(res, 400, { error: 'Você não pode atacar o seu próprio castelo.' });
+
+      const lastAtk = castleAttackRate.get(authUser) || 0;
+      if (now - lastAtk < CASTLE_ATTACK_COOLDOWN_MS) {
+        const waitSec = Math.ceil((CASTLE_ATTACK_COOLDOWN_MS - (now - lastAtk)) / 1000);
+        return sendJson(res, 429, { error: 'Suas tropas estão retornando da marcha. Aguarde ' + waitSec + 's.' });
+      }
+      const pairKey = authUser + '|' + target;
+      const lastPair = castlePairRate.get(pairKey) || 0;
+      if (now - lastPair < CASTLE_PAIR_COOLDOWN_MS) {
+        const waitMin = Math.ceil((CASTLE_PAIR_COOLDOWN_MS - (now - lastPair)) / 60000);
+        return sendJson(res, 429, { error: 'Você já atacou este castelo recentemente. Aguarde ~' + waitMin + ' min.' });
+      }
+
+      const [attacker, defender] = await Promise.all([
+        store.getUser(authUser),
+        store.getUser(target)
+      ]);
+      if (!attacker) return sendJson(res, 404, { error: 'Sua conta não foi encontrada.' });
+      if (!defender) return sendJson(res, 404, { error: 'Castelo inimigo não encontrado.' });
+
+      if (Number(defender.castleShieldUntil || 0) > now) {
+        const mins = Math.ceil((Number(defender.castleShieldUntil) - now) / 60000);
+        return sendJson(res, 409, { error: 'Este castelo está protegido por escudo (~' + mins + ' min restantes).' });
+      }
+
+      if (Number(attacker.castleShieldUntil || 0) > now && !breakShield) {
+        return sendJson(res, 409, {
+          error: 'Atacar outro castelo vai remover o seu Escudo de Paz atual. Confirme para atacar.',
+          needsShieldBreak: true
+        });
+      }
+
+      // Debita reforço de guerra antes de rolar a batalha
+      if (reinforceGold > 0) {
+        const debit = await store.adjustGold(authUser, -reinforceGold, false, 0);
+        if (debit.status !== 'ok') {
+          return sendJson(res, 400, { error: 'Ouro insuficiente para esse reforço de ataque.' });
+        }
+      }
+
+      castleAttackRate.set(authUser, now);
+      castlePairRate.set(pairKey, now);
+
+      const wallLevel = Math.max(1, Math.min(CASTLE_WALL_MAX, Number(defender.castleWallLevel) || 1));
+      const wallBonusPct = wallLevel * CASTLE_WALL_DEF_PCT_PER_LVL;
+      const atkBase = (Number(attacker.power) || 0) + (reinforceGold * 2);
+      const defBase = Math.max(200, Number(defender.power) || 0) * (1 + wallBonusPct / 100);
+      const atkRoll = 1 + Math.random() * 0.16;
+      const defRoll = 1 + Math.random() * 0.16;
+      const atkTotal = Math.round(atkBase * atkRoll);
+      const defTotal = Math.round(defBase * defRoll);
+      const victory = atkTotal > defTotal;
+
+      let lootGold = 0, lootFood = 0, lootWood = 0, lootStone = 0, lootIron = 0, powerGain = 0, defenseTrophy = 0;
+      let defenderShieldUntil = Number(defender.castleShieldUntil) || 0;
+
+      if (victory) {
+        const resLoot = await store.applyCastleRaidVictory(authUser, target, now);
+        if (!resLoot || resLoot.status !== 'ok') {
+          if (reinforceGold > 0) await store.adjustGold(authUser, reinforceGold, false, 0).catch(() => {});
+          castlePairRate.delete(pairKey);
+          if (resLoot && resLoot.status === 'shielded') {
+            return sendJson(res, 409, { error: 'Outro jogador acabou de atacar este castelo (escudo ativado).' });
+          }
+          return sendJson(res, 500, { error: 'Falha ao aplicar resultado do saque.' });
+        }
+        lootGold = Number(resLoot.lootGold) || 0;
+        lootFood = Number(resLoot.lootFood) || 0;
+        lootWood = Number(resLoot.lootWood) || 0;
+        lootStone = Number(resLoot.lootStone) || 0;
+        lootIron = Number(resLoot.lootIron) || 0;
+        powerGain = Number(resLoot.powerGain) || 0;
+        defenderShieldUntil = Number(resLoot.defenderShieldUntil) || (now + CASTLE_RECOVERY_SHIELD_MS);
+      } else {
+        await store.updateUser(authUser, {
+          losses: (Number(attacker.losses) || 0) + 1,
+          castleShieldUntil: 0
+        }).catch(() => {});
+        defenseTrophy = CASTLE_DEFENSE_TROPHY_GOLD + Math.min(450, Math.floor(reinforceGold * 0.10));
+        await store.adjustGold(target, defenseTrophy, false, 0).catch(() => {});
+        await store.updateUser(target, {
+          wins: (Number(defender.wins) || 0) + 1,
+          lastAttackedAt: now,
+          lastAttackedBy: authUser
+        }).catch(() => {});
+      }
+
+      const raid = await store.addCastleAttack({
+        attacker: authUser,
+        defender: target,
+        attackerPower: atkTotal,
+        defenderPower: defTotal,
+        wallLevel,
+        reinforceGold,
+        winner: victory ? authUser : target,
+        lootGold,
+        lootFood,
+        lootWood,
+        lootStone,
+        lootIron,
+        at: now
+      }).catch(() => null);
+
+      const refreshedUser = (await store.getUser(authUser)) || attacker;
+      return sendJson(res, 200, {
+        ok: true,
+        victory,
+        target,
+        raid,
+        breakdown: {
+          attackerBase: Math.round(atkBase),
+          attackerRollPct: Math.round((atkRoll - 1) * 100),
+          attackerTotal: atkTotal,
+          defenderBase: Math.round(defBase),
+          defenderRollPct: Math.round((defRoll - 1) * 100),
+          defenderTotal: defTotal,
+          wallLevel,
+          wallBonusPct,
+          reinforceGold,
+          lootGold,
+          lootFood,
+          lootWood,
+          lootStone,
+          lootIron,
+          powerGain,
+          defenseTrophy,
+          defenderShieldUntil
+        },
+        user: publicProfile(refreshedUser)
+      });
+    }
+
     // ---------- Chat Global ----------
     if (req.method === 'POST' && url.pathname === '/api/chat') {
       const lastAt = chatRate.get(authUser) || 0;
@@ -2451,5 +2959,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log('Trono de Sangue API v4 rodando na porta ' + PORT + ' (db: ' + (USE_SUPABASE ? 'supabase' : 'local-file') + ')');
+  console.log('Trono de Sangue API v5 rodando na porta ' + PORT + ' (db: ' + (USE_SUPABASE ? 'supabase' : 'local-file') + ')');
 });

@@ -33,9 +33,9 @@ const BASE_BLOCKLIST = [
   'macaco', 'crioulo', 'nazista', 'estuprador', 'suicidio', 'se mata', 'favelado'
 ];
 
-const PAGBANK_TOKEN = process.env.PAGBANK_TOKEN || '';
-const PAGBANK_BASE_URL = (process.env.PAGBANK_BASE_URL || 'https://sandbox.api.pagseguro.com').replace(/\/$/, '');
-const PAGBANK_WEBHOOK_SECRET = process.env.PAGBANK_WEBHOOK_SECRET || '';
+const PAGBANK_TOKEN = (process.env.PAGBANK_TOKEN || '').trim();
+const PAGBANK_BASE_URL = (process.env.PAGBANK_BASE_URL || 'https://sandbox.api.pagseguro.com').trim().replace(/\/+$/, '');
+const PAGBANK_WEBHOOK_SECRET = (process.env.PAGBANK_WEBHOOK_SECRET || '').trim();
 
 const OAUTH_PROVIDERS = {
   google: {
@@ -1915,7 +1915,8 @@ const server = http.createServer(async (req, res) => {
         v4Ready: dbInfo.v4Ready,
         v5Ready: dbInfo.v5Ready,
         persistent: dbInfo.persistent,
-        pagbankReady: !!PAGBANK_TOKEN,
+        pagbankReady: !!(PAGBANK_TOKEN && PAGBANK_WEBHOOK_SECRET),
+        pagbankMode: PAGBANK_BASE_URL.includes('sandbox') ? 'sandbox' : 'production',
         features: {
           profiles: true,
           friends: true,
@@ -2169,12 +2170,17 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 503, { error: 'PAGBANK_WEBHOOK_SECRET não configurado.' });
       }
       const headerTok = String(req.headers['x-webhook-token'] || '');
-      if (!timingSafeEqualStr(headerTok, PAGBANK_WEBHOOK_SECRET)) {
+      const queryTok = String(url.searchParams.get('token') || '');
+      const validHeader = !!(headerTok && timingSafeEqualStr(headerTok, PAGBANK_WEBHOOK_SECRET));
+      const validQuery = !!(queryTok && timingSafeEqualStr(queryTok, PAGBANK_WEBHOOK_SECRET));
+      if (!validHeader && !validQuery) {
         return sendJson(res, 401, { error: 'Webhook não autorizado.' });
       }
       const b = await readBody(req);
       const refId = String(b.reference_id || '').trim();
-      const paid = Array.isArray(b.charges) && b.charges.some((c) => c && c.status === 'PAID');
+      const paid =
+        (Array.isArray(b.charges) && b.charges.some((c) => c && String(c.status || '').toUpperCase() === 'PAID')) ||
+        String(b.status || '').toUpperCase() === 'PAID';
       if (!refId || !paid) return sendJson(res, 200, { ok: true, ignored: true });
 
       const ord = await store.getOrder(refId);
@@ -2890,8 +2896,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && url.pathname === '/api/payments/pagbank/create') {
-      if (!PAGBANK_TOKEN) {
-        return sendJson(res, 503, { error: 'Checkout PagBank ainda não configurado (defina PAGBANK_TOKEN no Render).' });
+      if (!PAGBANK_TOKEN || !PAGBANK_WEBHOOK_SECRET) {
+        return sendJson(res, 503, { error: 'Checkout PagBank ainda não configurado (defina PAGBANK_TOKEN e PAGBANK_WEBHOOK_SECRET no Render).' });
       }
       const b = await readBody(req);
       const pkg = CATALOG_BRL[b.packageId];
@@ -2899,9 +2905,9 @@ const server = http.createServer(async (req, res) => {
       const user = await store.getUser(authUser);
       if (!user) return sendJson(res, 404, { error: 'Conta não encontrada.' });
 
-      const customerEmail = String(b.customerEmail || user.email || '').trim();
+      const customerEmail = String(b.customerEmail || user.email || '').trim().toLowerCase();
       const taxId = String(b.taxId || '').replace(/\D/g, '');
-      if (!customerEmail || taxId.length !== 11) {
+      if (!customerEmail || !customerEmail.includes('@') || taxId.length !== 11) {
         return sendJson(res, 400, { error: 'Informe e-mail válido e CPF (11 dígitos) para gerar Pix.' });
       }
 
@@ -2911,13 +2917,20 @@ const server = http.createServer(async (req, res) => {
       const payload = {
         reference_id: refId,
         customer: {
-          name: String(b.customerName || authUser).slice(0, 60),
+          name: String(b.customerName || user.displayName || authUser).trim().slice(0, 60),
           email: customerEmail,
           tax_id: taxId
         },
         items: [{ reference_id: b.packageId, name: pkg.label, quantity: 1, unit_amount: pkg.amountCents }],
         qr_codes: [{ amount: { value: pkg.amountCents } }]
       };
+
+      const webhookBase = getServerBaseUrl(req);
+      if (webhookBase.startsWith('https://')) {
+        payload.notification_urls = [
+          webhookBase + '/api/payments/pagbank/webhook?token=' + encodeURIComponent(PAGBANK_WEBHOOK_SECRET)
+        ];
+      }
 
       const resp = await fetch(PAGBANK_BASE_URL + '/orders', {
         method: 'POST',
@@ -2927,12 +2940,44 @@ const server = http.createServer(async (req, res) => {
         },
         body: JSON.stringify(payload)
       });
-      const data = await resp.json();
+      const rawResp = await resp.text();
+      let data = {};
+      if (rawResp) {
+        try { data = JSON.parse(rawResp); } catch (_) { data = { raw: rawResp }; }
+      }
       if (!resp.ok) {
         store.setOrderStatus(refId, 'FAILED').catch(() => {});
-        return sendJson(res, 502, { error: 'Falha PagBank', detail: data });
+        const firstErr = Array.isArray(data && data.error_messages) && data.error_messages[0]
+          ? (data.error_messages[0].description || data.error_messages[0].error || '')
+          : '';
+        return sendJson(res, 502, {
+          error: firstErr ? ('Falha PagBank: ' + firstErr) : 'Falha PagBank',
+          detail: data
+        });
       }
       return sendJson(res, 200, { reference_id: refId, order: data });
+    }
+
+    const orderStatusMatch = req.method === 'GET' && url.pathname.match(/^\/api\/payments\/pagbank\/status\/([^/]+)$/);
+    if (orderStatusMatch) {
+      let refId = '';
+      try { refId = decodeURIComponent(orderStatusMatch[1]).trim(); } catch (_) {}
+      if (!refId) return sendJson(res, 400, { error: 'Referência inválida.' });
+      const ord = await store.getOrder(refId);
+      if (!ord || ord.username !== authUser) {
+        return sendJson(res, 404, { error: 'Pedido não encontrado.' });
+      }
+      const out = {
+        reference_id: ord.referenceId,
+        packageId: ord.packageId,
+        status: ord.status,
+        paid: ord.status === 'PAID'
+      };
+      if (out.paid) {
+        const u = await store.getUser(authUser);
+        if (u) out.user = publicProfile(u);
+      }
+      return sendJson(res, 200, out);
     }
 
     if (req.method === 'POST' && url.pathname === '/api/admin/grant') {

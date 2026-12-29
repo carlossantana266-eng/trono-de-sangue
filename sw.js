@@ -1,4 +1,4 @@
-const CACHE_NAME = 'trono-de-sangue-v3';
+const CACHE_NAME = 'trono-de-sangue-v4';
 const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './online-client.js', './manifest.json'];
 
 self.addEventListener('install', (event) => {

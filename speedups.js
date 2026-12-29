@@ -528,6 +528,9 @@
     state.inv[itemId] = safeInt(state.inv[itemId], 0, 0, 999999) + n;
     if (source === 'drop') state.stats.dropped += n;
     saveState();
+    try {
+      if (activeView && overlayEl && overlayEl.style.display === 'flex') renderDrawer();
+    } catch (_) {}
     return true;
   }
 
@@ -711,6 +714,11 @@
     });
     if (state.history.length > 40) state.history = state.history.slice(-40);
     saveState();
+    try {
+      if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.recordEvent === 'function') {
+        window.TDS_DAILY_MISSIONS.recordEvent('use_speedup', 1);
+      }
+    } catch (_) {}
 
     const after = getTargetInfo(target);
     const done = !after || after.remMs <= 0;
@@ -788,11 +796,18 @@
     };
   }
 
+  function getItemPrice(item, qty) {
+    const count = safeInt(qty, 1, 1, 99);
+    if (!item) return 0;
+    if (count === 5) return Math.floor(item.goldCost * 5 * 0.9);
+    return item.goldCost * count;
+  }
+
   function buyItem(itemId, qty) {
     const item = CATALOG_MAP[itemId];
     const count = safeInt(qty, 1, 1, 99);
     if (!item) return { ok: false, msg: 'Pacote inválido.' };
-    const totalGold = item.goldCost * count;
+    const totalGold = getItemPrice(item, count);
     if (getGold() < totalGold) {
       return { ok: false, msg: 'Ouro insuficiente! Precisa de ' + formatNum(totalGold) + ' Ouro.' };
     }
@@ -806,7 +821,8 @@
       if (window.TDS_GAME && typeof window.TDS_GAME.refreshUI === 'function') window.TDS_GAME.refreshUI();
     } catch (_) {}
     refreshShopPanel();
-    return { ok: true, msg: 'Comprou ' + count + '× ' + item.name + ' por ' + formatNum(totalGold) + ' Ouro!' };
+    const savedGold = count === 5 ? Math.max(0, item.goldCost * 5 - totalGold) : 0;
+    return { ok: true, msg: 'Comprou ' + count + '× ' + item.name + ' por ' + formatNum(totalGold) + ' Ouro' + (savedGold > 0 ? (' (-10%, poupou ' + formatNum(savedGold) + ')!') : '!') };
   }
 
   // Drops naturais ao vencer feras, acampamentos e bots no mapa Mundo
@@ -899,6 +915,12 @@
       '.ts-sp-qty-badge.has { color: #86efac; }',
       '.ts-sp-qty-badge.zero { color: #64748b; }',
       '.ts-sp-shop-acts { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }',
+      '.ts-sp-shop-acts .ts-sp-btn { display: inline-flex; align-items: center; justify-content: center; gap: 4px; }',
+      '.ts-sp-disc { display: inline-block; padding: 1px 4px; border-radius: 5px; background: rgba(22,163,74,0.32); border: 1px solid #4ade80; color: #bbf7d0; font: 800 8.6px/1.1 "Inter", system-ui, sans-serif; letter-spacing: 0.01em; }',
+      '.ts-sp-btn:disabled .ts-sp-disc { opacity: 0.72; }',
+      '#tab-shop #shop-inventory { display: flex !important; flex-wrap: nowrap !important; align-items: center !important; gap: 5px !important; margin: 0 0 6px !important; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }',
+      '#tab-shop #shop-inventory::-webkit-scrollbar { display: none; }',
+      '#tab-shop #shop-inventory .inv-pill { flex: 0 0 auto; font-size: 9.8px !important; line-height: 1.15 !important; padding: 3px 7px !important; opacity: 0.88; white-space: nowrap; }',
       '.ts-sp-citadel-btn { margin-top: 8px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid rgba(217,178,74,0.52); border-radius: 10px; padding: 8px 10px; background: linear-gradient(180deg, rgba(44,34,14,0.92), rgba(20,16,8,0.95)); color: #fde68a; font: 700 11.5px/1 "Inter", system-ui, sans-serif; cursor: pointer; }',
       '.ts-sp-citadel-btn:active { transform: scale(0.97); }',
       '#' + TOAST_ID + ' { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 96px); left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 1000024; opacity: 0; pointer-events: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 13px; border-radius: 999px; max-width: calc(100vw - 24px); text-align: left; font: 700 11px/1.25 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.96); border: 1px solid rgba(217,178,74,0.72); box-shadow: 0 8px 24px rgba(0,0,0,0.62); transition: opacity 0.2s, transform 0.2s; }',
@@ -1266,7 +1288,7 @@
       const item = CATALOG_MAP[b.getAttribute('data-sp-buy')];
       if (!item) continue;
       const qty = safeInt(b.getAttribute('data-qty'), 1, 1, 99);
-      const shouldDisable = gold < item.goldCost * qty;
+      const shouldDisable = gold < getItemPrice(item, qty);
       if (b.disabled !== shouldDisable) b.disabled = shouldDisable;
     }
   }
@@ -1286,7 +1308,7 @@
       '</div>' +
       list.map((it) => {
         const q = getQty(it.id);
-        const c1 = it.goldCost, c5 = it.goldCost * 5;
+        const c1 = getItemPrice(it, 1), c5 = getItemPrice(it, 5);
         return '<div class="ts-sp-shop-card' + (q > 0 ? ' has-stock' : '') + '">' +
           getIconHtml(it.cat, it.label, 42, true) +
           '<div class="ts-sp-info">' +
@@ -1295,7 +1317,7 @@
           '</div>' +
           '<div class="ts-sp-shop-acts">' +
             '<button type="button" class="ts-sp-btn sm" data-sp-buy="' + it.id + '" data-qty="1"' + (gold < c1 ? ' disabled' : '') + '>×1 · ' + formatNum(c1) + '</button>' +
-            '<button type="button" class="ts-sp-btn ghost sm" data-sp-buy="' + it.id + '" data-qty="5"' + (gold < c5 ? ' disabled' : '') + '>×5 · ' + formatNum(c5) + '</button>' +
+            '<button type="button" class="ts-sp-btn ghost sm" data-sp-buy="' + it.id + '" data-qty="5"' + (gold < c5 ? ' disabled' : '') + '><span>×5 · ' + formatNum(c5) + '</span><span class="ts-sp-disc">-10%</span></button>' +
           '</div>' +
         '</div>';
       }).join('');
@@ -1392,6 +1414,7 @@
     getCategoryCount,
     getCompatibleItems,
     addItem,
+    getItemPrice,
     buyItem,
     useItemOnTarget,
     autoCompleteTarget,

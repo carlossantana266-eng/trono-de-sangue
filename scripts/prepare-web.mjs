@@ -16,6 +16,7 @@ const entries = [
   'salvage-system.js',
   'salvage-combat.js',
   'liveops-events.js',
+  'realtime-alliance.js',
   'online-client.js',
   'manifest.json',
   'sw.js',

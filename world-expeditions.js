@@ -1,26 +1,24 @@
-/* Trono de Sangue — Motor 2D HTML5 Canvas v18: Efeitos Vivos de Coleta, Carroça Cheia, Explosão de Saque & Dia/Noite (world-expeditions.js)
+/* Trono de Sangue — Motor 2D HTML5 Canvas v19: Sistemas RPG do Mundo (world-expeditions.js)
  * 100% isolado: não altera assets/world/, speedups.js, loja-extra.js, game.js, extras.js, ui-hud-layout.js, ranking-global.js ou citadel-live.js.
  *
- * Novidades v18:
- * - Efeitos leves de trabalho no recurso durante "Coletando" (tropas ocultas): Campo (pás/brisa dourada e trigo),
- *   Floresta (balanço sutil de folhagem e lascas), Montanha (faíscas/poeira de picareta) e Mina (fumaça leve).
- * - Carroça de suprimentos visivelmente carregada na volta ("Retornando" / "Voltando 00:XX") conforme o recurso
- *   (sacas de trigo, toras, pedras, minério ou ouro em saque).
- * - Explosão de saque em arco até os contadores de recursos no topo (.hud-top) ao clicar em "Aplicar" + som curto
- *   de colheita (SFX.harvest via Web Audio API, respeitando o botão de mudo #btn-sound).
- * - Sinal visual de respawn sobre recursos esgotados (🌱/⏳ + anel suave) e ciclo dia/noite sutil (Amanhecer /
- *   Dia / Entardecer / Noite suave) com brilhos quentes de tochas/janelas nos castelos/acampamentos e botão Auto/Dia.
- * - Preserva integralmente os PRs #1, #2 e #3 (medalhão 22px, ordem de camadas, coleta oculta, saque unificado e tracker recolhível).
+ * Novidades v19 (PR #5):
+ * - Afinidade de heróis por tipo de alvo + Combo de Esquadrão + XP/Nível dos heróis (world-rpg-systems.js).
+ * - Caravana Dourada atravessando a estrada amarela e ponte principal com interceptação e Baú Misterioso (Eventos).
+ * - Chefes Persistentes (Dragão Nv.6 e Horda Nv.5) com barra de vida, fases 75/50/25/0% e Rally da Aliança.
+ * - Registro no Diário Visual (Crônicas > Diário) + repeatMarch() com 1 toque.
+ * - Correção do bug 4 -> 15: fallback read-only de trono_citadel_systems_v1.troopDelta antes de TDS_CITADEL_SYS iniciar.
+ * - Preserva integralmente os PRs #1, #2, #3 e #4.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v18) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v19) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
   const LEGACY_KEY = 'trono_mundo_exp_v1';
   const EXTRAS_KEY = 'trono_extras_v1';
+  const CITADEL_SYS_KEY = 'trono_citadel_systems_v1';
   const REOPEN_FLAG = 'ts_we_reopen_world';
   const DAYMODE_KEY = 'ts_we_daymode_v1'; // sessionStorage apenas (não toca no localStorage)
 
@@ -29,6 +27,7 @@
   const CANVAS_ID = 'ts-we-canvas';
   const HUD_ID = 'ts-we-hud';
   const INV_ALERT_ID = 'ts-we-inv-alert';
+  const CARAVAN_ALERT_ID = 'ts-we-caravan-alert';
   const TRACKER_ID = 'ts-we-tracker';
   const ARROW_ID = 'ts-we-home-arrow';
   const CONTROLS_ID = 'ts-we-controls';
@@ -316,11 +315,11 @@
     world: { total: 12, ready: 0, failed: [] },
     errors: []
   };
-  let hudEl = null, invAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, overlayEl = null, toastEl = null;
+  let hudEl = null, invAlertEl = null, caravanAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, overlayEl = null, toastEl = null;
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
   let viewW = 360, viewH = 500, dpr = 1;
-  let activeModal = null, nextSeq = 1, lastHudSig = '', lastHudPending = -1, lastInvAlertSig = '', lastTrackerSig = '', lastArrowSig = '', lastSearchSig = '', trackerCollapsed = false;
+  let activeModal = null, nextSeq = 1, lastHudSig = '', lastHudPending = -1, lastInvAlertSig = '', lastCaravanAlertSig = '', lastTrackerSig = '', lastArrowSig = '', lastSearchSig = '', trackerCollapsed = false;
   let dayNightMode = 'auto', debugHour = null;
   try { if (sessionStorage.getItem(DAYMODE_KEY) === 'day') dayNightMode = 'day'; } catch (_) {}
   let searchOpen = false, searchTab = 'beasts', searchHighlight = null;
@@ -727,6 +726,85 @@
     return rep;
   }
 
+  function readCitadelTroopDelta() {
+    try {
+      const raw = localStorage.getItem(CITADEL_SYS_KEY);
+      if (!raw) return null;
+      const p = JSON.parse(raw);
+      if (p && p.troopDelta && typeof p.troopDelta === 'object') {
+        return {
+          infantry: Math.floor(Number(p.troopDelta.infantry) || 0),
+          archers: Math.floor(Number(p.troopDelta.archers) || 0),
+          cavalry: Math.floor(Number(p.troopDelta.cavalry) || 0)
+        };
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function getRpgAffinity(heroIds, spot) {
+    try {
+      if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.getAffinityInfo === 'function') {
+        return window.TDS_WORLD_RPG.getAffinityInfo(heroIds, spot);
+      }
+    } catch (_) {}
+    return { category: '', categoryLabel: '', atkMult: 1, speedMult: 1, loadMult: 1, lootMult: 1, items: [], combo: null, summary: '' };
+  }
+
+  function getCaravanInfo(now) {
+    try {
+      if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.getCaravanState === 'function') {
+        return window.TDS_WORLD_RPG.getCaravanState(now);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function getRpgBossState(spotId) {
+    try {
+      if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.getBossState === 'function') {
+        return window.TDS_WORLD_RPG.getBossState(spotId);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function awardRpgXp(heroIds, xp) {
+    try {
+      if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.awardHeroXp === 'function') {
+        return window.TDS_WORLD_RPG.awardHeroXp(heroIds, xp);
+      }
+    } catch (_) {}
+    return { xpGain: 0, leveledUp: [] };
+  }
+
+  function recordRpgJournal(entry) {
+    try {
+      if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.recordJournal === 'function') {
+        return window.TDS_WORLD_RPG.recordJournal(entry);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function makeCaravanSpot(cv) {
+    const c = cv || getCaravanInfo(Date.now());
+    return {
+      id: 'caravan_gold',
+      kind: 'caravan',
+      icon: '💰',
+      short: 'Caravana',
+      name: 'Caravana Dourada',
+      level: 3,
+      power: c ? c.power : 340,
+      gold: c ? c.gold : 320,
+      energyCost: c ? c.energyCost : 14,
+      combatMs: 5400,
+      x: c ? c.x : 882,
+      y: c ? c.y : 898
+    };
+  }
+
   function getTroopsByType() {
     try {
       if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getEffectiveTroops === 'function') {
@@ -742,10 +820,12 @@
     } catch (_) {}
     const save = readGameSave();
     if (save && save.troops && typeof save.troops === 'object') {
+      // Fallback read-only do delta de citadel-systems.js (evita salto 4 -> 15 no boot)
+      const delta = readCitadelTroopDelta();
       return {
-        infantry: safeInt(save.troops.infantry, 0, 0),
-        archers: safeInt(save.troops.archers, 0, 0),
-        cavalry: safeInt(save.troops.cavalry, 0, 0)
+        infantry: Math.max(0, safeInt(save.troops.infantry, 0, 0) + (delta ? delta.infantry : 0)),
+        archers: Math.max(0, safeInt(save.troops.archers, 0, 0) + (delta ? delta.archers : 0)),
+        cavalry: Math.max(0, safeInt(save.troops.cavalry, 0, 0) + (delta ? delta.cavalry : 0))
       };
     }
     const total = getTotalTroops();
@@ -763,7 +843,10 @@
     } catch (_) {}
     const save = readGameSave();
     if (save && save.troops && typeof save.troops === 'object') {
-      return safeInt(save.troops.infantry, 0, 0) + safeInt(save.troops.archers, 0, 0) + safeInt(save.troops.cavalry, 0, 0);
+      const delta = readCitadelTroopDelta();
+      return Math.max(0, safeInt(save.troops.infantry, 0, 0) + (delta ? delta.infantry : 0))
+        + Math.max(0, safeInt(save.troops.archers, 0, 0) + (delta ? delta.archers : 0))
+        + Math.max(0, safeInt(save.troops.cavalry, 0, 0) + (delta ? delta.cavalry : 0));
     }
     const dom = document.getElementById('world-troops');
     if (dom) {
@@ -842,20 +925,27 @@
     const techMult = getKingTechMult();
     const hb = getHeroBonusSummary(heroIds);
     const cb = getCitadelBonuses();
+    const aff = getRpgAffinity(heroIds, spot);
     const infPow = inf * 14 * hb.infMult * (cb.infAtkMult || 1);
     const arcPow = arc * 22 * hb.arcMult * (cb.arcAtkMult || 1);
     const cavPow = cav * 36 * hb.cavMult * (cb.cavAtkMult || 1);
     const tierBonus = getCitadelTierPowerBonus({ infantry: inf, archers: arc, cavalry: cav });
-    const power = count > 0 ? Math.round((infPow + arcPow + cavPow + tierBonus) * techMult) : 0;
+    const power = count > 0 ? Math.round((infPow + arcPow + cavPow + tierBonus) * techMult * (aff.atkMult || 1)) : 0;
     const carryRaw = inf * 14 + arc * 11 + cav * 16;
-    const carryCap = Math.round(carryRaw * hb.loadMult * (cb.gatherLoadMult || 1));
-    const speedMult = hb.speedMult * (cb.marchSpdMult || 1);
-    const travelMs = spot ? routeTravelMs(spot.id, speedMult) : routeTravelMs('res_wood', speedMult);
-    const liveLootMult = getLiveOpsMult('saque_dobro') * (cb.gatherBonusMult || 1);
+    const carryCap = Math.round(carryRaw * hb.loadMult * (cb.gatherLoadMult || 1) * (aff.loadMult || 1));
+    const speedMult = hb.speedMult * (cb.marchSpdMult || 1) * (aff.speedMult || 1);
+    let travelMs;
+    if (spot && spot.kind === 'caravan') {
+      const dist = Math.hypot((spot.x || 882) - CASTLE_POS.x, (spot.y || 898) - CASTLE_POS.y);
+      travelMs = Math.max(2200, Math.round((dist / Math.max(60, WALK_SPEED_PX_S * 1.15 * speedMult)) * 1000));
+    } else {
+      travelMs = spot ? routeTravelMs(spot.id, speedMult) : routeTravelMs('res_wood', speedMult);
+    }
+    const liveLootMult = getLiveOpsMult('saque_dobro') * (cb.gatherBonusMult || 1) * (aff.lootMult || 1);
     const gatherYield = spot && spot.kind === 'resource'
       ? (count > 0 ? Math.round(Math.min(getSpotStock(spot), Math.max(20, carryCap)) * liveLootMult) : 0)
       : 0;
-    return { inf, arc, cav, count, power, carryCap, speedMult, travelMs, gatherYield, heroBonus: hb, scienceBonus: cb };
+    return { inf, arc, cav, count, power, carryCap, speedMult, travelMs, gatherYield, heroBonus: hb, scienceBonus: cb, affinity: aff };
   }
 
   function getTacticalBadge(playerPow, enemyPow) {
@@ -1013,7 +1103,7 @@
         : ['alaric', 'lyra'];
       if (base.lastHeroes.length < 2) base.lastHeroes = [base.lastHeroes[0] || 'alaric', null];
       base.marches = Array.isArray(loaded.marches)
-        ? loaded.marches.filter((m) => m && typeof m === 'object' && m.id && getSpotById(m.spotId) && (m.type === 'gather' || m.type === 'raid' || m.type === 'intercept' || m.type === 'aid')).map(normalizeMarch)
+        ? loaded.marches.filter((m) => m && typeof m === 'object' && m.id && (m.type === 'caravan' || (getSpotById(m.spotId) && (m.type === 'gather' || m.type === 'raid' || m.type === 'intercept' || m.type === 'aid')))).map(normalizeMarch)
         : [];
       base.invasion = (loaded.invasion && typeof loaded.invasion === 'object' && loaded.invasion.id && INV_ROUTE_CACHE[loaded.invasion.sourceSpotId]) ? loaded.invasion : null;
       base.invasionActiveMs = safeInt(loaded.invasionActiveMs, 0, 0, INVASION_MAX_MS * 2);
@@ -1299,8 +1389,20 @@
   }
 
   function getMarchMotion(m, now) {
-    const poly = ROUTE_CACHE[m.spotId] || ROUTE_CACHE.res_wood;
-    const spot = getSpotById(m.spotId) || SPOTS[0];
+    let poly;
+    let spot;
+    if (m.type === 'caravan') {
+      const tp = (m.targetPos && Number.isFinite(m.targetPos.x)) ? m.targetPos : { x: 882, y: 898 };
+      poly = buildPolyline([
+        { x: CASTLE_POS.x, y: CASTLE_POS.y },
+        { x: (CASTLE_POS.x + tp.x) * 0.5, y: (CASTLE_POS.y + tp.y) * 0.5 - 24 },
+        { x: tp.x, y: tp.y }
+      ]);
+      spot = makeCaravanSpot({ x: tp.x, y: tp.y, gold: m.gold, power: m.enemyPower });
+    } else {
+      poly = ROUTE_CACHE[m.spotId] || ROUTE_CACHE.res_wood;
+      spot = getSpotById(m.spotId) || SPOTS[0];
+    }
     const targetDist = m.type === 'intercept' ? clamp(Number(m.interceptFrac) || 0.45, 0.15, 0.85) * poly.total : poly.total;
     if (now < m.arriveAt) {
       const t = clamp((now - m.startedAt) / Math.max(1, m.arriveAt - m.startedAt), 0, 1);
@@ -1320,7 +1422,7 @@
       const s = samplePolyline(poly, (1 - t) * targetDist);
       const tx = -s.tx, ty = -s.ty;
       const ang = Math.atan2(ty, tx);
-      const carries = m.type === 'gather' || m.type === 'aid' || ((m.type === 'raid' || m.type === 'intercept') && m.won !== false);
+      const carries = m.type === 'gather' || m.type === 'aid' || ((m.type === 'raid' || m.type === 'intercept' || m.type === 'caravan') && m.won !== false);
       return { phase: 'returning', x: s.x, y: s.y, tx, ty, angle: ang, dir: tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.returnEndsAt - now) / 1000), carrying: carries, dist: targetDist + t * targetDist, poly, spot };
     }
     return { phase: 'ready', x: CASTLE_POS.x, y: CASTLE_POS.y - 46, tx: 1, ty: 0, angle: 0, dir: 1, progress: 100, remSec: 0, carrying: false, dist: targetDist * 2, poly, spot };
@@ -1346,14 +1448,14 @@
     if (!spot || spot.kind !== 'resource') return;
     const now = Date.now();
     syncEnergy(now);
-    if (getSpotRespawnAt(spot.id) > now) { showToast('Este recurso ainda está se regenerando.', 'err'); return; }
-    if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return; }
-    if (findMarchForSpot(spot.id)) { showToast('Já existe um pelotão neste local.', 'err'); return; }
+    if (getSpotRespawnAt(spot.id) > now) { showToast('Este recurso ainda está se regenerando.', 'err'); return false; }
+    if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return false; }
+    if (findMarchForSpot(spot.id)) { showToast('Já existe um pelotão neste local.', 'err'); return false; }
 
     const energyCost = getEnergyCost(spot);
     if (state.energy < energyCost) {
       showToast('Energia insuficiente (' + state.energy + '/' + energyCost + '). Aguarde regenerar.', 'err');
-      return;
+      return false;
     }
 
     const free = getFreeTroopsByType();
@@ -1374,12 +1476,13 @@
     }
     const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
     const stats = computeMarchStats(chosen, cleanHeroes, spot);
-    if (stats.count <= 0) { showToast('Selecione ao menos 1 tropa para marchar!', 'err'); return; }
+    if (stats.count <= 0) { showToast('Selecione ao menos 1 tropa para marchar!', 'err'); return false; }
 
     const liveMult = getLiveOpsMult('saque_dobro');
     const yieldAmt = stats.gatherYield;
     const rawYield = Math.min(getSpotStock(spot), Math.round(yieldAmt / liveMult));
     const travelMs = stats.travelMs;
+    const aff = stats.affinity || {};
     state.energy = Math.max(0, state.energy - energyCost);
     state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
     state.lastHeroes = [cleanHeroes[0] || null, cleanHeroes[1] || null];
@@ -1387,6 +1490,7 @@
     state.marches.push({
       id: 'g_' + now + '_' + (nextSeq++), type: 'gather', spotId: spot.id, spotName: spot.short,
       icon: spot.icon, res: spot.res, guards: stats.count, troops: chosen, heroes: cleanHeroes,
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
       speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
       yieldAmount: yieldAmt, rawYield,
       startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + spot.durationSec * 1000,
@@ -1395,24 +1499,29 @@
     });
     saveState(); closeModal(); SFX.horn();
     const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
+    const cTxt = aff.combo ? (' • ✨ ' + aff.combo.name) : '';
     const hTxt = stats.heroBonus.names.length ? (' • ' + stats.heroBonus.names.join(' & ')) : '';
-    showToast('Pelotão (' + stats.count + ' tropas' + hTxt + ') rumo a ' + spot.short + ' (' + meta.icon + '+' + formatNum(yieldAmt) + ')', 'win');
+    showToast('Pelotão (' + stats.count + ' tropas' + hTxt + cTxt + ') rumo a ' + spot.short + ' (' + meta.icon + '+' + formatNum(yieldAmt) + ')', 'win');
     syncHud(true); ensureLoop();
+    return true;
   }
 
   function startRaid(spotId, troopsObj, heroIds) {
     const spot = getSpotById(spotId);
-    if (!spot || !isAttackableSpot(spot)) return;
+    if (!spot || !isAttackableSpot(spot)) return false;
     const now = Date.now();
     syncEnergy(now);
-    if (getSpotRespawnAt(spot.id) > now) { showToast('Inimigo derrotado recentemente. Aguarde retorno.', 'err'); return; }
-    if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return; }
-    if (findMarchForSpot(spot.id)) { showToast('Já há uma incursão neste alvo.', 'err'); return; }
+    const bossSt = getRpgBossState(spot.id);
+    if (getSpotRespawnAt(spot.id) > now || (bossSt && bossSt.respawnSec > 0)) {
+      showToast('Inimigo derrotado recentemente. Aguarde retorno.', 'err'); return false;
+    }
+    if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return false; }
+    if (findMarchForSpot(spot.id)) { showToast('Já há uma incursão neste alvo.', 'err'); return false; }
 
     const energyCost = getEnergyCost(spot);
     if (state.energy < energyCost) {
       showToast('Energia insuficiente (' + state.energy + '/' + energyCost + '). Aguarde regenerar.', 'err');
-      return;
+      return false;
     }
 
     const free = getFreeTroopsByType();
@@ -1428,11 +1537,12 @@
     }
     const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
     const stats = computeMarchStats(chosen, cleanHeroes, spot);
-    if (stats.count <= 0 || stats.power <= 0) { showToast('Selecione ao menos 1 tropa antes de marchar!', 'err'); return; }
+    if (stats.count <= 0 || stats.power <= 0) { showToast('Selecione ao menos 1 tropa antes de marchar!', 'err'); return false; }
 
     const lv = getSpotLevel(spot);
     const enemyPow = Math.round(spot.power * (1 + (lv - spot.level) * 0.14));
-    const mult = getLiveOpsMult('saque_dobro');
+    const aff = stats.affinity || {};
+    const mult = getLiveOpsMult('saque_dobro') * (aff.lootMult || 1);
     const loadBonus = 1 + (stats.heroBonus.loadMult - 1) * 0.5;
     const combatSeed = (now % 999983) + nextSeq * 131;
     const ratio = stats.power / Math.max(1, enemyPow);
@@ -1445,7 +1555,9 @@
 
     state.marches.push({
       id: 'r_' + now + '_' + (nextSeq++), type: 'raid', spotId: spot.id, spotName: spot.short, icon: spot.icon,
-      guards: stats.count, troops: chosen, heroes: cleanHeroes, speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      guards: stats.count, troops: chosen, heroes: cleanHeroes,
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
+      speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
       playerPower: stats.power, enemyPower: enemyPow,
       gold: Math.round(spot.gold * (1 + (lv - spot.level) * 0.22) * mult),
       bonusRes: spot.bonusRes, bonusAmt: Math.round(spot.bonusAmt * (1 + (lv - spot.level) * 0.18) * mult * loadBonus),
@@ -1455,8 +1567,65 @@
     });
     saveState(); closeModal(); SFX.horn();
     const hTxt = stats.heroBonus.names.length ? (' (' + stats.heroBonus.names.join(' & ') + ')') : '';
-    showToast('Marcha' + hTxt + ' contra ' + spot.short + '! ⚡-' + energyCost, 'win');
+    const cTxt = aff.combo ? (' • ✨ ' + aff.combo.name) : '';
+    showToast('Marcha' + hTxt + cTxt + ' contra ' + spot.short + '! ⚡-' + energyCost, 'win');
     syncHud(true); ensureLoop();
+    return true;
+  }
+
+  function startCaravanIntercept(troopsObj, heroIds) {
+    const now = Date.now();
+    const cv = getCaravanInfo(now);
+    if (!cv) { showToast('A Caravana Dourada já partiu!', 'err'); return false; }
+    syncEnergy(now);
+    if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return false; }
+    if (state.marches.find((x) => x.type === 'caravan')) { showToast('Já há uma marcha interceptando a Caravana!', 'err'); return false; }
+    const spot = makeCaravanSpot(cv);
+    const energyCost = spot.energyCost;
+    if (state.energy < energyCost) { showToast('Energia insuficiente (' + state.energy + '/' + energyCost + ').', 'err'); return false; }
+    const free = getFreeTroopsByType();
+    const chosen = troopsObj && typeof troopsObj === 'object' ? {
+      infantry: clamp(safeInt(troopsObj.infantry, 0, 0), 0, free.infantry),
+      archers: clamp(safeInt(troopsObj.archers, 0, 0), 0, free.archers),
+      cavalry: clamp(safeInt(troopsObj.cavalry, 0, 0), 0, free.cavalry)
+    } : { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
+    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const stats = computeMarchStats(chosen, cleanHeroes, spot);
+    if (stats.count <= 0 || stats.power <= 0) { showToast('Selecione ao menos 1 tropa!', 'err'); return false; }
+
+    const aff = stats.affinity || {};
+    const mult = getLiveOpsMult('saque_dobro') * (aff.lootMult || 1);
+    const combatSeed = (now % 999983) + nextSeq * 197;
+    const ratio = stats.power / Math.max(1, cv.power);
+    const won = ratio >= 0.96 || (ratio >= 0.72 && ((combatSeed % 1000) / 1000) < Math.min(0.92, ratio * 0.88));
+    const travelMs = Math.max(2200, Math.min(Math.round(cv.remSec * 450) || 4000, stats.travelMs));
+    const fightMs = 4600;
+    const marchId = 'cv_' + now + '_' + (nextSeq++);
+
+    state.energy = Math.max(0, state.energy - energyCost);
+    state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
+    state.lastHeroes = [cleanHeroes[0] || null, cleanHeroes[1] || null];
+    if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.markCaravanIntercept === 'function') {
+      window.TDS_WORLD_RPG.markCaravanIntercept(marchId);
+    }
+
+    state.marches.push({
+      id: marchId, type: 'caravan', spotId: 'caravan_gold', spotName: 'Caravana Dourada', icon: '💰',
+      guards: stats.count, troops: chosen, heroes: cleanHeroes,
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
+      speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      playerPower: stats.power, enemyPower: cv.power,
+      gold: Math.round(cv.gold * mult),
+      bonusRes: 'gold', bonusAmt: 0,
+      targetPos: { x: Math.round(cv.x), y: Math.round(cv.y) },
+      combatSeed, startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + fightMs,
+      returnEndsAt: now + travelMs * 2 + fightMs, endsAt: now + travelMs * 2 + fightMs,
+      resolved: false, won
+    });
+    saveState(); closeModal(); SFX.horn();
+    showToast('💰 Interceptando Caravana Dourada! ⚡-' + energyCost, 'win');
+    syncHud(true); ensureLoop();
+    return true;
   }
 
   function startIntercept(troopsObj, heroIds) {
@@ -1501,6 +1670,7 @@
     const won = ratio >= 0.95 || (ratio >= 0.72 && ((combatSeed % 1000) / 1000) < Math.min(0.92, ratio * 0.9));
 
     const marchId = 'i_' + now + '_' + (nextSeq++);
+    const aff = stats.affinity || {};
     state.energy = Math.max(0, state.energy - energyCost);
     state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
     state.lastHeroes = [cleanHeroes[0] || null, cleanHeroes[1] || null];
@@ -1511,6 +1681,7 @@
       id: marchId, type: 'intercept', invId: inv.id, spotId: inv.sourceSpotId,
       spotName: inv.name, icon: inv.icon,
       guards: stats.count, troops: chosen, heroes: cleanHeroes,
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
       speedMult: stats.speedMult * 1.35, carryCap: stats.carryCap, energyCost,
       playerPower: stats.power, enemyPower: inv.power,
       gold: inv.rewardGold, bonusRes: inv.rewardRes, bonusAmt: inv.rewardAmt,
@@ -1526,18 +1697,18 @@
 
   function startAllyAid(botId, troopsObj, heroIds) {
     const bot = getSpotById(botId);
-    if (!bot || !isAllyBot(bot)) return;
+    if (!bot || !isAllyBot(bot)) return false;
     const now = Date.now();
     syncEnergy(now);
     const cd = getBotCooldownLeft(bot.id, now);
-    if (cd > 0) { showToast('Aguarde ' + formatDuration(cd / 1000) + ' para ajudar novamente.', 'err'); return; }
-    if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return; }
-    if (findMarchForSpot(bot.id)) { showToast('Já há um reforço indo para ' + bot.short + '.', 'err'); return; }
+    if (cd > 0) { showToast('Aguarde ' + formatDuration(cd / 1000) + ' para ajudar novamente.', 'err'); return false; }
+    if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return false; }
+    if (findMarchForSpot(bot.id)) { showToast('Já há um reforço indo para ' + bot.short + '.', 'err'); return false; }
 
     const energyCost = getEnergyCost(bot);
     if (state.energy < energyCost) {
       showToast('Energia insuficiente (' + state.energy + '/' + energyCost + ').', 'err');
-      return;
+      return false;
     }
     const free = getFreeTroopsByType();
     let chosen;
@@ -1553,11 +1724,12 @@
     }
     const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
     const stats = computeMarchStats(chosen, cleanHeroes, bot);
-    if (stats.count <= 0) { showToast('Selecione ao menos 1 tropa para enviar reforço!', 'err'); return; }
+    if (stats.count <= 0) { showToast('Selecione ao menos 1 tropa para enviar reforço!', 'err'); return false; }
 
+    const aff = stats.affinity || {};
     const travelMs = Math.max(2400, Math.round(stats.travelMs * 0.85));
     const helpMs = 2000;
-    const rewardGold = Math.round((bot.helpGold || 50) * getLiveOpsMult('saque_dobro'));
+    const rewardGold = Math.round((bot.helpGold || 50) * getLiveOpsMult('saque_dobro') * (aff.lootMult || 1));
 
     state.energy = Math.max(0, state.energy - energyCost);
     state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
@@ -1565,7 +1737,9 @@
 
     state.marches.push({
       id: 'a_' + now + '_' + (nextSeq++), type: 'aid', spotId: bot.id, spotName: bot.short, icon: '🤝',
-      guards: stats.count, troops: chosen, heroes: cleanHeroes, speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      guards: stats.count, troops: chosen, heroes: cleanHeroes,
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
+      speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
       gold: rewardGold, startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + helpMs,
       returnEndsAt: now + travelMs * 2 + helpMs, endsAt: now + travelMs * 2 + helpMs,
       resolved: false, won: true
@@ -1573,6 +1747,7 @@
     saveState(); closeModal(); SFX.horn();
     showToast('🤝 Reforço enviado a ' + bot.short + '! Recompensa: 🪙+' + formatNum(rewardGold), 'win');
     syncHud(true); ensureLoop();
+    return true;
   }
 
   function exploreRegion() {
@@ -1617,6 +1792,14 @@
       state.spotStocks[spot.id] = left;
       if (left <= 10) state.respawns[spot.id] = Date.now() + 20000;
     }
+    awardRpgXp(m.heroes, 18);
+    recordRpgJournal({
+      type: 'gather', spotId: m.spotId, spotName: m.spotName || (spot ? spot.short : 'Recurso'), icon: m.icon || '🌾',
+      won: true, troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
+      heroes: m.heroes || [], heroNames: m.heroNames || [], comboLabel: m.comboLabel || '', bonusText: m.bonusText || '',
+      loot: { [m.res]: m.yieldAmount }, chests: 0, xp: 18, wounded: 0, overflow: 0,
+      note: 'Coleta concluída no mapa.'
+    });
     state.marches.splice(idx, 1); cleanupMarchRuntime(m.id); saveState();
     const meta = RES_LABELS[m.res] || RES_LABELS.gold;
     SFX.coins();
@@ -1717,21 +1900,41 @@
 
   function resolveRaidOnce(m, now) {
     m.resolved = true;
-    const spot = getSpotById(m.spotId);
-    const info = getMarchMotion(m, now);
     const isInt = m.type === 'intercept';
-    const x = isInt ? info.x : (spot ? spot.x : CASTLE_POS.x);
-    const y = isInt ? info.y : (spot ? spot.y : CASTLE_POS.y);
+    const isCav = m.type === 'caravan';
+    const spot = isCav ? makeCaravanSpot(m.targetPos) : getSpotById(m.spotId);
+    const info = getMarchMotion(m, now);
+    const x = (isInt || isCav) ? info.x : (spot ? spot.x : CASTLE_POS.x);
+    const y = (isInt || isCav) ? info.y : (spot ? spot.y : CASTLE_POS.y);
     const rt = combatRuntime[m.id];
     const ratio = (m.playerPower || 0) / Math.max(1, m.enemyPower || 1);
-    const casRep = applyBattleCasualties(m.troops, !!m.won, ratio, isInt ? ('Interceptação: ' + m.spotName) : (spot ? spot.name : 'Combate'));
+    const casRep = applyBattleCasualties(m.troops, !!m.won, ratio, isCav ? 'Caravana Dourada' : (isInt ? ('Interceptação: ' + m.spotName) : (spot ? spot.name : 'Combate')));
     if (casRep && casRep.losses) m.losses = casRep.losses;
     const casMsg = casRep && casRep.totalLost > 0
       ? (' • ' + casRep.totalWounded + ' feridos ao Hospital' + (casRep.totalOverflow > 0 ? (' (' + casRep.totalOverflow + ' perdidos sem leito!)') : ''))
       : '';
+
+    let bossRes = null;
+    let cavRes = null;
+    if (isCav && window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.resolveCaravanIntercept === 'function') {
+      cavRes = window.TDS_WORLD_RPG.resolveCaravanIntercept(!!m.won, m);
+    } else if (!isInt && !isCav && spot && window.TDS_WORLD_RPG && window.TDS_WORLD_RPG.BOSS_DEFS && window.TDS_WORLD_RPG.BOSS_DEFS[spot.id]) {
+      const dealDmg = Math.max(60, Math.round((m.playerPower || 100) * (m.won ? 1.05 : 0.72) * 0.95));
+      bossRes = window.TDS_WORLD_RPG.applyBossDamage(spot.id, dealDmg, undefined, { isSim: false });
+    }
+
     if (m.won) {
       if (rt) rt.enemyHp = 0;
-      if (isInt) {
+      if (isCav) {
+        const gotChest = cavRes && cavRes.gotChest ? 1 : 0;
+        const goldGot = cavRes && cavRes.loot ? cavRes.loot.gold : m.gold;
+        triggerShake(9, 0.34); SFX.coins();
+        spawnRing(x, y - 4, '#facc15', 100, 0.48);
+        spawnCoinExplosion(x, y - 10, 26);
+        spawnRingSparks(x, y - 8, '#fde047', 22);
+        spawnFloat(x, y - 64, '💰 +' + formatNum(goldGot) + (gotChest ? ' +🎁!' : '!'), '#fde047', 1.32);
+        showToast('Caravana interceptada! 🪙+' + formatNum(goldGot) + (gotChest ? ' e +1 Baú Misterioso!' : '') + casMsg, 'win');
+      } else if (isInt) {
         if (state.invasion && state.invasion.id === m.invId) {
           state.invasion = null;
           state.stats.invasionsDefended = safeInt(state.stats.invasionsDefended, 0, 0) + 1;
@@ -1744,7 +1947,8 @@
         showToast('Invasão interceptada e derrotada! +' + formatNum(m.gold) + ' Ouro' + casMsg, casRep && casRep.totalOverflow > 0 ? 'err' : 'win');
       } else {
         if (spot) {
-          state.respawns[spot.id] = now + (spot.respawnSec || 24) * 1000;
+          const bossAlive = bossRes && !bossRes.skipped && bossRes.hp > 0;
+          if (!bossAlive) state.respawns[spot.id] = now + (spot.respawnSec || 24) * 1000;
           if (spot.kind === 'bot' && state.botState && state.botState[spot.id]) {
             state.botState[spot.id].cooldownUntil = now + (spot.respawnSec || 40) * 1000;
             state.botState[spot.id].raidedCount = safeInt(state.botState[spot.id].raidedCount, 0, 0) + 1;
@@ -1755,9 +1959,10 @@
         spawnCoinExplosion(x, y - 10, 22);
         spawnRingSparks(x, y - 8, '#fde047', 20);
         spawnFloat(x, y - 64, '🏆 VITÓRIA! +' + formatNum(m.gold) + ' Ouro', '#fde047', 1.32);
-        showToast('Vitória contra ' + (spot ? spot.short : 'inimigo') + '!' + casMsg, casRep && casRep.totalOverflow > 0 ? 'err' : 'win');
+        const bossTxt = bossRes && !bossRes.skipped ? (' • Chefe ' + bossRes.pct + '% HP (-' + formatNum(bossRes.dmg) + ')') : '';
+        showToast('Vitória contra ' + (spot ? spot.short : 'inimigo') + '!' + bossTxt + casMsg, casRep && casRep.totalOverflow > 0 ? 'err' : 'win');
       }
-      if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.rollBattleDrop === 'function') {
+      if (!isCav && window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.rollBattleDrop === 'function') {
         try { window.TDS_SPEEDUPS.rollBattleDrop(isInt ? { isBoss: false, level: 3 } : spot); } catch (_) {}
       }
       if (window.TDS_JUICE && typeof window.TDS_JUICE.shake === 'function') {
@@ -1778,9 +1983,40 @@
       spawnRing(x - 16, y, '#f87171', 70, 0.4);
       spawnRingSparks(x - 16, y, '#f87171', 14);
       spawnFloat(x, y - 56, isInt ? '⚠️ INVASOR PASSOU!' : '🛡️ RECUADA!', '#fca5a5', 1.25);
-      showToast((isInt ? 'Interceptação falhou!' : ('Derrota contra ' + (spot ? spot.short : 'inimigo') + '.')) + casMsg, 'err');
+      const bossTxt = bossRes && !bossRes.skipped ? (' • Dano persistente: -' + formatNum(bossRes.dmg)) : '';
+      showToast((isCav ? 'Caravana escapou!' : (isInt ? 'Interceptação falhou!' : ('Derrota contra ' + (spot ? spot.short : 'inimigo') + '.'))) + bossTxt + casMsg, 'err');
     }
-    if (!isInt) spotFlash[m.spotId] = 0.65;
+
+    const isBoss = !!(!isInt && !isCav && spot && spot.isBoss);
+    const xpGain = isCav ? (m.won ? 60 : 25) : (isBoss ? (m.won ? 85 : 45) : (m.won ? 45 : 20));
+    awardRpgXp(m.heroes, xpGain);
+    const lootObj = isCav
+      ? { gold: m.won && cavRes && cavRes.loot ? cavRes.loot.gold : 0 }
+      : (m.won ? { gold: m.gold + (bossRes && bossRes.rewards ? bossRes.rewards.gold : 0), [m.bonusRes]: m.bonusAmt + (bossRes && bossRes.rewards ? bossRes.rewards.amt : 0) } : {});
+    const noteParts = [];
+    if (bossRes && !bossRes.skipped) noteParts.push('Dano no chefe: -' + formatNum(bossRes.dmg) + ' (' + bossRes.pct + '% HP)');
+    if (bossRes && bossRes.rewards && bossRes.rewards.killed) noteParts.push('Chefe abatido!');
+    else if (bossRes && bossRes.rewards && bossRes.rewards.milestonesHit && bossRes.rewards.milestonesHit.length) noteParts.push('Fase ' + bossRes.rewards.milestonesHit.join('%/') + '% atingida');
+    recordRpgJournal({
+      type: isCav ? 'caravan' : (bossRes ? 'boss' : (isInt ? 'intercept' : 'raid')),
+      spotId: m.spotId,
+      spotName: m.spotName || (spot ? spot.short : 'Inimigo'),
+      icon: m.icon || (spot ? spot.icon : '⚔️'),
+      won: !!m.won,
+      troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
+      heroes: m.heroes || [],
+      heroNames: m.heroNames || [],
+      comboLabel: m.comboLabel || '',
+      bonusText: m.bonusText || '',
+      loot: lootObj,
+      chests: (cavRes && cavRes.gotChest ? 1 : 0) + (bossRes && bossRes.rewards ? bossRes.rewards.chests : 0),
+      xp: xpGain,
+      wounded: casRep ? safeInt(casRep.totalWounded, 0, 0) : 0,
+      overflow: casRep ? safeInt(casRep.totalOverflow, 0, 0) : 0,
+      note: noteParts.join(' • '),
+      repeatable: !isInt && !isCav
+    });
+    if (!isInt && !isCav) spotFlash[m.spotId] = 0.65;
   }
 
   let defBeatAcc = 0;
@@ -1991,14 +2227,15 @@
             workAcc[m.id] = 0;
             spawnParticle(spot.x + (Math.random() - 0.5) * 24, spot.y - 16, (Math.random() - 0.5) * 28, -32 - Math.random() * 20, 3.3, '#fde047', 0.6, 30);
           }
-        } else if (m.type === 'raid' || m.type === 'intercept') {
+        } else if (m.type === 'raid' || m.type === 'intercept' || m.type === 'caravan') {
           const isInt = m.type === 'intercept';
-          const txPos = isInt ? (info.x + 28 * info.dir) : spot.x;
-          const tyPos = isInt ? info.y : spot.y;
+          const isCav = m.type === 'caravan';
+          const txPos = (isInt || isCav) ? (info.x + 28 * info.dir) : spot.x;
+          const tyPos = (isInt || isCav) ? info.y : spot.y;
           const invRef = isInt && state.invasion && state.invasion.id === m.invId ? state.invasion : null;
-          const foeIsBeast = isInt ? !!(invRef && invRef.isBeast) : !!spot.isBeast;
-          const foeIsBoss = !isInt && !!spot.isBoss;
-          const foeArch = isInt ? (invRef && invRef.archetype) : spot.archetype;
+          const foeIsBeast = isInt ? !!(invRef && invRef.isBeast) : (!isCav && !!spot.isBeast);
+          const foeIsBoss = !isInt && !isCav && !!spot.isBoss;
+          const foeArch = isInt ? (invRef && invRef.archetype) : (isCav ? 'caravan' : spot.archetype);
 
           const rt = ensureCombatRuntime(m, now);
           rt.lungeP = Math.max(0, rt.lungeP - dt * 3.8);
@@ -2035,7 +2272,7 @@
               spawnRingSparks(txPos - 4, tyPos - 6, isCrit ? '#fde047' : '#fb923c', isCrit ? 13 : 7);
               spawnFloat(txPos + (Math.random() - 0.5) * 28, tyPos - 40, (isCrit ? 'CRÍTICO! -' : '-') + dmg, isCrit ? '#fde047' : '#ffffff', isCrit ? 1.38 : 1.15);
               triggerShake(isCrit ? 6 : 3.5, 0.19);
-              SFX.steel(isCrit); if (!isInt) spotFlash[m.spotId] = 0.24;
+              SFX.steel(isCrit); if (!isInt && !isCav) spotFlash[m.spotId] = 0.24;
             } else {
               rt.lungeE = 1; rt.hitFlashP = 1;
               rt.playerHp = Math.max(m.won ? 0.30 : 0.06, Math.min(rt.playerHp, targetP));
@@ -2060,18 +2297,24 @@
         }
       }
 
-      if ((m.type === 'raid' || m.type === 'intercept') && !m.resolved && now >= m.actionEndsAt) {
+      if ((m.type === 'raid' || m.type === 'intercept' || m.type === 'caravan') && !m.resolved && now >= m.actionEndsAt) {
         dirty = true; resolveRaidOnce(m, now);
       }
-      if ((m.type === 'raid' || m.type === 'intercept') && m.resolved && now >= m.returnEndsAt) {
+      if ((m.type === 'raid' || m.type === 'intercept' || m.type === 'caravan') && m.resolved && now >= m.returnEndsAt) {
         dirty = true;
         if (m.won) {
-          addPendingLoot('gold', m.gold); addPendingLoot(m.bonusRes, m.bonusAmt);
-          if (m.type === 'raid') state.stats.raidsWon = safeInt(state.stats.raidsWon, 0, 0) + 1;
-          SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 38, 18);
-          const lStr = formatLootSummary({ gold: m.gold, [m.bonusRes]: m.bonusAmt });
-          spawnFloat(CASTLE_POS.x, getCastleFloatY(), lStr, '#fde047', 1.18);
-          showToast((m.type === 'intercept' ? 'Carruagem retornou da defesa! ' : 'Pelotão retornou com o saque! ') + lStr, 'win');
+          if (m.type === 'caravan') {
+            SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 38, 18);
+            spawnFloat(CASTLE_POS.x, getCastleFloatY(), '💰 Saque da Caravana!', '#fde047', 1.18);
+            showToast('Carruagem retornou da emboscada à Caravana Dourada!', 'win');
+          } else {
+            addPendingLoot('gold', m.gold); addPendingLoot(m.bonusRes, m.bonusAmt);
+            if (m.type === 'raid') state.stats.raidsWon = safeInt(state.stats.raidsWon, 0, 0) + 1;
+            SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 38, 18);
+            const lStr = formatLootSummary({ gold: m.gold, [m.bonusRes]: m.bonusAmt });
+            spawnFloat(CASTLE_POS.x, getCastleFloatY(), lStr, '#fde047', 1.18);
+            showToast((m.type === 'intercept' ? 'Carruagem retornou da defesa! ' : 'Pelotão retornou com o saque! ') + lStr, 'win');
+          }
         }
         cleanupMarchRuntime(m.id); continue;
       }
@@ -2083,6 +2326,13 @@
           state.botState[spot.id].cooldownUntil = now + (spot.helpCooldownMs || 120000);
           state.botState[spot.id].helpedCount = safeInt(state.botState[spot.id].helpedCount, 0, 0) + 1;
         }
+        awardRpgXp(m.heroes, 20);
+        recordRpgJournal({
+          type: 'aid', spotId: m.spotId, spotName: m.spotName || (spot ? spot.short : 'Aliado'), icon: '🤝',
+          won: true, troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
+          heroes: m.heroes || [], heroNames: m.heroNames || [], comboLabel: m.comboLabel || '', bonusText: m.bonusText || '',
+          loot: { gold: m.gold }, chests: 0, xp: 20, wounded: 0, overflow: 0, note: 'Reforço entregue ao reino aliado.'
+        });
         SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
         spawnFloat(CASTLE_POS.x, getCastleFloatY(), '🪙 +' + formatNum(m.gold) + ' Aliança', '#fde047', 1.18);
         showToast('Reforço concluído! Recompensa aliada: 🪙+' + formatNum(m.gold), 'win');
@@ -2097,6 +2347,13 @@
           state.spotStocks[spot.id] = left;
           if (left <= 10) state.respawns[spot.id] = now + 20000;
         }
+        awardRpgXp(m.heroes, 18);
+        recordRpgJournal({
+          type: 'gather', spotId: m.spotId, spotName: m.spotName || (spot ? spot.short : 'Recurso'), icon: m.icon || '🌾',
+          won: true, troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
+          heroes: m.heroes || [], heroNames: m.heroNames || [], comboLabel: m.comboLabel || '', bonusText: m.bonusText || '',
+          loot: { [m.res]: m.yieldAmount }, chests: 0, xp: 18, wounded: 0, overflow: 0, note: 'Coleta concluída no mapa.'
+        });
         const meta = RES_LABELS[m.res] || RES_LABELS.gold;
         SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
         spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.18);
@@ -2180,7 +2437,7 @@
     }
 
     if (dirty) {
-      saveState(); syncHud(true); syncTracker(now, true); syncInvasionAlert(now, true);
+      saveState(); syncHud(true); syncTracker(now, true); syncInvasionAlert(now, true); syncCaravanAlert(now, true);
       if (searchOpen) renderSearchPanel(true);
       if (activeModal && overlayEl && overlayEl.style.display === 'flex') renderModal();
     } else {
@@ -2190,9 +2447,13 @@
         const prevE = state.energy;
         const curE = syncEnergy(now);
         if (curE !== prevE) saveState();
+        if (window.TDS_WORLD_RPG) {
+          try { window.TDS_WORLD_RPG.tickCaravan(now); window.TDS_WORLD_RPG.tickRallies(now); } catch (_) {}
+        }
         syncHud(false);
         syncTracker(now, false);
         syncInvasionAlert(now, false);
+        syncCaravanAlert(now, false);
         if (searchOpen) renderSearchPanel(false);
         if (activeModal && overlayEl && overlayEl.style.display === 'flex') {
           const eEl = overlayEl.querySelector('#ts-we-m-energy');
@@ -2319,6 +2580,10 @@
     const now = Date.now();
     const z = Math.max(0.34, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
+    const cv = getCaravanInfo(now);
+    if (cv && Math.hypot(wx - cv.x, wy - (cv.y - 6)) <= Math.max(38, 34 * uScale)) {
+      return { kind: 'caravan' };
+    }
     if (state && state.invasion && state.invasion.status === 'marching') {
       const im = getInvasionMotion(state.invasion, now);
       if (im && Math.hypot(wx - im.x, wy - (im.y - 6)) <= Math.max(34, 30 * uScale)) {
@@ -3520,17 +3785,29 @@
       drawBar(c, spot.x, spot.y - (spot.isBoss ? 58 : (sp ? 42 : 30)) * uScale, (spot.isBoss ? 49 : 38) * uScale, Math.max(7, 4.5 * uScale), rt.enemyHp, '#ef4444', rt.enemyTrail);
     }
     const lblY = spot.y + (spot.isBoss ? 25 : (sp ? 22 : 20)) * uScale;
+    const bossSt = getRpgBossState(spot.id);
+    const bossOnCd = onCd || (bossSt && bossSt.respawnSec > 0);
     const pillBorder = spot.isBoss ? '#ef4444' : (spot.isBeast ? '#f59e0b' : '#f87171');
     const pillBg = spot.isBeast && !spot.isBoss ? 'rgba(42,24,10,0.94)' : 'rgba(38,12,16,0.94)';
     const pillTxt = spot.isBeast && !spot.isBoss ? '#fef3c7' : '#fee2e2';
     const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     const statusGap = Math.ceil(23 * invPill);
-    if (onCd) queueOrDrawLabel(c, spot.x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(20,14,18,0.88)', '#cbd5e1', true);
-    else {
+    if (bossOnCd) {
+      const waitSec = Math.max(respawnAt > now ? (respawnAt - now) / 1000 : 0, bossSt ? bossSt.respawnSec : 0);
+      queueOrDrawLabel(c, spot.x, lblY, spot.icon + ' ' + formatDuration(waitSec), '#94a3b8', 'rgba(20,14,18,0.88)', '#cbd5e1', true);
+    } else {
+      if (bossSt && !(march && info && info.phase === 'acting' && rt) && labelQueue) {
+        const bw = (spot.isBoss ? 58 : 48) * uScale;
+        const bh = Math.max(6, 5.2 * uScale);
+        const by = spot.y - (spot.isBoss ? 58 : 44) * uScale;
+        labelQueue.push({ kind: 'bossbar', x: spot.x, y: by, w: bw, h: bh, ratio: clamp(bossSt.pct / 100, 0, 1), hasRally: !!(bossSt.rally && !bossSt.rally.resolved) });
+      }
       queueOrDrawLabel(c, spot.x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, pillBorder, pillBg, pillTxt, true);
       if (march && info) {
         const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Caçando' : 'Voltando');
         queueOrDrawLabel(c, spot.x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(42,12,16,0.95)', '#fef08a', true);
+      } else if (bossSt && bossSt.rally && !bossSt.rally.resolved) {
+        queueOrDrawLabel(c, spot.x, lblY - statusGap, '📯 Rally ' + formatDuration((bossSt.rally.launchAt - now) / 1000), '#f87171', 'rgba(54,14,18,0.95)', '#fef08a', true);
       }
     }
   }
@@ -4229,6 +4506,100 @@
     }
   }
 
+  function drawBossHpBar(c, cx, cy, w, h, ratio, hasRally) {
+    const r = clamp(Number(ratio) || 0, 0, 1);
+    const x0 = cx - w / 2;
+    const y0 = cy - h / 2;
+    c.save();
+    c.fillStyle = 'rgba(12,16,28,0.92)';
+    c.strokeStyle = hasRally ? '#fde047' : 'rgba(248,113,113,0.9)';
+    c.lineWidth = Math.max(1.2, 1.4 / Math.max(0.4, cam.zoom || 0.5) * 0.72);
+    rr(c, x0 - 1.5, y0 - 1.5, w + 3, h + 3, (h + 3) / 2);
+    c.fill(); c.stroke();
+    if (r > 0) {
+      const grad = c.createLinearGradient(x0, 0, x0 + w, 0);
+      grad.addColorStop(0, '#dc2626');
+      grad.addColorStop(1, '#f97316');
+      c.fillStyle = grad;
+      rr(c, x0, y0, Math.max(3, w * r), h, h / 2);
+      c.fill();
+    }
+    // Marcadores de fase: 25%, 50%, 75%
+    c.fillStyle = 'rgba(254,240,138,0.88)';
+    [0.25, 0.5, 0.75].forEach((mk) => {
+      c.fillRect(x0 + w * mk - 0.8, y0 - 0.5, 1.6, h + 1);
+    });
+    c.restore();
+  }
+
+  function drawCaravan(c, now) {
+    const cv = getCaravanInfo(now);
+    if (!cv) return;
+    const route = window.TDS_WORLD_RPG && Array.isArray(window.TDS_WORLD_RPG.CARAVAN_ROUTE) ? window.TDS_WORLD_RPG.CARAVAN_ROUTE : null;
+    if (route && route.length > 1) {
+      c.save();
+      c.strokeStyle = 'rgba(250,204,21,0.42)';
+      c.lineWidth = 3.2;
+      c.setLineDash([8, 9]);
+      c.lineDashOffset = -simTime * 34;
+      c.beginPath();
+      c.moveTo(route[0].x, route[0].y);
+      for (let i = 1; i < route.length; i++) c.lineTo(route[i].x, route[i].y);
+      c.stroke();
+      c.restore();
+    }
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const uScale = getWorldEntityScale(z) / z;
+    const bob = Math.sin(simTime * 6.5) * 1.4;
+    const dir = cv.dir >= 0 ? 1 : -1;
+
+    c.save();
+    glow(c, cv.x, cv.y + 4, 42 * uScale, 'rgba(250,204,21,0.38)', 'rgba(250,204,21,0)');
+    drawActivePulseRing(c, cv.x, cv.y + 10 * uScale, 28 * uScale, 12 * uScale, '#facc15');
+    castShadow(c, cv.x, cv.y + 12 * uScale, 26 * uScale, 9 * uScale, 0.38);
+
+    c.translate(cv.x, cv.y + bob);
+    c.scale(dir * uScale, uScale);
+
+    // Carroça dourada ilustrada em canvas (visível mesmo em qualquer zoom)
+    const wheelAng = simTime * 6.2;
+    // Corpo dourado / mogno
+    c.fillStyle = '#78350f'; c.strokeStyle = '#fde047'; c.lineWidth = 1.6;
+    rr(c, -22, -10, 36, 15, 3); c.fill(); c.stroke();
+    // Toldo real carmesim e dourado
+    c.fillStyle = '#b91c1c'; c.strokeStyle = '#facc15'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(-22, -10); c.quadraticCurveTo(-4, -26, 14, -10); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = '#fde047';
+    c.fillRect(-10, -19, 3, 9);
+    c.fillRect(-2, -21, 3, 11);
+    c.fillRect(6, -18, 3, 8);
+    // Baú de moedas brilhando atrás
+    c.fillStyle = '#facc15'; c.fillRect(-19, -7, 10, 6);
+    c.fillStyle = '#fef9c3'; c.fillRect(-17, -6, 4, 2);
+    // Cavalo líder com arreio dourado puxando a carroça
+    c.strokeStyle = '#d97706'; c.lineWidth = 1.6;
+    c.beginPath(); c.moveTo(12, 2); c.lineTo(22, 1); c.stroke();
+    c.strokeStyle = '#92400e'; c.lineWidth = 2.1;
+    c.beginPath();
+    c.moveTo(18, 3); c.lineTo(17 + Math.sin(simTime * 11) * 3, 10);
+    c.moveTo(25, 3); c.lineTo(26 - Math.sin(simTime * 11) * 3, 10);
+    c.stroke();
+    ell(c, 22, 0.5, 7.2, 4.2, '#f8fafc');
+    c.strokeStyle = '#78350f'; c.lineWidth = 1.05; c.stroke();
+    polyPath(c, [[26, -1], [29.5, -9], [33.5, -7.2], [32.5, -4], [29, -0.5]], '#f8fafc', '#78350f', 1.05);
+    c.fillStyle = '#d97706'; c.fillRect(28.5, -9, 1.5, 5);
+    polyPath(c, [[29.5, -9], [30.4, -12], [31.5, -8.8]], '#f8fafc', '#78350f', 0.9);
+    // Rodas raiadas
+    drawSpokedWheel(c, -13, 8, 7.2, wheelAng, true);
+    drawSpokedWheel(c, 6, 8, 7.2, wheelAng, true);
+    // Brilho flutuante de moedas
+    circ(c, -10, -24 + Math.sin(simTime * 8) * 2, 2.6, '#fef08a');
+    c.restore();
+
+    const lblY = cv.y - 31 * uScale;
+    queueOrDrawLabel(c, cv.x, lblY, '💰 Caravana • ' + formatDuration(cv.remSec), '#facc15', 'rgba(42,28,8,0.96)', '#fef08a', true);
+  }
+
   function renderCanvas() {
     if (!ctx || !canvasEl) return;
     const now = Date.now();
@@ -4267,6 +4638,7 @@
         else drawEnemySpot(ctx, s, m, info, now);
       }
       drawSearchHighlight(ctx, now);
+      drawCaravan(ctx, now);
       drawInvader(ctx, now);
       for (let i = 0; i < state.marches.length; i++) {
         const m = state.marches[i], info = getMarchMotion(m, now);
@@ -4296,6 +4668,7 @@
       for (let i = 0; i < lblItems.length; i++) {
         const it = lblItems[i];
         if (it.kind === 'bar') drawBar(ctx, it.x, it.y, it.w, it.h, it.ratio, it.fill, it.trailRatio);
+        else if (it.kind === 'bossbar') drawBossHpBar(ctx, it.x, it.y, it.w, it.h, it.ratio, it.hasRally);
         else drawLabelPill(ctx, it.x, it.y, it.text, it.border, it.bg, it.textColor, it.small, it.noClamp);
       }
     } finally {
@@ -4413,12 +4786,26 @@
       '.ts-we-hbtn.green { background: linear-gradient(180deg,#4ade80,#16a34a); border-color: #bbf7d0; color: #052e16; }',
       '#' + CONTROLS_ID + ' { position: absolute; top: 46px; right: 7px; z-index: 27; display: flex; flex-direction: column; gap: 5px; pointer-events: auto; }',
       '#' + INV_ALERT_ID + ' { position: absolute; top: 41px; left: 7px; right: 7px; z-index: 28; display: none; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 9px; background: linear-gradient(90deg, rgba(127,29,29,0.95), rgba(69,10,10,0.95)); border: 1.5px solid #f87171; color: #fee2e2; font: 800 10px/1.15 "Inter", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(239,68,68,0.45); animation: tsWeInvPulse 1.4s ease-in-out infinite; }',
+      '#' + CARAVAN_ALERT_ID + ' { position: absolute; top: 41px; left: 7px; right: 7px; z-index: 28; display: none; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; border-radius: 9px; background: linear-gradient(90deg, rgba(120,53,15,0.94), rgba(69,26,3,0.94)); border: 1.5px solid #facc15; color: #fef08a; font: 800 9.8px/1.15 "Inter", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(250,204,21,0.3); }',
+      '#' + STAGE_ID + '.ts-we-inv-on #' + CARAVAN_ALERT_ID + ' { top: 72px; }',
+      '.ts-we-cav-btn { flex-shrink: 0; border: 1px solid #fef08a; border-radius: 7px; padding: 3px 8px; background: linear-gradient(180deg,#facc15,#ca8a04); color: #1c1204; font: 800 9.4px/1 system-ui, sans-serif; cursor: pointer; }',
+      '.ts-we-cav-btn:active { transform: scale(0.95); }',
+      '.ts-we-affbox { padding: 7px 9px; border-radius: 10px; background: rgba(15,23,42,0.88); border: 1px solid rgba(250,204,21,0.4); display: flex; flex-direction: column; gap: 3px; font-size: 10.2px; color: #e2e8f0; }',
+      '.ts-we-affbox.has-combo { border-color: #facc15; background: linear-gradient(180deg, rgba(66,42,10,0.6), rgba(15,23,42,0.92)); }',
+      '.ts-we-bossbox { padding: 8px 9px; border-radius: 10px; background: rgba(45,14,18,0.88); border: 1px solid rgba(248,113,113,0.55); display: flex; flex-direction: column; gap: 5px; font-size: 10.5px; color: #fee2e2; }',
+      '.ts-we-bhbar { position: relative; height: 9px; border-radius: 999px; background: rgba(15,23,42,0.9); border: 1px solid rgba(248,113,113,0.5); overflow: hidden; }',
+      '.ts-we-bhfill { height: 100%; background: linear-gradient(90deg,#dc2626,#f97316); }',
+      '.ts-we-bhtick { position: absolute; top: 0; bottom: 0; width: 1.5px; background: rgba(254,240,138,0.82); }',
       '@keyframes tsWeInvPulse { 0%,100% { border-color: #f87171; } 50% { border-color: #fde047; } }',
       '.ts-we-inv-txt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }',
       '.ts-we-inv-btn { flex-shrink: 0; border: 1px solid #fecaca; border-radius: 7px; padding: 4px 9px; background: #dc2626; color: #fff; font: 800 9.6px/1 system-ui, sans-serif; cursor: pointer; }',
       '.ts-we-inv-btn:active { transform: scale(0.95); }',
       '#' + STAGE_ID + '.ts-we-inv-on #' + TRACKER_ID + ' { top: 76px; }',
       '#' + STAGE_ID + '.ts-we-inv-on #' + CONTROLS_ID + ' { top: 78px; }',
+      '#' + STAGE_ID + '.ts-we-cav-on:not(.ts-we-inv-on) #' + TRACKER_ID + ' { top: 72px; }',
+      '#' + STAGE_ID + '.ts-we-cav-on:not(.ts-we-inv-on) #' + CONTROLS_ID + ' { top: 74px; }',
+      '#' + STAGE_ID + '.ts-we-inv-on.ts-we-cav-on #' + TRACKER_ID + ' { top: 102px; }',
+      '#' + STAGE_ID + '.ts-we-inv-on.ts-we-cav-on #' + CONTROLS_ID + ' { top: 104px; }',
       '.ts-we-cbtn.warn { background: rgba(127,29,29,0.92); border-color: #f87171; color: #fef08a; font-size: 13px; }',
       '.ts-we-cbtn.daybtn { font-size: 8px; line-height: 1; font-weight: 800; letter-spacing: -0.02em; flex-direction: column; gap: 1px; color: #fde68a; border-color: rgba(250,204,21,0.7); }',
       '.ts-we-cbtn.daybtn .d-ico { font-size: 12px; line-height: 1; }',
@@ -4562,6 +4949,8 @@
       '#' + TOAST_ID + ' { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 1000016; opacity: 0; pointer-events: none; padding: 6px 12px; border-radius: 999px; max-width: calc(100vw - 24px); text-align: center; font: 700 10.6px/1.25 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.95); border: 1px solid rgba(217,178,74,0.68); box-shadow: 0 8px 24px rgba(0,0,0,0.6); transition: opacity 0.2s, transform 0.2s; }',
       '#' + STAGE_ID + ' > #' + TOAST_ID + ' { position: absolute; top: 44px; z-index: 31; width: max-content; max-width: calc(100% - 16px); padding: 5px 11px; font-size: 10.2px; }',
       '#' + STAGE_ID + '.ts-we-inv-on > #' + TOAST_ID + ' { top: 76px; }',
+      '#' + STAGE_ID + '.ts-we-cav-on:not(.ts-we-inv-on) > #' + TOAST_ID + ' { top: 72px; }',
+      '#' + STAGE_ID + '.ts-we-inv-on.ts-we-cav-on > #' + TOAST_ID + ' { top: 102px; }',
       '#' + TOAST_ID + '.show { opacity: 1; transform: translateX(-50%) translateY(0); } #' + TOAST_ID + '.win { border-color: #86efac; color: #dcfce7; } #' + TOAST_ID + '.err { border-color: #f87171; color: #fee2e2; }',
       '@media (max-width: 410px) { #' + HUD_ID + ' { padding: 4px 5px; font-size: 9.2px; gap: 3px; } .ts-we-hud-left { gap: 4px; } .ts-we-hbtn { padding: 4px 5px; font-size: 9px; } body.' + WORLD_BODY_CLS + ' #tdso-fab, body.' + WORLD_BODY_CLS + ' #ts-lo-btn, body.' + WORLD_BODY_CLS + ' #ts-al-btn, body.' + WORLD_BODY_CLS + ' #ts-rg-btn { font-size: 9px !important; padding: 0 2px !important; } .ts-we-hslots { gap: 5px; } .ts-we-hslot { padding: 6px 7px; } .ts-we-metrics { gap: 4px; } .ts-we-metric strong { font-size: 10.6px; } }'
     ].join('\n');
@@ -4622,8 +5011,8 @@
   }
 
   function getMarchStatusLabel(m, phase) {
-    if (phase === 'outbound') return m.type === 'intercept' ? 'Intercept.' : (m.type === 'aid' ? 'Reforço' : 'Indo');
-    if (phase === 'acting') return m.type === 'aid' ? 'Ajudando' : ((m.type === 'raid' || m.type === 'intercept') ? 'Caçando' : 'Coletando');
+    if (phase === 'outbound') return m.type === 'intercept' ? 'Intercept.' : (m.type === 'caravan' ? 'Emboscada' : (m.type === 'aid' ? 'Reforço' : 'Indo'));
+    if (phase === 'acting') return m.type === 'aid' ? 'Ajudando' : ((m.type === 'raid' || m.type === 'intercept' || m.type === 'caravan') ? 'Caçando' : 'Coletando');
     if (phase === 'returning') return 'Retornando';
     return 'Pronto';
   }
@@ -4665,6 +5054,33 @@
         if (curInv.status === 'marching') openInvasionModal();
       });
     }
+  }
+
+  function syncCaravanAlert(now, force) {
+    if (!caravanAlertEl) return;
+    const t = Number.isFinite(now) ? now : Date.now();
+    const cv = getCaravanInfo(t);
+    if (!cv) {
+      if (lastCaravanAlertSig !== 'off') {
+        lastCaravanAlertSig = 'off';
+        caravanAlertEl.style.display = 'none';
+        caravanAlertEl.innerHTML = '';
+        if (stageEl && stageEl.classList) stageEl.classList.remove('ts-we-cav-on');
+      }
+      return;
+    }
+    const remStr = formatDuration(cv.remSec);
+    const msg = '💰 Caravana Dourada • ' + remStr + ' (🪙+' + formatNum(cv.gold) + ')';
+    const sig = cv.id + '|' + remStr;
+    if (!force && sig === lastCaravanAlertSig) return;
+    lastCaravanAlertSig = sig;
+    if (stageEl && stageEl.classList) stageEl.classList.add('ts-we-cav-on');
+    caravanAlertEl.style.display = 'flex';
+    caravanAlertEl.innerHTML =
+      '<span class="ts-we-inv-txt">' + esc(msg) + '</span>' +
+      '<button type="button" class="ts-we-cav-btn" id="ts-we-cav-see">Interceptar</button>';
+    const b = caravanAlertEl.querySelector('#ts-we-cav-see');
+    if (b) b.addEventListener('click', () => { unlockAudio(); focusCaravan(true); });
   }
 
   function syncTracker(now, force) {
@@ -4795,6 +5211,7 @@
     if (px > viewW - 104 && py < (invOn ? 202 : 168)) py = Math.min(maxY, invOn ? 206 : 172);
     if (state && state.marches && state.marches.length > 0 && px < 190 && py < (invOn ? 210 : 176)) py = Math.min(maxY, invOn ? 214 : 180);
     if (px < 108 && py > viewH - 64) py = Math.max(minY, viewH - 68);
+    if (px > viewW - 118 && py > viewH - 68) py = Math.max(minY, viewH - 72);
 
     const angDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
     const distKm = Math.max(1, Math.round(Math.hypot(CASTLE_POS.x - cam.x, CASTLE_POS.y - cam.y) / 18));
@@ -4853,7 +5270,8 @@
         cam.vx = 0; cam.vy = 0;
         const wp = screenToWorld(e.clientX, e.clientY), hit = hitTestWorld(wp.x, wp.y);
         if (hit) {
-          if (hit.kind === 'invasion') openInvasionModal();
+          if (hit.kind === 'caravan') openCaravanModal();
+          else if (hit.kind === 'invasion') openInvasionModal();
           else if (hit.kind === 'march') showMarchTooltip(hit.march);
           else if (hit.kind === 'spot') openSpotModal(hit.spot.id);
           else if (hit.kind === 'castle') openCastleModal();
@@ -5019,6 +5437,7 @@
       canvasEl = document.createElement('canvas'); canvasEl.id = CANVAS_ID; canvasEl.setAttribute('aria-label', 'Mapa 2D Interativo do Mundo');
       hudEl = document.createElement('div'); hudEl.id = HUD_ID;
       invAlertEl = document.createElement('div'); invAlertEl.id = INV_ALERT_ID;
+      caravanAlertEl = document.createElement('div'); caravanAlertEl.id = CARAVAN_ALERT_ID;
       trackerEl = document.createElement('div'); trackerEl.id = TRACKER_ID;
       arrowEl = document.createElement('button'); arrowEl.type = 'button'; arrowEl.id = ARROW_ID;
       arrowEl.setAttribute('aria-label', 'Voltar ao Castelo');
@@ -5039,7 +5458,7 @@
       searchPanelEl = document.createElement('div'); searchPanelEl.id = SEARCH_PANEL_ID;
       searchPanelEl.setAttribute('role', 'region');
       searchPanelEl.setAttribute('aria-label', 'Busca Tática');
-      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(invAlertEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); stageEl.appendChild(searchBtnEl); stageEl.appendChild(searchPanelEl); frameEl.appendChild(stageEl);
+      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(invAlertEl); stageEl.appendChild(caravanAlertEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); stageEl.appendChild(searchBtnEl); stageEl.appendChild(searchPanelEl); frameEl.appendChild(stageEl);
       ctx = canvasEl.getContext('2d'); bindCanvasInputs();
       controlsEl.querySelector('#ts-we-zoom-in').addEventListener('click', () => zoomBy(1.25));
       controlsEl.querySelector('#ts-we-zoom-out').addEventListener('click', () => zoomBy(0.8));
@@ -5067,6 +5486,7 @@
     } else {
       canvasEl = document.getElementById(CANVAS_ID); hudEl = document.getElementById(HUD_ID);
       invAlertEl = document.getElementById(INV_ALERT_ID);
+      caravanAlertEl = document.getElementById(CARAVAN_ALERT_ID);
       trackerEl = document.getElementById(TRACKER_ID); arrowEl = document.getElementById(ARROW_ID);
       controlsEl = document.getElementById(CONTROLS_ID);
       searchBtnEl = document.getElementById(SEARCH_BTN_ID);
@@ -5079,7 +5499,7 @@
       overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) closeModal(); });
       document.body.appendChild(overlayEl);
     }
-    resizeCanvas(); syncHud(true); syncInvasionAlert(Date.now(), true); renderSearchPanel(false); updateCastleArrow(); return true;
+    resizeCanvas(); syncHud(true); syncInvasionAlert(Date.now(), true); syncCaravanAlert(Date.now(), true); renderSearchPanel(false); updateCastleArrow(); return true;
   }
 
   function getSpotEnemyPower(spot) {
@@ -5201,7 +5621,7 @@
 
     const tacEl = overlayEl.querySelector('#ts-we-tactical');
     if (tacEl) {
-      if (mode === 'raid' || mode === 'intercept') {
+      if (mode === 'raid' || mode === 'intercept' || mode === 'caravan') {
         const ePow = (opts && Number.isFinite(opts.enemyPow)) ? opts.enemyPow : getSpotEnemyPower(spot);
         if (stats.count <= 0) {
           tacEl.className = 'ts-we-tactical lose';
@@ -5222,6 +5642,25 @@
         const liveMult = getLiveOpsMult('saque_dobro');
         tacEl.className = 'ts-we-tactical ' + (stats.count > 0 ? (pct >= 80 ? 'win' : 'gather') : 'lose');
         tacEl.innerHTML = '<span>' + meta.icon + ' Coleta Est.: +' + formatNum(stats.gatherYield) + (liveMult > 1 ? ' (' + liveMult + 'x)' : '') + '</span><span>' + pct + '% do nó</span>';
+      }
+    }
+
+    const affBox = overlayEl.querySelector('#ts-we-affinity-box');
+    if (affBox) {
+      const aff = stats.affinity;
+      if (aff && aff.items && aff.items.length > 0) {
+        affBox.style.display = 'flex';
+        affBox.classList.toggle('has-combo', !!aff.combo);
+        const lines = aff.items.map((it) =>
+          '<div><strong style="color:' + it.color + ';">' + it.icon + ' ' + esc(it.short) + ' Nv.' + it.level + ':</strong> ' + esc(it.note) + '</div>'
+        ).join('');
+        const comboHtml = aff.combo
+          ? '<div style="color:#fde047;font-weight:800;margin-top:2px;">✨ Combo de Esquadrão: ' + esc(aff.combo.name) + ' (' + esc(aff.combo.summary) + ')</div>'
+          : '';
+        const sumHtml = '<div style="color:#93c5fd;font-size:9.6px;">Total vs ' + esc(aff.categoryLabel) + ': <strong>' + esc(aff.summary) + '</strong></div>';
+        affBox.innerHTML = lines + comboHtml + sumHtml;
+      } else {
+        affBox.style.display = 'none';
       }
     }
 
@@ -5250,6 +5689,7 @@
       if (fullMarches) marchBtn.textContent = 'Limite de Marchas (2/2)';
       else if (noEnergy) marchBtn.textContent = 'Energia Insuficiente (' + energy + '/' + energyCost + ')';
       else if (noTroops) marchBtn.textContent = 'Selecione ao menos 1 tropa';
+      else if (mode === 'caravan') marchBtn.textContent = '💰 Emboscar Caravana (⚡-' + energyCost + ')';
       else if (mode === 'intercept') marchBtn.textContent = '⚔️ Interceptar (⚡-' + energyCost + ')';
       else if (mode === 'aid') marchBtn.textContent = '🤝 Enviar Reforço (⚡-' + energyCost + ')';
       else marchBtn.textContent = (mode === 'raid' ? '⚔️ Marchar (⚡-' : '🚩 Marchar (⚡-') + energyCost + ')';
@@ -5264,6 +5704,69 @@
     applyTroopPreset('balanced');
     activeModal = { kind: 'spot', spotId: spot.id, step: 'card' };
     renderModal(); if (overlayEl) overlayEl.style.display = 'flex';
+  }
+  function openCaravanModal() {
+    const cv = getCaravanInfo(Date.now());
+    if (!cv) { showToast('Nenhuma Caravana Dourada na estrada agora.', 'err'); return; }
+    if (searchOpen) closeSearchPanel();
+    syncEnergy(Date.now());
+    initDraftHeroes();
+    applyTroopPreset('max');
+    activeModal = { kind: 'caravan', step: 'card' };
+    renderModal(); if (overlayEl) overlayEl.style.display = 'flex';
+  }
+  function focusCaravan(openAfter) {
+    const cv = getCaravanInfo(Date.now());
+    if (!cv) { showToast('Caravana Dourada indisponível no momento.', 'err'); return false; }
+    closeSearchPanel();
+    searchHighlight = { spotId: 'caravan_gold', x: cv.x, y: cv.y, color: '#facc15', until: Date.now() + 5600 };
+    focusOnWorld(cv.x, cv.y, Math.max(0.95, cam.zoom));
+    ensureLoop();
+    if (openAfter) openCaravanModal();
+    return true;
+  }
+  function repeatMarch(entry) {
+    if (!entry || !entry.spotId) { showToast('Registro inválido para repetir marcha.', 'err'); return false; }
+    const spot = getSpotById(entry.spotId);
+    if (!spot) { showToast('Destino não encontrado no mapa.', 'err'); return false; }
+    const now = Date.now();
+    syncEnergy(now);
+    const bossSt = getRpgBossState(spot.id);
+    if (getSpotRespawnAt(spot.id) > now || (bossSt && bossSt.respawnSec > 0)) {
+      showToast(spot.short + ' ainda está em recuperação.', 'err'); return false;
+    }
+    if (spot.kind === 'bot' && getBotCooldownLeft(spot.id, now) > 0) {
+      showToast(spot.short + ' em trégua/cooldown. Aguarde.', 'err'); return false;
+    }
+    if (state.marches.length >= MAX_MARCHES) {
+      showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return false;
+    }
+    if (findMarchForSpot(spot.id)) {
+      showToast('Já há uma marcha ativa para ' + spot.short + '.', 'err'); return false;
+    }
+    const cost = getEnergyCost(spot);
+    if (state.energy < cost) {
+      showToast('Energia insuficiente (' + state.energy + '/' + cost + ').', 'err'); return false;
+    }
+    const free = getFreeTroopsByType();
+    const req = entry.troops || { infantry: 0, archers: 0, cavalry: 0 };
+    if (safeInt(req.infantry, 0, 0) > free.infantry || safeInt(req.archers, 0, 0) > free.archers || safeInt(req.cavalry, 0, 0) > free.cavalry) {
+      showToast('Tropas livres insuficientes p/ repetir (livre: I' + free.infantry + '/A' + free.archers + '/C' + free.cavalry + ').', 'err');
+      return false;
+    }
+    const totalReq = safeInt(req.infantry, 0, 0) + safeInt(req.archers, 0, 0) + safeInt(req.cavalry, 0, 0);
+    if (totalReq <= 0) {
+      showToast('Registro sem tropas para repetir.', 'err'); return false;
+    }
+    const nav = document.querySelector('.nav-btn[data-tab="world"]');
+    if (nav && typeof nav.click === 'function') nav.click();
+    handleWorldOpen();
+    let ok = false;
+    if (entry.type === 'gather') ok = startGather(spot.id, req, entry.heroes || []);
+    else if (entry.type === 'aid') ok = startAllyAid(spot.id, req, entry.heroes || []);
+    else ok = startRaid(spot.id, req, entry.heroes || []);
+    if (ok) focusOnWorld(spot.x, spot.y, Math.max(0.88, cam.zoom));
+    return !!ok;
   }
   function openInvasionModal() {
     if (!state.invasion) { showToast('Nenhuma invasão ativa no momento.', 'err'); return; }
@@ -5317,24 +5820,32 @@
     }
 
     const isInvModal = activeModal.kind === 'invasion';
+    const isCavModal = activeModal.kind === 'caravan';
     const inv = isInvModal ? state.invasion : null;
     if (isInvModal && !inv) { closeModal(); return; }
+    const cvInfo = isCavModal ? getCaravanInfo(now) : null;
+    if (isCavModal && !cvInfo) { closeModal(); return; }
 
-    const spot = isInvModal ? (getSpotById(inv.sourceSpotId) || SPOTS[0]) : getSpotById(activeModal.spotId);
+    const spot = isCavModal
+      ? makeCaravanSpot(cvInfo)
+      : (isInvModal ? (getSpotById(inv.sourceSpotId) || SPOTS[0]) : getSpotById(activeModal.spotId));
     if (!spot) return;
 
-    const lv = isInvModal ? inv.level : getSpotLevel(spot);
-    const march = isInvModal ? (inv.interceptMarchId ? state.marches.find((x) => x.id === inv.interceptMarchId) : null) : findMarchForSpot(spot.id);
-    const respawnAt = isInvModal ? 0 : getSpotRespawnAt(spot.id);
-    const botCdLeft = (!isInvModal && spot.kind === 'bot') ? getBotCooldownLeft(spot.id, now) : 0;
+    const lv = isInvModal ? inv.level : (isCavModal ? 3 : getSpotLevel(spot));
+    const march = isCavModal
+      ? (state.marches.find((x) => x.type === 'caravan') || null)
+      : (isInvModal ? (inv.interceptMarchId ? state.marches.find((x) => x.id === inv.interceptMarchId) : null) : findMarchForSpot(spot.id));
+    const bossSt = (!isInvModal && !isCavModal) ? getRpgBossState(spot.id) : null;
+    const respawnAt = (isInvModal || isCavModal) ? 0 : Math.max(getSpotRespawnAt(spot.id), (bossSt && bossSt.respawnUntil) || 0);
+    const botCdLeft = (!isInvModal && !isCavModal && spot.kind === 'bot') ? getBotCooldownLeft(spot.id, now) : 0;
     const multSaque = getLiveOpsMult('saque_dobro');
 
     if (march && !(isInvModal && inv.status !== 'marching' && inv.status !== 'intercepted')) {
       const info = getMarchMotion(march, now), isReady = march.type === 'gather' && info.phase === 'ready';
       const label = info.phase === 'outbound'
-        ? (march.type === 'intercept' ? 'Correndo para interceptar' : (march.type === 'aid' ? 'Levando reforço aliado' : 'Marchando pelas estradas'))
+        ? (march.type === 'intercept' ? 'Correndo para interceptar' : (march.type === 'caravan' ? 'Indo emboscar Caravana' : (march.type === 'aid' ? 'Levando reforço aliado' : 'Marchando pelas estradas')))
         : (info.phase === 'acting'
-          ? (march.type === 'aid' ? 'Entregando reforço' : ((march.type === 'raid' || march.type === 'intercept') ? 'Combate em andamento' : 'Coletando recursos'))
+          ? (march.type === 'aid' ? 'Entregando reforço' : ((march.type === 'raid' || march.type === 'intercept' || march.type === 'caravan') ? 'Combate em andamento' : 'Coletando recursos'))
           : (info.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
       const hNames = getHeroBonusSummary(march.heroes).names;
       overlayEl.innerHTML =
@@ -5343,7 +5854,7 @@
         '<div class="ts-we-stat"><span>Fase Atual</span><strong id="ts-we-mphase">' + esc(label) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Restante</span><strong id="ts-we-mrem">' + formatDuration(info.remSec) + '</strong></div></div>' +
         (hNames.length ? '<p class="ts-we-note">Comandantes: <strong>' + esc(hNames.join(' & ')) + '</strong> • ' + formatNum(march.guards) + ' tropas</p>' : '') +
-        '<div class="ts-we-mbar"><div id="ts-we-mfill" class="ts-we-mfill ' + ((march.type === 'raid' || march.type === 'intercept') ? 'raid' : '') + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
+        '<div class="ts-we-mbar"><div id="ts-we-mfill" class="ts-we-mfill ' + ((march.type === 'raid' || march.type === 'intercept' || march.type === 'caravan') ? 'raid' : '') + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
         (isReady ? '<button type="button" class="ts-we-btn green" id="ts-we-mcol">Recolher Saque</button>' : '<button type="button" class="ts-we-btn" id="ts-we-mclose2">Acompanhar no Mapa</button>') + '</div></div>';
       overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
       const c2 = overlayEl.querySelector('#ts-we-mclose2'); if (c2) c2.addEventListener('click', closeModal);
@@ -5363,15 +5874,15 @@
       return;
     }
 
-    const mode = isInvModal ? 'intercept' : (isAllyBot(spot) ? 'aid' : (isAttackableSpot(spot) ? 'raid' : 'gather'));
-    const isRaid = mode === 'raid' || mode === 'intercept';
-    const energyCost = mode === 'intercept' ? 10 : getEnergyCost(spot);
+    const mode = isCavModal ? 'caravan' : (isInvModal ? 'intercept' : (isAllyBot(spot) ? 'aid' : (isAttackableSpot(spot) ? 'raid' : 'gather')));
+    const isRaid = mode === 'raid' || mode === 'intercept' || mode === 'caravan';
+    const energyCost = mode === 'caravan' ? cvInfo.energyCost : (mode === 'intercept' ? 10 : getEnergyCost(spot));
     const avail = getAvailableGuards();
-    const prepOpts = { mode, energyCost, enemyPow: isInvModal ? inv.power : getSpotEnemyPower(spot) };
+    const prepOpts = { mode, energyCost, enemyPow: isCavModal ? cvInfo.power : (isInvModal ? inv.power : getSpotEnemyPower(spot)) };
 
     // STEP 1: CARTÃO DE ALVO
     if (activeModal.step !== 'prep') {
-      const baseTravelStr = formatClockHMS(routeTravelMs(spot.id, 1) / 1000);
+      const baseTravelStr = formatClockHMS((isCavModal ? computeMarchStats(draft.troops, draft.heroes, spot).travelMs : routeTravelMs(spot.id, 1)) / 1000);
       let statBoxes = '';
       let lootChips = '';
       let subText = '';
@@ -5379,8 +5890,19 @@
       let cardIcon = isInvModal ? inv.icon : spot.icon;
       let prepLabel = '⚔️ Preparar Marcha';
       let btnCls = isRaid ? 'red' : '';
+      let extraBossHtml = '';
 
-      if (mode === 'intercept') {
+      if (mode === 'caravan') {
+        statBoxes =
+          '<div class="ts-we-stat"><span>Escolta da Caravana</span><strong style="color:#fde047;">⚔️ ' + formatNum(cvInfo.power) + '</strong></div>' +
+          '<div class="ts-we-stat"><span>Tempo Restante</span><strong style="color:#fca5a5;">⏱ ' + formatDuration(cvInfo.remSec) + '</strong></div>';
+        lootChips =
+          '<span class="ts-we-chip">🪙 +' + formatNum(Math.round(cvInfo.gold * multSaque)) + ' Ouro</span>' +
+          '<span class="ts-we-chip live">🎁 ' + Math.round(cvInfo.chestChance * 100) + '% Baú Misterioso</span>';
+        subText = 'Comboio real cruzando a estrada amarela e a ponte! Intercepte antes de escapar.';
+        prepLabel = '💰 Preparar Emboscada';
+        btnCls = '';
+      } else if (mode === 'intercept') {
         const im = getInvasionMotion(inv, now);
         const garPow = getGarrisonDefensePower();
         const bMeta = RES_LABELS[inv.rewardRes] || RES_LABELS.wood;
@@ -5420,6 +5942,20 @@
           ? 'Castelo Rival • Atacar e saquear recursos'
           : (spot.isBoss ? 'Chefe de Incursão • Combate Épico' : (spot.isBeast ? 'Fera Selvagem • Caça com saque rico' : (spot.isRaider ? 'Saqueadores • Bando hostil com Ouro e recursos' : 'Incursão PvE • Vitória rende Ouro e recursos')))) + ' • Viagem ~' + baseTravelStr;
         if (isRivalBot(spot)) prepLabel = '⚔️ Atacar / Saquear';
+        if (bossSt) {
+          const rActive = bossSt.rally && !bossSt.rally.resolved;
+          extraBossHtml =
+            '<div class="ts-we-bossbox">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;">' +
+                '<span>👑 Vida Persistente</span>' +
+                '<span style="color:#fde047;">' + formatNum(bossSt.hp) + ' / ' + formatNum(bossSt.maxHp) + ' (' + Math.round(bossSt.pct) + '%)</span>' +
+              '</div>' +
+              '<div class="ts-we-bhbar"><div class="ts-we-bhfill" style="width:' + bossSt.pct + '%"></div>' +
+                '<span class="ts-we-bhtick" style="left:25%"></span><span class="ts-we-bhtick" style="left:50%"></span><span class="ts-we-bhtick" style="left:75%"></span></div>' +
+              '<div style="font-size:9.6px;color:#cbd5e1;">Fases: ' + bossSt.milestones.map((m) => (bossSt.claimedMilestones.includes(m) ? '✅' : '○') + m + '%').join(' • ') + ' • Abate dropa 🎁 Baú!</div>' +
+              '<button type="button" class="ts-we-btn" id="ts-we-boss-rally-btn" style="padding:7px 10px;font-size:11px;">' + (rActive ? '📯 Ver Rally Ativo na Aliança' : '📯 Convocar Rally da Aliança') + '</button>' +
+            '</div>';
+        }
       } else {
         const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
         const stock = getSpotStock(spot);
@@ -5451,6 +5987,7 @@
         '<div class="ts-we-tname">' + esc(cardTitle) + ' <span class="ts-we-lvpill ' + (isRaid ? 'raid' : '') + '">Nv. ' + lv + '</span></div>' +
         '<div class="ts-we-tsub"' + (mode === 'intercept' ? ' id="ts-we-inv-sub"' : '') + '>' + esc(subText) + '</div>' +
         '</div></div>' +
+        extraBossHtml +
         '<div class="ts-we-statbox">' + statBoxes + '</div>' +
         '<div class="ts-we-loot-box"><div class="ts-we-sec-lbl"><span>' + (mode === 'aid' ? 'Recompensa de Ajuda' : 'Saque Possível') + '</span><span>' + (mode === 'gather' ? 'Por viagem' : (mode === 'aid' ? 'Ao retornar' : 'Ao vencer')) + '</span></div>' +
         '<div class="ts-we-loot-row">' + lootChips + '</div></div>' +
@@ -5460,6 +5997,18 @@
         '</div></div>';
 
       overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
+      const rb = overlayEl.querySelector('#ts-we-boss-rally-btn');
+      if (rb && bossSt) {
+        rb.addEventListener('click', () => {
+          if (window.TDS_WORLD_RPG && (!bossSt.rally || bossSt.rally.resolved)) {
+            window.TDS_WORLD_RPG.startBossRally(spot.id);
+          }
+          closeModal();
+          if (window.TDS_ALLIANCE && typeof window.TDS_ALLIANCE.openRallies === 'function') {
+            window.TDS_ALLIANCE.openRallies();
+          }
+        });
+      }
       const pBtn = overlayEl.querySelector('#ts-we-prep-btn');
       if (pBtn) pBtn.addEventListener('click', () => {
         activeModal.step = 'prep';
@@ -5529,6 +6078,7 @@
       '<div class="ts-we-sec-lbl"><span>Comandantes (até 2)</span><span>⚡ <span id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</span></span></div>' +
       '<div class="ts-we-hslots">' + hSlotHtml(0) + hSlotHtml(1) + '</div>' +
       pickerHtml +
+      '<div id="ts-we-affinity-box" class="ts-we-affbox" style="display:none;"></div>' +
       '<div class="ts-we-sec-lbl"><span>Composição de Tropas</span><span id="ts-we-m-regen">' + esc(regenLabel) + '</span></div>' +
       '<div class="ts-we-presets">' +
       '<button type="button" class="ts-we-pbtn" data-preset="balanced">Equilibrada</button>' +
@@ -5598,7 +6148,8 @@
     const mBtn = overlayEl.querySelector('#ts-we-march-btn');
     if (mBtn) {
       mBtn.addEventListener('click', () => {
-        if (mode === 'intercept') startIntercept(draft.troops, draft.heroes);
+        if (mode === 'caravan') startCaravanIntercept(draft.troops, draft.heroes);
+        else if (mode === 'intercept') startIntercept(draft.troops, draft.heroes);
         else if (mode === 'aid') startAllyAid(spot.id, draft.troops, draft.heroes);
         else if (mode === 'raid') startRaid(spot.id, draft.troops, draft.heroes);
         else startGather(spot.id, draft.troops, draft.heroes);
@@ -5639,6 +6190,8 @@
       if (target) { resizeObserver = new ResizeObserver(() => { if (isWorldTabActive()) { resizeCanvas(); renderCanvas(); } }); resizeObserver.observe(target); }
     }
     window.addEventListener('resize', () => { if (isWorldTabActive()) { resizeCanvas(); renderCanvas(); } }, { passive: true });
+    window.addEventListener('tds-citadel-sys-ready', () => { if (isWorldTabActive()) syncHud(true); });
+    setTimeout(() => { if (isWorldTabActive()) syncHud(true); }, 180);
     document.addEventListener('click', (e) => {
       if (e.target && typeof e.target.closest === 'function' && e.target.closest('.nav-btn[data-tab="world"]')) { setTimeout(handleWorldOpen, 30); }
     }, { passive: true });
@@ -5722,7 +6275,14 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true, __v18: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true, __v18: true, __v19: true,
+    addPendingLoot: (res, amt) => { addPendingLoot(res, amt); saveState(); syncHud(true); return true; },
+    showToast,
+    repeatMarch,
+    focusCaravan,
+    openCaravanModal,
+    startCaravanIntercept,
+    getTroopsByType,
     getDayNightPhase: () => getDayNightPhase(Date.now()),
     setDayNightMode: (mode) => {
       dayNightMode = mode === 'day' ? 'day' : 'auto';

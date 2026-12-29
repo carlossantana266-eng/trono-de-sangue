@@ -1,7 +1,12 @@
-/* Trono de Sangue — Sistema Completo de Aceleradores v1 (speedups.js)
+/* Trono de Sangue — Sistema Completo de Aceleradores v2 (speedups.js)
  * 100% isolado: persistência própria em localStorage ('trono_aceleradores_v1'),
  * sem sobrescrever trono_de_sangue_v2, trono_mundo_exp_v2, trono_citadel_systems_v1
  * ou qualquer outra chave existente.
+ *
+ * v2: Ícones ilustrados 3x2 de assets/world/sprites-aceleradores.png (fallback automático
+ *     para assets/world/1798574600033.png e SVGs inline caso falhe), com recorte único em
+ *     canvas offscreen, flood-fill branco apenas pelas bordas quando opaco, trim da bounding
+ *     box e miniaturas em cache (dataURL) para Modal, Loja, Mochila/Espólios e drops.
  *
  * Categorias:
  * - general  (vale para Construção, Treino, Cura e Pesquisa)
@@ -14,7 +19,7 @@
 (function () {
   'use strict';
 
-  if (window.TDS_SPEEDUPS && window.TDS_SPEEDUPS.__v1) return;
+  if (window.TDS_SPEEDUPS && window.TDS_SPEEDUPS.__v2) return;
 
   const STORE_KEY = 'trono_aceleradores_v1';
   const SAVE_KEY = 'trono_de_sangue_v2';
@@ -105,6 +110,255 @@
       glyph +
       (label ? '<rect x="3" y="17.5" width="20" height="7" rx="3" fill="rgba(8,12,22,0.88)"/><text x="13" y="22.8" text-anchor="middle" fill="#fef3c7" font-size="6.4" font-weight="800" font-family="Inter,system-ui,sans-serif">' + esc(label) + '</text>' : '') +
       '</svg>';
+  }
+
+  // ===== Folha 3x2 de Ícones Ilustrados (recorte único em canvas offscreen) =====
+  const ICON_SHEET_CANDIDATES = [
+    './assets/world/sprites-aceleradores.png',
+    './assets/world/1798574600033.png'
+  ];
+  const ICON_GRID = [
+    { id: 'general',  col: 0, row: 0 }, // Linha sup., esq.: ampulheta dourada alada com fita azul
+    { id: 'build',    col: 1, row: 0 }, // Linha sup., centro: torre com martelo e compasso
+    { id: 'train',    col: 2, row: 0 }, // Linha sup., dir.: espadas, escudo e elmo
+    { id: 'heal',     col: 0, row: 1 }, // Linha inf., esq.: ampulheta verde com cálice e poção
+    { id: 'research', col: 1, row: 1 }, // Linha inf., centro: ampulheta roxa com livro e pergaminho
+    { id: 'march',    col: 2, row: 1 }  // Linha inf., dir.: ampulheta azul com bota alada e roda
+  ];
+  const ICON_THUMB_PX = 128;
+  const ICON_WORK_MAX = 416;
+  const iconDataUrls = Object.create(null);
+  const iconsStatus = {
+    state: 'idle', // 'idle' | 'loading' | 'ready' | 'fallback'
+    loaded: false,
+    src: null,
+    bgRemoved: false,
+    count: 0,
+    errors: []
+  };
+  let iconSheetStarted = false;
+
+  function isBrightNeutralWhite(r, g, b, a) {
+    if (a < 18) return false;
+    const mx = Math.max(r, g, b);
+    const mn = Math.min(r, g, b);
+    return r >= 230 && g >= 230 && b >= 230 && (mx - mn) <= 26;
+  }
+
+  // Remove branco sólido conectado SOMENTE às bordas externas (flood-fill BFS).
+  // Se o recorte já tiver transparência nas bordas, preserva tudo (incluindo brilho/halo e reflexos internos).
+  function removeBorderWhiteIfOpaque(ctx, w, h) {
+    const imgData = ctx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+    const stepX = Math.max(1, Math.floor(w / 6));
+    const stepY = Math.max(1, Math.floor(h / 6));
+    let sampled = 0, transparentCnt = 0, whiteCnt = 0;
+
+    const inspectPt = (px, py) => {
+      const off = (py * w + px) * 4;
+      const r = data[off], g = data[off + 1], b = data[off + 2], a = data[off + 3];
+      sampled++;
+      if (a < 20) transparentCnt++;
+      else if (isBrightNeutralWhite(r, g, b, a)) whiteCnt++;
+    };
+    for (let x = 0; x < w; x += stepX) { inspectPt(x, 0); inspectPt(x, h - 1); }
+    for (let y = 0; y < h; y += stepY) { inspectPt(0, y); inspectPt(w - 1, y); }
+
+    if (sampled === 0 || (transparentCnt / sampled) >= 0.25) return false;
+    if ((whiteCnt / sampled) < 0.65) return false;
+
+    const total = w * h;
+    const visited = new Uint8Array(total);
+    const q = new Int32Array(total);
+    let qHead = 0, qTail = 0;
+
+    const enqueue = (idx) => {
+      if (visited[idx]) return;
+      const off = idx * 4;
+      const a = data[off + 3];
+      if (a >= 20 && !isBrightNeutralWhite(data[off], data[off + 1], data[off + 2], a)) return;
+      visited[idx] = 1;
+      q[qTail++] = idx;
+    };
+
+    for (let x = 0; x < w; x++) { enqueue(x); enqueue((h - 1) * w + x); }
+    for (let y = 1; y < h - 1; y++) { enqueue(y * w); enqueue(y * w + (w - 1)); }
+
+    while (qHead < qTail) {
+      const idx = q[qHead++];
+      const off = idx * 4;
+      data[off + 3] = 0;
+      const x = idx % w;
+      const y = (idx - x) / w;
+      if (x > 0) enqueue(idx - 1);
+      if (x < w - 1) enqueue(idx + 1);
+      if (y > 0) enqueue(idx - w);
+      if (y < h - 1) enqueue(idx + w);
+    }
+    ctx.putImageData(imgData, 0, 0);
+    return true;
+  }
+
+  function findAlphaBBox(ctx, w, h) {
+    const data = ctx.getImageData(0, 0, w, h).data;
+    let minX = w, minY = h, maxX = -1, maxY = -1;
+    for (let y = 0; y < h; y++) {
+      const rowOff = y * w * 4;
+      for (let x = 0; x < w; x++) {
+        if (data[rowOff + x * 4 + 3] > 16) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < minX || maxY < minY) return null;
+    const pad = 2;
+    minX = Math.max(0, minX - pad);
+    minY = Math.max(0, minY - pad);
+    maxX = Math.min(w - 1, maxX + pad);
+    maxY = Math.min(h - 1, maxY + pad);
+    return { x: minX, y: minY, w: maxX - minX + 1, h: maxY - minY + 1 };
+  }
+
+  function sliceIconSheet(img, srcUrl) {
+    const iw = img.naturalWidth || img.width || 0;
+    const ih = img.naturalHeight || img.height || 0;
+    if (iw < 60 || ih < 40) return 0;
+
+    const cellW = Math.floor(iw / 3);
+    const cellH = Math.floor(ih / 2);
+    const workScale = Math.min(1, ICON_WORK_MAX / Math.max(cellW, cellH));
+    const workW = Math.max(16, Math.round(cellW * workScale));
+    const workH = Math.max(16, Math.round(cellH * workScale));
+
+    const workCanvas = document.createElement('canvas');
+    workCanvas.width = workW;
+    workCanvas.height = workH;
+    const wCtx = workCanvas.getContext('2d');
+
+    const thumbCanvas = document.createElement('canvas');
+    thumbCanvas.width = ICON_THUMB_PX;
+    thumbCanvas.height = ICON_THUMB_PX;
+    const tCtx = thumbCanvas.getContext('2d');
+
+    if (!wCtx || !tCtx || typeof thumbCanvas.toDataURL !== 'function') return 0;
+
+    let count = 0;
+    let anyBgRemoved = false;
+
+    for (let i = 0; i < ICON_GRID.length; i++) {
+      const slot = ICON_GRID[i];
+      wCtx.clearRect(0, 0, workW, workH);
+      wCtx.imageSmoothingEnabled = true;
+      wCtx.imageSmoothingQuality = 'high';
+      wCtx.drawImage(img, slot.col * cellW, slot.row * cellH, cellW, cellH, 0, 0, workW, workH);
+
+      if (removeBorderWhiteIfOpaque(wCtx, workW, workH)) anyBgRemoved = true;
+      const bb = findAlphaBBox(wCtx, workW, workH);
+      if (!bb || bb.w < 4 || bb.h < 4) continue;
+
+      tCtx.clearRect(0, 0, ICON_THUMB_PX, ICON_THUMB_PX);
+      tCtx.imageSmoothingEnabled = true;
+      tCtx.imageSmoothingQuality = 'high';
+      const inner = ICON_THUMB_PX - 6;
+      const fit = Math.min(inner / bb.w, inner / bb.h);
+      const dw = Math.max(1, bb.w * fit);
+      const dh = Math.max(1, bb.h * fit);
+      const dx = (ICON_THUMB_PX - dw) * 0.5;
+      const dy = (ICON_THUMB_PX - dh) * 0.5;
+      tCtx.drawImage(workCanvas, bb.x, bb.y, bb.w, bb.h, dx, dy, dw, dh);
+
+      const url = thumbCanvas.toDataURL('image/png');
+      if (url && url.indexOf('data:image/') === 0) {
+        iconDataUrls[slot.id] = url;
+        count++;
+      }
+    }
+
+    if (count > 0) {
+      iconsStatus.state = 'ready';
+      iconsStatus.loaded = true;
+      iconsStatus.src = srcUrl;
+      iconsStatus.bgRemoved = anyBgRemoved;
+      iconsStatus.count = count;
+    }
+    return count;
+  }
+
+  function renderIconInner(cat, label, sizePx, showBadge) {
+    const meta = CATEGORIES.find((c) => c.id === cat) || CATEGORIES[0];
+    const sz = safeInt(sizePx, 38, 24, 64);
+    const dataUrl = iconDataUrls[cat];
+    if (dataUrl) {
+      return '<img class="ts-sp-img" src="' + dataUrl + '" alt="' + esc(meta.name) + '" width="' + sz + '" height="' + sz + '" decoding="async" draggable="false" style="width:' + sz + 'px;height:' + sz + 'px;" />' +
+        (showBadge && label
+          ? '<span class="ts-sp-ico-lbl" style="border-color:' + meta.color + ';">' + esc(label) + '</span>'
+          : '');
+    }
+    return getCatIconSvg(cat, showBadge ? label : '');
+  }
+
+  function getIconHtml(cat, label, sizePx, showBadge) {
+    const sz = safeInt(sizePx, 38, 24, 64);
+    const badgeFlag = showBadge === false ? '0' : '1';
+    const cls = badgeFlag === '1' ? 'ts-sp-ico' : 'ts-sp-ico clean';
+    return '<span class="' + cls + '" data-sp-ico-cat="' + esc(cat) + '" data-sp-ico-label="' + esc(label || '') + '" data-sp-ico-size="' + sz + '" data-sp-ico-badge="' + badgeFlag + '" style="width:' + sz + 'px;height:' + sz + 'px;">' +
+      renderIconInner(cat, label, sz, badgeFlag === '1') +
+    '</span>';
+  }
+
+  function upgradeRenderedIcons() {
+    if (!iconsStatus.loaded || typeof document.querySelectorAll !== 'function') return;
+    const nodes = document.querySelectorAll('[data-sp-ico-cat]');
+    for (let i = 0; i < nodes.length; i++) {
+      const el = nodes[i];
+      const cat = el.getAttribute('data-sp-ico-cat');
+      if (!iconDataUrls[cat]) continue;
+      const label = el.getAttribute('data-sp-ico-label') || '';
+      const sz = safeInt(el.getAttribute('data-sp-ico-size'), 38, 24, 64);
+      const showBadge = el.getAttribute('data-sp-ico-badge') !== '0';
+      el.innerHTML = renderIconInner(cat, label, sz, showBadge);
+    }
+  }
+
+  function loadIconSheet() {
+    if (iconSheetStarted || typeof Image !== 'function') return;
+    iconSheetStarted = true;
+    iconsStatus.state = 'loading';
+    let idx = 0;
+    const tryNext = () => {
+      if (idx >= ICON_SHEET_CANDIDATES.length) {
+        iconsStatus.state = 'fallback';
+        if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+          console.warn('[TDS-Speedups] Folha de ícones indisponível; mantendo SVGs fallback.', iconsStatus.errors);
+        }
+        return;
+      }
+      const candidate = ICON_SHEET_CANDIDATES[idx++];
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        try {
+          const okCount = sliceIconSheet(img, candidate);
+          if (okCount > 0) {
+            upgradeRenderedIcons();
+            return;
+          }
+          iconsStatus.errors.push(candidate + ' (slice=0)');
+        } catch (err) {
+          iconsStatus.errors.push(candidate + ' (' + (err && err.message ? err.message : 'erro') + ')');
+        }
+        tryNext();
+      };
+      img.onerror = () => {
+        iconsStatus.errors.push(candidate);
+        tryNext();
+      };
+      img.src = candidate;
+    };
+    tryNext();
   }
 
   function safeInt(v, fb, mn, mx) {
@@ -558,7 +812,7 @@
     const item = CATALOG_MAP[chosenId];
     if (!item) return null;
     addItem(chosenId, 1, 'drop');
-    showToast('🎁 Drop: +1 ' + item.name + '!', 'win');
+    showToast('Drop: +1 ' + item.name + '!', 'win', item.cat, item.label);
     return item;
   }
 
@@ -597,8 +851,12 @@
       '.ts-sp-btn:disabled { opacity: 0.45; cursor: not-allowed; }',
       '.ts-sp-warn { background: rgba(127,29,29,0.45); border: 1px solid rgba(248,113,113,0.75); border-radius: 10px; padding: 8px 10px; font-size: 11px; color: #fee2e2; display: flex; flex-direction: column; gap: 6px; }',
       '.ts-sp-sec { font-size: 10.5px; font-weight: 800; letter-spacing: 0.03em; color: #fde68a; text-transform: uppercase; margin: 4px 0 0; }',
-      '.ts-sp-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 11px; background: rgba(255,255,255,0.045); border: 1px solid rgba(217,178,74,0.22); min-width: 0; }',
-      '.ts-sp-ico { flex-shrink: 0; width: 32px; height: 32px; display: grid; place-items: center; }',
+      '.ts-sp-item { display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 11px; background: rgba(255,255,255,0.045); border: 1px solid rgba(217,178,74,0.22); min-width: 0; }',
+      '.ts-sp-ico { position: relative; flex-shrink: 0; width: 40px; height: 40px; display: grid; place-items: center; }',
+      '.ts-sp-ico.clean { width: 44px; height: 44px; }',
+      '.ts-sp-ico .ts-sp-img { display: block; width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 2px 4px rgba(0,0,0,0.55)); pointer-events: none; user-select: none; }',
+      '.ts-sp-ico > svg { width: 100%; height: 100%; display: block; }',
+      '.ts-sp-ico-lbl { position: absolute; left: 50%; bottom: -2px; transform: translateX(-50%); padding: 1px 4px; border-radius: 6px; background: rgba(8,12,22,0.94); border: 1px solid #facc15; color: #fef3c7; font: 800 8.5px/1.1 "Inter", system-ui, sans-serif; white-space: nowrap; letter-spacing: 0.01em; box-shadow: 0 2px 5px rgba(0,0,0,0.65); }',
       '.ts-sp-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }',
       '.ts-sp-name { font-size: 11.4px; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
       '.ts-sp-meta { font-size: 10px; color: #94a3b8; font-variant-numeric: tabular-nums; }',
@@ -612,11 +870,12 @@
       '.ts-sp-bp-card.empty { opacity: 0.46; }',
       '.ts-sp-shop-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 10px; }',
       '.ts-sp-shop-panel { display: flex; flex-direction: column; gap: 8px; }',
-      '.ts-sp-shop-card { background: rgba(17,26,44,0.94); border: 1px solid rgba(217,178,74,0.28); border-radius: 12px; padding: 9px 10px; display: flex; align-items: center; gap: 8px; min-width: 0; }',
+      '.ts-sp-shop-card { background: rgba(17,26,44,0.94); border: 1px solid rgba(217,178,74,0.28); border-radius: 12px; padding: 9px 10px; display: flex; align-items: center; gap: 9px; min-width: 0; }',
       '.ts-sp-shop-acts { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }',
       '.ts-sp-citadel-btn { margin-top: 8px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid rgba(217,178,74,0.52); border-radius: 10px; padding: 8px 10px; background: linear-gradient(180deg, rgba(44,34,14,0.92), rgba(20,16,8,0.95)); color: #fde68a; font: 700 11.5px/1 "Inter", system-ui, sans-serif; cursor: pointer; }',
       '.ts-sp-citadel-btn:active { transform: scale(0.97); }',
-      '#' + TOAST_ID + ' { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 96px); left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 1000024; opacity: 0; pointer-events: none; padding: 7px 13px; border-radius: 999px; max-width: calc(100vw - 24px); text-align: center; font: 700 11px/1.25 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.96); border: 1px solid rgba(217,178,74,0.72); box-shadow: 0 8px 24px rgba(0,0,0,0.62); transition: opacity 0.2s, transform 0.2s; }',
+      '#' + TOAST_ID + ' { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 96px); left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 1000024; opacity: 0; pointer-events: none; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 6px 13px; border-radius: 999px; max-width: calc(100vw - 24px); text-align: left; font: 700 11px/1.25 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.96); border: 1px solid rgba(217,178,74,0.72); box-shadow: 0 8px 24px rgba(0,0,0,0.62); transition: opacity 0.2s, transform 0.2s; }',
+      '#' + TOAST_ID + '.has-ico { padding: 5px 13px 5px 7px; }',
       '#' + TOAST_ID + '.show { opacity: 1; transform: translateX(-50%) translateY(0); }',
       '#' + TOAST_ID + '.win { border-color: #86efac; color: #dcfce7; }',
       '#' + TOAST_ID + '.err { border-color: #f87171; color: #fee2e2; }'
@@ -624,7 +883,7 @@
     (document.head || document.documentElement).appendChild(style);
   }
 
-  function showToast(msg, tone) {
+  function showToast(msg, tone, iconCat, iconLabel) {
     if (!toastEl) {
       toastEl = document.createElement('div');
       toastEl.id = TOAST_ID;
@@ -639,8 +898,12 @@
         if (r && r.bottom > 20) toastEl.style.top = Math.round(r.bottom + 6) + 'px';
       }
     } catch (_) {}
-    toastEl.textContent = String(msg || '');
-    toastEl.className = 'show' + (tone === 'err' ? ' err' : (tone === 'win' ? ' win' : ''));
+    if (iconCat) {
+      toastEl.innerHTML = getIconHtml(iconCat, iconLabel || '', 32, false) + '<span>' + esc(String(msg || '')) + '</span>';
+    } else {
+      toastEl.textContent = String(msg || '');
+    }
+    toastEl.className = 'show' + (iconCat ? ' has-ico' : '') + (tone === 'err' ? ' err' : (tone === 'win' ? ' win' : ''));
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => { if (toastEl) toastEl.className = ''; }, 2900);
   }
@@ -719,7 +982,7 @@
       }
     }
     return '<div class="ts-sp-item">' +
-      '<div class="ts-sp-ico">' + getCatIconSvg(item.cat, item.label) + '</div>' +
+      getIconHtml(item.cat, item.label, 40, true) +
       '<div class="ts-sp-info">' +
         '<span class="ts-sp-name">' + esc(item.name) + '</span>' +
         '<span class="ts-sp-meta">' + subTxt + ' • Na mochila: <strong>×' + qty + '</strong></span>' +
@@ -843,7 +1106,7 @@
       const cards = items.map((it) => {
         const q = getQty(it.id);
         return '<div class="ts-sp-bp-card' + (q === 0 ? ' empty' : '') + '">' +
-          getCatIconSvg(it.cat, it.label) +
+          getIconHtml(it.cat, it.label, 44, false) +
           '<span style="font-size:10px;font-weight:700;color:#f8fafc;">' + esc(it.label) + '</span>' +
           '<span style="font-size:11px;font-weight:800;color:' + (q > 0 ? '#fde047' : '#64748b') + ';">×' + formatNum(q) + '</span>' +
         '</div>';
@@ -935,7 +1198,7 @@
         const q = getQty(it.id);
         const c1 = it.goldCost, c5 = it.goldCost * 5;
         return '<div class="ts-sp-shop-card">' +
-          '<div class="ts-sp-ico">' + getCatIconSvg(it.cat, it.label) + '</div>' +
+          getIconHtml(it.cat, it.label, 42, true) +
           '<div class="ts-sp-info">' +
             '<span class="ts-sp-name">' + esc(it.name) + '</span>' +
             '<span class="ts-sp-meta">Mochila: <strong>×' + formatNum(q) + '</strong> • ' + (it.cat === 'march' ? ('-' + it.label + ' restante') : ('-' + formatShortMs(it.ms))) + '</span>' +
@@ -981,6 +1244,23 @@
     injectStyles();
     mountShopIntegration();
     mountCitadelShortcut();
+    loadIconSheet();
+
+    // Fallback seguro caso algum <img> falhe após renderizado
+    if (typeof document.addEventListener === 'function') {
+      document.addEventListener('error', (ev) => {
+        const img = ev && ev.target;
+        if (!img || !img.classList || !img.classList.contains('ts-sp-img')) return;
+        const wrap = img.parentNode;
+        if (!wrap || typeof wrap.getAttribute !== 'function') return;
+        const cat = wrap.getAttribute('data-sp-ico-cat');
+        if (!cat) return;
+        const label = wrap.getAttribute('data-sp-ico-label') || '';
+        const showBadge = wrap.getAttribute('data-sp-ico-badge') !== '0';
+        delete iconDataUrls[cat];
+        wrap.innerHTML = getCatIconSvg(cat, showBadge ? label : '');
+      }, true);
+    }
 
     // Atualiza contador na Cidadela e sub-aba Loja se o jogador trocar de aba
     document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
@@ -995,10 +1275,12 @@
 
   window.TDS_SPEEDUPS = {
     __v1: true,
+    __v2: true,
     STORE_KEY,
     CATEGORIES,
     TIME_TIERS,
     CATALOG,
+    iconsStatus,
     getState: () => state,
     getQty,
     getTotalCount,
@@ -1012,6 +1294,8 @@
     rollBattleDrop,
     getTargetInfo,
     getIconSvg: getCatIconSvg,
+    getIconHtml,
+    getIconUrl: (cat) => iconDataUrls[cat] || null,
     renderBackpackHtml,
     bindBackpackEvents,
     open,

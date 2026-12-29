@@ -409,17 +409,38 @@
     commitReload(save, 1000);
   }
 
+  function isSpeedupsSubTabActive() {
+    const shopTab = document.getElementById('tab-shop');
+    if (shopTab && shopTab.getAttribute('data-sp-subtab') === 'speedups') return true;
+    const spPanel = document.getElementById('ts-sp-shop-panel');
+    return !!(spPanel && spPanel.style && spPanel.style.display && spPanel.style.display !== 'none');
+  }
+
+  function getLiveGold(save, fields) {
+    try {
+      if (window.TDS_GAME && typeof window.TDS_GAME.getGold === 'function') {
+        const g = Math.floor(Number(window.TDS_GAME.getGold()));
+        if (Number.isFinite(g) && g >= 0) return g;
+      }
+    } catch (_) {}
+    if (fields && fields.goldPath && save) {
+      const g = Math.floor(Number(getByPath(save, fields.goldPath)) || 0);
+      if (Number.isFinite(g) && g >= 0) return g;
+    }
+    return null;
+  }
+
   function buildPanelContent() {
     const save = readSave();
     const fields = detectFields(save);
-    const curGold = fields.goldPath ? Math.floor(Number(getByPath(save, fields.goldPath)) || 0) : null;
+    const curGold = getLiveGold(save, fields);
 
     const wrap = document.createElement('div');
     wrap.className = 'ts-le-box';
 
     const head = document.createElement('div');
     head.className = 'ts-le-head';
-    head.innerHTML = '<div><b>👑 Empório Real</b><div class="ts-le-sub">' +
+    head.innerHTML = '<div><b>👑 Empório Real</b><div class="ts-le-sub" data-le-res-count="' + fields.resPaths.length + '">' +
       (curGold !== null
         ? 'Ouro: ' + curGold.toLocaleString('pt-BR') + ' · Recursos ligados: ' + fields.resPaths.length
         : '⚠️ Ouro não detectado — toque em ⚙') +
@@ -691,8 +712,29 @@
   let modalEl = null;
   let modalInner = null;
 
+  function syncGold() {
+    const save = readSave();
+    const fields = detectFields(save);
+    const curGold = getLiveGold(save, fields);
+    if (curGold === null) return;
+    const text = 'Ouro: ' + curGold.toLocaleString('pt-BR') + ' · Recursos ligados: ' + fields.resPaths.length;
+    [embeddedEl, modalOpen ? modalInner : null].forEach((root) => {
+      if (!root) return;
+      const sub = root.querySelector('.ts-le-sub');
+      if (sub && sub.textContent !== text) sub.textContent = text;
+    });
+  }
+
+  function syncVisibility() {
+    if (!embeddedEl) return;
+    const onShop = isShopTabActive();
+    const hideForSpeedups = onShop && isSpeedupsSubTabActive();
+    embeddedEl.style.display = hideForSpeedups ? 'none' : '';
+  }
+
   function refreshAllViews() {
     const onShop = isShopTabActive();
+    const hideForSpeedups = onShop && isSpeedupsSubTabActive();
     if (onShop) {
       const container = findShopContainer();
       if (container) {
@@ -702,10 +744,11 @@
         }
         embeddedEl.textContent = '';
         embeddedEl.appendChild(buildPanelContent());
+        embeddedEl.style.display = hideForSpeedups ? 'none' : '';
         if (embeddedEl.parentNode !== container) container.appendChild(embeddedEl);
         if (fabEl) fabEl.style.display = 'none';
       } else if (fabEl) {
-        fabEl.style.display = 'block';
+        fabEl.style.display = hideForSpeedups ? 'none' : 'block';
       }
     } else {
       if (embeddedEl && embeddedEl.parentNode) embeddedEl.parentNode.removeChild(embeddedEl);
@@ -767,14 +810,26 @@
       if (isShopTabActive()) {
         if (!embeddedEl || !embeddedEl.isConnected || (activeCat === 'vip' && hasOwned('pass_caravan'))) {
           refreshAllViews();
+        } else {
+          syncVisibility();
+          syncGold();
         }
       } else if (fabEl && fabEl.style.display !== 'none') {
         refreshAllViews();
+      } else if (modalOpen) {
+        syncGold();
       }
     }, 1000);
 
     refreshAllViews();
   }
+
+  window.TDS_LOJA_EXTRA = {
+    __v2: true,
+    refresh: refreshAllViews,
+    syncGold,
+    syncVisibility
+  };
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', mount);

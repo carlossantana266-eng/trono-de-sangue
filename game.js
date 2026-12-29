@@ -2634,7 +2634,11 @@
     checkBuildCompletion();
     saveState();
     renderHUD();
-    if (document.getElementById('tab-shop').classList.contains('active')) renderShop();
+    if (document.getElementById('tab-shop').classList.contains('active')) {
+      renderShop();
+      if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.syncShopGold === 'function') window.TDS_SPEEDUPS.syncShopGold();
+      if (window.TDS_LOJA_EXTRA && typeof window.TDS_LOJA_EXTRA.syncGold === 'function') window.TDS_LOJA_EXTRA.syncGold();
+    }
     if (document.getElementById('tab-world').classList.contains('active')) {
       renderBoss();
       renderTerritories();
@@ -2696,6 +2700,8 @@
       saveState();
       renderHUD();
       renderShop();
+      if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.syncShopGold === 'function') window.TDS_SPEEDUPS.syncShopGold();
+      if (window.TDS_LOJA_EXTRA && typeof window.TDS_LOJA_EXTRA.syncGold === 'function') window.TDS_LOJA_EXTRA.syncGold();
       return true;
     },
     addGold: (amt) => {
@@ -2705,6 +2711,8 @@
       saveState();
       renderHUD();
       renderShop();
+      if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.syncShopGold === 'function') window.TDS_SPEEDUPS.syncShopGold();
+      if (window.TDS_LOJA_EXTRA && typeof window.TDS_LOJA_EXTRA.syncGold === 'function') window.TDS_LOJA_EXTRA.syncGold();
       return true;
     },
     getBuildTask: () => {
@@ -2743,7 +2751,12 @@
       if (selectedBuilding) renderSheet();
       return true;
     },
-    refreshUI: () => { renderHUD(); renderShop(); }
+    refreshUI: () => {
+      renderHUD();
+      renderShop();
+      if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.syncShopGold === 'function') window.TDS_SPEEDUPS.syncShopGold();
+      if (window.TDS_LOJA_EXTRA && typeof window.TDS_LOJA_EXTRA.syncGold === 'function') window.TDS_LOJA_EXTRA.syncGold();
+    }
   };
 
   renderHUD();

@@ -8,7 +8,10 @@ on:
     paths:
       - capacitor.config.json
       - package.json
+      - manifest.json
       - scripts/**
+      - assets/**
+      - resources/**
       - .github/workflows/build-apk.yml
       - index.html
       - style.css
@@ -17,6 +20,10 @@ on:
       - loja-extra.js
       - reino-expansao.js
       - cronicas-pack.js
+      - salvage-system.js
+      - salvage-combat.js
+      - liveops-events.js
+      - realtime-alliance.js
       - online-client.js
 
 permissions:
@@ -68,6 +75,24 @@ jobs:
           fi
           npx cap sync android
           npm run configure:android
+
+      - name: Preparar ícone e splash personalizados (#0d111c)
+        run: |
+          if [ ! -f resources/icon-only.png ] || [ ! -f resources/icon-foreground.png ] || [ ! -f resources/icon-background.png ]; then
+            python3 -c "import PIL" 2>/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq python3-pil)
+            python3 scripts/prepare-icons.py
+          fi
+          ls -lh resources/
+
+      - name: Gerar ícones e splash Android com @capacitor/assets
+        run: |
+          npx --yes @capacitor/assets generate \
+            --android \
+            --assetPath resources \
+            --iconBackgroundColor '#0d111c' \
+            --iconBackgroundColorDark '#0d111c' \
+            --splashBackgroundColor '#0d111c' \
+            --splashBackgroundColorDark '#0d111c'
 
       - name: Gerar APK debug
         working-directory: android

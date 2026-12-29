@@ -1,23 +1,20 @@
-/* Trono de Sangue — Motor 2D HTML5 Canvas com Formação Screen-Space + Medalhão Duplo v14 (world-expeditions.js)
- * 100% isolado: não altera game.js, extras.js, ui-hud-layout.js, ranking-global.js, citadel-systems.js ou citadel-live.js.
+/* Trono de Sangue — Motor 2D HTML5 Canvas com Escala Unificada + Aceleradores v15 (world-expeditions.js)
+ * 100% isolado: não altera extras.js, ui-hud-layout.js, ranking-global.js ou citadel-live.js.
  *
- * Novidades v14:
- * - Compensação amortecida de zoom em screen-space (computeMarchUnitCssScale) garantindo leitura nítida
- *   no zoom padrão de celular (360-412px): Heróis ~56-62px, Carruagem Faraó ~58px e tropas/carroça ~40-44px
- *   sem ficarem gigantes no zoom máximo.
- * - Formação escalonada suportando até 2 Heróis com halos ovais coloridos no chão (#60a5fa, #4ade80, #facc15,
- *   #fb923c), compactação automática ao atravessar a ponte de pedra e espelhamento horizontal preservado.
- * - Medalhão circular maior (~32px de diâmetro CSS) acima da coluna suportando 2 retratos lado a lado com
- *   borda na cor de cada herói e pílula escura exibindo ambos os nomes curtos + composição (ex.: Sir Alaric & Lyra • I9/A5).
- * - Botão "Ir ↗" no rastreador centraliza a marcha com aproximação suave (~1.42x).
- * - Polimentos: #ts-we-toast abaixo da barra de recursos (.hud-top), selos Indo/Voltando acima do rótulo do alvo
- *   sem substituir o nome, patrulhas de bots iniciando fora dos castelos e atrás das torres (remove ponto roxo em
- *   Duque Morvath) e lupa de busca (#ts-we-search-btn) no canto inferior direito longe de Seu Castelo.
+ * Novidades v15:
+ * - Curva única de escala compartilhada (getWorldEntityScale) para castelos (74-82px), Dragão chefe (72px),
+ *   acampamentos/recursos (54-58px), feras comuns (44-49px), Carruagem Faraó/Heróis (41-45px) e tropas/carroça
+ *   (30-34px) no zoom padrão de celular (360-412px), com sombras, halos, hitboxes e rótulos sincronizados.
+ * - Integração completa com speedups.js (window.TDS_SPEEDUPS): botão compacto "⚡Acel" ao lado de "Ir ↗" em
+ *   cada marcha ativa, getMarchInfo/speedupMarch antecipando chegada/retorno com segurança e drops naturais de
+ *   aceleradores curtos nas vitórias contra feras, acampamentos e bots.
+ * - Mantém intactos: medalhão duplo de heróis (~32px), halos coloridos, espelhamento horizontal, zoom suave em
+ *   "Ir ↗", toast abaixo de .hud-top, patrulhas fora dos castelos, bordas livres e lupa no canto inferior direito.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v14) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v15) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -1628,6 +1625,9 @@
         spawnFloat(x, y - 64, '🏆 VITÓRIA! +' + formatNum(m.gold) + ' Ouro', '#fde047', 1.32);
         showToast('Vitória contra ' + (spot ? spot.short : 'inimigo') + '!' + casMsg, casRep && casRep.totalOverflow > 0 ? 'err' : 'win');
       }
+      if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.rollBattleDrop === 'function') {
+        try { window.TDS_SPEEDUPS.rollBattleDrop(isInt ? { isBoss: false, level: 3 } : spot); } catch (_) {}
+      }
       if (window.TDS_JUICE && typeof window.TDS_JUICE.shake === 'function') {
         try { window.TDS_JUICE.shake(document.getElementById(STAGE_ID)); } catch (_) {}
       }
@@ -2175,28 +2175,32 @@
   }
   function hitTestWorld(wx, wy) {
     const now = Date.now();
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const uScale = getWorldEntityScale(z) / z;
     if (state && state.invasion && state.invasion.status === 'marching') {
       const im = getInvasionMotion(state.invasion, now);
-      if (im && Math.hypot(wx - im.x, wy - (im.y - 6)) <= 56) {
+      if (im && Math.hypot(wx - im.x, wy - (im.y - 6)) <= Math.max(34, 30 * uScale)) {
         return { kind: 'invasion' };
       }
     }
     // Permite tocar numa coluna em deslocamento pela estrada para ver heróis + composição
     if (state && Array.isArray(state.marches)) {
-      const mHitR = Math.max(46, Math.round(54 * computeMarchUnitCssScale(cam.zoom) / Math.max(0.34, cam.zoom)));
+      const mHitR = Math.max(36, Math.round(44 * uScale));
       for (let i = state.marches.length - 1; i >= 0; i--) {
         const m = state.marches[i];
         const info = getMarchMotion(m, now);
-        if ((info.phase === 'outbound' || info.phase === 'returning') && Math.hypot(wx - info.x, wy - (info.y - 12)) <= mHitR) {
+        if ((info.phase === 'outbound' || info.phase === 'returning') && Math.hypot(wx - info.x, wy - (info.y - 10 * uScale)) <= mHitR) {
           return { kind: 'march', march: m };
         }
       }
     }
     for (let i = SPOTS.length - 1; i >= 0; i--) {
       const s = SPOTS[i];
-      if (Math.hypot(wx - s.x, wy - (s.y - 6)) <= s.hitR) return { kind: 'spot', spot: s };
+      const baseCssR = s.kind === 'bot' ? 41 : (s.isBoss ? 38 : (s.isBeast ? 28 : 31));
+      const hitR = Math.max(30, Math.round(baseCssR * uScale));
+      if (Math.hypot(wx - s.x, wy - (s.y - 6 * uScale)) <= hitR) return { kind: 'spot', spot: s };
     }
-    if (Math.hypot(wx - CASTLE_POS.x, wy - (CASTLE_POS.y - 10)) <= 86) return { kind: 'castle' };
+    if (Math.hypot(wx - CASTLE_POS.x, wy - (CASTLE_POS.y - 8 * uScale)) <= Math.max(42, Math.round(45 * uScale))) return { kind: 'castle' };
     return null;
   }
 
@@ -2739,22 +2743,26 @@
     const roofLit = isAlly ? '#2563eb' : (bot.bannerCol || '#b91c1c');
     const roofDark = isAlly ? '#1e3a8a' : '#3b0764';
     const sp = getWorldSprite(isAlly ? 'bot_ally' : 'bot_rival');
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const uScale = getWorldEntityScale(z) / z;
+    const targetH = isAlly ? 74 : 76;
+    const drawH = targetH * uScale;
 
     c.save();
     if (onCd && !isAlly) c.globalAlpha = 0.64;
     if (march && info && info.phase !== 'ready') {
-      drawActivePulseRing(c, x, y + 18, 56, 25, isAlly ? '#60a5fa' : '#fb7185');
+      drawActivePulseRing(c, x, y + 10 * uScale, 32 * uScale, 14 * uScale, isAlly ? '#60a5fa' : '#fb7185');
     }
-    castShadow(c, x + 5, y + 20, sp ? 58 : 56, sp ? 24 : 23, 0.36);
-    if (isAlly) glow(c, x, y + 2, 68, 'rgba(56,189,248,0.18)', 'rgba(56,189,248,0)');
-    else glow(c, x, y + 2, 66, 'rgba(190,24,93,0.17)', 'rgba(190,24,93,0)');
+    castShadow(c, x + 3 * uScale, y + 12 * uScale, (sp ? 33 : 30) * uScale, (sp ? 13 : 12) * uScale, 0.36);
+    if (isAlly) glow(c, x, y + 2 * uScale, 38 * uScale, 'rgba(56,189,248,0.18)', 'rgba(56,189,248,0)');
+    else glow(c, x, y + 2 * uScale, 38 * uScale, 'rgba(190,24,93,0.17)', 'rgba(190,24,93,0)');
 
     if (sp) {
-      drawSpriteFitted(c, sp, x + lungeX, y + 36, isAlly ? 136 : 140, { anchorBottom: true, hitF });
+      drawSpriteFitted(c, sp, x + lungeX, y + 19 * uScale, drawH, { targetH: drawH, anchorBottom: true, hitF });
       if (!isAlly && !onCd) {
         const bp = 0.28 + Math.sin(simTime * 8.5 + x * 0.05) * 0.12;
-        glow(c, x + lungeX - 38, y - 14, 16, 'rgba(251,146,60,' + bp.toFixed(2) + ')', 'rgba(251,146,60,0)');
-        glow(c, x + lungeX + 38, y - 12, 16, 'rgba(251,146,60,' + bp.toFixed(2) + ')', 'rgba(251,146,60,0)');
+        glow(c, x + lungeX - 20 * uScale, y - 8 * uScale, 10 * uScale, 'rgba(251,146,60,' + bp.toFixed(2) + ')', 'rgba(251,146,60,0)');
+        glow(c, x + lungeX + 20 * uScale, y - 7 * uScale, 10 * uScale, 'rgba(251,146,60,' + bp.toFixed(2) + ')', 'rgba(251,146,60,0)');
       }
     } else {
       // Fallback vetorial caso PNG falhe
@@ -2781,13 +2789,13 @@
     c.restore();
 
     if (march && info && info.phase === 'acting' && march.type === 'raid' && rt) {
-      drawBar(c, x, y - (sp ? 86 : 70), 76, 8.5, rt.enemyHp, '#ef4444', rt.enemyTrail);
+      drawBar(c, x, y - (sp ? 59 : 36) * uScale, 42 * uScale, Math.max(7, 4.5 * uScale), rt.enemyHp, '#ef4444', rt.enemyTrail);
     }
 
     const border = isAlly ? '#60a5fa' : (bot.trimCol || '#f43f5e');
     const bg = isAlly ? 'rgba(10,24,52,0.94)' : 'rgba(38,10,28,0.94)';
     const txt = isAlly ? '#e0f2fe' : '#fce7f3';
-    const lblY = y + (sp ? 46 : 36);
+    const lblY = y + (sp ? 25 : 19) * uScale;
     const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     const statusGap = Math.ceil(23 * invPill);
     if (onCd) {
@@ -2934,18 +2942,21 @@
   function drawCastle(c) {
     const x = CASTLE_POS.x, y = CASTLE_POS.y, pending = totalPendingLoot();
     const sp = getWorldSprite('castle_player');
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const uScale = getWorldEntityScale(z) / z;
+    const drawH = 82 * uScale;
     c.save();
     if (explorePulse > 0) {
       c.strokeStyle = 'rgba(250,204,21,' + (explorePulse * 0.78).toFixed(2) + ')';
-      c.lineWidth = 5; c.beginPath(); c.arc(x, y - 10, 74 + (1 - explorePulse) * 260, 0, Math.PI * 2); c.stroke();
+      c.lineWidth = 5; c.beginPath(); c.arc(x, y - 6 * uScale, 39 * uScale + (1 - explorePulse) * 260, 0, Math.PI * 2); c.stroke();
     }
-    castShadow(c, x + 6, y + 24, sp ? 76 : 82, sp ? 30 : 34, 0.38);
-    glow(c, x, y + 4, 90, pending > 0 ? 'rgba(74,222,128,0.22)' : 'rgba(250,204,21,0.16)', 'rgba(0,0,0,0)');
+    castShadow(c, x + 3 * uScale, y + 13 * uScale, (sp ? 40 : 41) * uScale, (sp ? 16 : 17) * uScale, 0.38);
+    glow(c, x, y + 2 * uScale, 48 * uScale, pending > 0 ? 'rgba(74,222,128,0.22)' : 'rgba(250,204,21,0.16)', 'rgba(0,0,0,0)');
 
     if (sp) {
-      drawSpriteFitted(c, sp, x, y + 48, 164, { anchorBottom: true });
+      drawSpriteFitted(c, sp, x, y + 24 * uScale, drawH, { targetH: drawH, anchorBottom: true });
       const tg = 0.45 + Math.sin(simTime * 8.5) * 0.14;
-      glow(c, x + 22, y - 8, 20, 'rgba(251,191,36,' + tg.toFixed(2) + ')', 'rgba(251,146,60,0)');
+      glow(c, x + 11 * uScale, y - 4 * uScale, 11 * uScale, 'rgba(251,191,36,' + tg.toFixed(2) + ')', 'rgba(251,146,60,0)');
     } else {
       // Fallback vetorial caso PNG falhe
       c.fillStyle = '#475569'; c.strokeStyle = '#0f172a'; c.lineWidth = 2.5;
@@ -2981,7 +2992,7 @@
     }
     c.restore();
 
-    drawLabelPill(c, x, y + (sp ? 58 : 50), pending > 0 ? '🎁 Aplicar Saque!' : '🏰 Seu Castelo', pending > 0 ? '#86efac' : '#facc15', pending > 0 ? 'rgba(20,83,45,0.95)' : 'rgba(12,18,32,0.94)', pending > 0 ? '#fff' : '#fef3c7', false);
+    drawLabelPill(c, x, y + (sp ? 29 : 25) * uScale, pending > 0 ? '🎁 Aplicar Saque!' : '🏰 Seu Castelo', pending > 0 ? '#86efac' : '#facc15', pending > 0 ? 'rgba(20,83,45,0.95)' : 'rgba(12,18,32,0.94)', pending > 0 ? '#fff' : '#fef3c7', false);
   }
 
   function drawResourceSpot(c, spot, march, info, now) {
@@ -2989,21 +3000,25 @@
     const respawnAt = getSpotRespawnAt(spot.id), onCd = !march && respawnAt > now;
     const spKey = spot.id; // res_wood, res_food, res_stone, res_iron
     const sp = getWorldSprite(spKey);
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const uScale = getWorldEntityScale(z) / z;
+    const targetH = spot.id === 'res_stone' ? 56 : 54;
+    const drawH = targetH * uScale;
 
     c.save(); if (onCd) c.globalAlpha = 0.56;
     if (march && info && info.phase !== 'ready') {
-      drawActivePulseRing(c, x, y + 18, 52, 23, '#fde047');
+      drawActivePulseRing(c, x, y + 10 * uScale, 28 * uScale, 12 * uScale, '#fde047');
     }
-    castShadow(c, x + 4, y + 16, sp ? 52 : 44, sp ? 21 : 19, 0.30);
+    castShadow(c, x + 2.5 * uScale, y + 9 * uScale, (sp ? 28 : 24) * uScale, (sp ? 11 : 10) * uScale, 0.30);
 
     if (sp) {
-      drawSpriteFitted(c, sp, x, y + 34, 128, { anchorBottom: true });
+      drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true });
       if (spot.id === 'res_iron' && !onCd) {
         const lg = 0.52 + Math.sin(simTime * 7.2) * 0.16;
-        glow(c, x - 20, y - 10, 18, 'rgba(250,204,21,' + lg.toFixed(2) + ')', 'rgba(250,204,21,0)');
+        glow(c, x - 11 * uScale, y - 5 * uScale, 10 * uScale, 'rgba(250,204,21,' + lg.toFixed(2) + ')', 'rgba(250,204,21,0)');
       } else if (spot.id === 'res_food' && !onCd) {
         const wg = 0.14 + Math.sin(simTime * 2.5) * 0.05;
-        glow(c, x + 16, y + 4, 42, 'rgba(250,204,21,' + wg.toFixed(2) + ')', 'rgba(250,204,21,0)');
+        glow(c, x + 8 * uScale, y + 2 * uScale, 22 * uScale, 'rgba(250,204,21,' + wg.toFixed(2) + ')', 'rgba(250,204,21,0)');
       }
     } else if (spot.id === 'res_wood') {
       c.fillStyle = '#92400e'; c.strokeStyle = '#291507'; c.lineWidth = 2;
@@ -3057,7 +3072,7 @@
     }
     c.restore();
 
-    const lblY = y + (sp ? 44 : 38);
+    const lblY = y + (sp ? 22 : 19) * uScale;
     const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     const statusGap = Math.ceil(23 * invPill);
     if (onCd) drawLabelPill(c, x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
@@ -3087,45 +3102,48 @@
     const respawnAt = getSpotRespawnAt(spot.id), onCd = !march && respawnAt > now;
     const spKey = resolveEnemySpriteKey(spot);
     const sp = getWorldSprite(spKey);
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const uScale = getWorldEntityScale(z) / z;
+    const targetH = spot.isBoss ? 72 : (spot.archetype === 'beast_lion' ? 49 : (spot.archetype === 'beast_scorpion' ? 46 : (spot.archetype === 'beast_wolf' ? 44 : (spot.archetype === 'raider_horde' ? 58 : 56))));
+    const drawH = targetH * uScale;
 
     c.save(); if (onCd) c.globalAlpha = 0.45;
     if (march && info && info.phase !== 'ready') {
-      drawActivePulseRing(c, spot.x, spot.y + 18, spot.isBoss ? 66 : 52, spot.isBoss ? 27 : 22, spot.isBoss ? '#ef4444' : '#f59e0b');
+      drawActivePulseRing(c, spot.x, spot.y + 10 * uScale, (spot.isBoss ? 34 : 27) * uScale, (spot.isBoss ? 14 : 11) * uScale, spot.isBoss ? '#ef4444' : '#f59e0b');
     }
-    castShadow(c, spot.x + 5, spot.y + 20, spot.isBoss ? 66 : 48, spot.isBoss ? 26 : 20, 0.36);
+    castShadow(c, spot.x + 2.5 * uScale, spot.y + 11 * uScale, (spot.isBoss ? 33 : 24) * uScale, (spot.isBoss ? 13 : 10) * uScale, 0.36);
 
     if (sp) {
       if (spot.isBoss) {
         const lavaPulse = 0.28 + Math.sin(simTime * 3.1) * 0.14;
-        glow(c, spot.x, spot.y + 4, 118, 'rgba(249,115,22,' + lavaPulse.toFixed(2) + ')', 'rgba(239,68,68,0)');
+        glow(c, spot.x, spot.y + 2 * uScale, 58 * uScale, 'rgba(249,115,22,' + lavaPulse.toFixed(2) + ')', 'rgba(239,68,68,0)');
         const bob = onCd ? 0 : Math.sin(simTime * (rt ? 5.6 : 2.9)) * (rt ? 5 : 3.2);
         const breath = onCd ? 1 : (1 + Math.sin(simTime * (rt ? 6.0 : 2.6)) * 0.035);
-        drawSpriteFitted(c, sp, x, y + 40 + bob, 166, { anchorBottom: true, scaleX: breath, scaleY: 1 + (breath - 1) * 0.9, hitF });
+        drawSpriteFitted(c, sp, x, y + 18 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 + (breath - 1) * 0.9, hitF });
         const fireJaw = rt ? rt.fireAnim : 0;
-        if (fireJaw > 0.1 && !onCd) glow(c, x - 34, y - 34 + bob, 24, 'rgba(254,240,138,' + (fireJaw * 0.9).toFixed(2) + ')', 'rgba(249,115,22,0)');
+        if (fireJaw > 0.1 && !onCd) glow(c, x - 18 * uScale, y - 16 * uScale + bob, 14 * uScale, 'rgba(254,240,138,' + (fireJaw * 0.9).toFixed(2) + ')', 'rgba(249,115,22,0)');
       } else if (spot.archetype === 'beast_lion') {
         const aura = 0.22 + Math.sin(simTime * 3.6) * 0.1;
-        glow(c, spot.x, spot.y + 4, 72, 'rgba(220,38,38,' + aura.toFixed(2) + ')', 'rgba(220,38,38,0)');
+        glow(c, spot.x, spot.y + 4, 34 * uScale, 'rgba(220,38,38,' + aura.toFixed(2) + ')', 'rgba(220,38,38,0)');
         const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.1) * 0.03);
         const bob = onCd ? 0 : Math.sin(simTime * 3.1) * 2;
-        drawSpriteFitted(c, sp, x, y + 36 + bob, 132, { anchorBottom: true, scaleX: breath, scaleY: 1 / Math.max(0.96, breath * 0.99), hitF });
+        drawSpriteFitted(c, sp, x, y + 16 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 / Math.max(0.96, breath * 0.99), hitF });
       } else if (spot.archetype === 'beast_scorpion') {
         const tilt = onCd ? 0 : Math.sin(simTime * 2.8) * 0.024;
         const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.4) * 0.025);
-        drawSpriteFitted(c, sp, x, y + 36, 126, { anchorBottom: true, rot: tilt, scaleX: breath, scaleY: breath, hitF });
+        drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: tilt, scaleX: breath, scaleY: breath, hitF });
       } else if (spot.archetype === 'beast_wolf') {
         const bob = onCd ? 0 : Math.sin(simTime * 3.6) * 1.8;
         const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.6) * 0.026);
-        drawSpriteFitted(c, sp, x, y + 32 + bob, 120, { anchorBottom: true, scaleX: breath, scaleY: breath, hitF });
+        drawSpriteFitted(c, sp, x, y + 15 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: breath, hitF });
       } else {
         // Acampamentos hostis (Bandidos, Saqueadores, Renegados, Horda)
-        const campW = spot.archetype === 'raider_horde' ? 140 : (spot.id === 'mob_east' ? 136 : 126);
-        drawSpriteFitted(c, sp, x, y + 34, campW, { anchorBottom: true, hitF });
+        drawSpriteFitted(c, sp, x, y + 17 * uScale, drawH, { targetH: drawH, anchorBottom: true, hitF });
         if (!onCd) {
           const flk = 0.42 + Math.sin(simTime * 11.5 + spot.x * 0.03) * 0.16;
-          glow(c, x - 2, y - 4, 28, 'rgba(251,146,60,' + flk.toFixed(2) + ')', 'rgba(239,68,68,0)');
+          glow(c, x - 2, y - 4, 15 * uScale, 'rgba(251,146,60,' + flk.toFixed(2) + ')', 'rgba(239,68,68,0)');
           if (spot.id === 'mob_east' || spot.archetype === 'raider_horde') {
-            glow(c, x + 28, y - 22, 18, 'rgba(249,115,22,' + (flk * 0.85).toFixed(2) + ')', 'rgba(239,68,68,0)');
+            glow(c, x + 14 * uScale, y - 10 * uScale, 10 * uScale, 'rgba(249,115,22,' + (flk * 0.85).toFixed(2) + ')', 'rgba(239,68,68,0)');
           }
         }
       }
@@ -3238,9 +3256,9 @@
     c.restore();
 
     if (march && info && info.phase === 'acting' && rt) {
-      drawBar(c, spot.x, spot.y - (spot.isBoss ? 104 : (sp ? 76 : 56)), spot.isBoss ? 98 : 76, 8.5, rt.enemyHp, '#ef4444', rt.enemyTrail);
+      drawBar(c, spot.x, spot.y - (spot.isBoss ? 58 : (sp ? 42 : 30)) * uScale, (spot.isBoss ? 49 : 38) * uScale, Math.max(7, 4.5 * uScale), rt.enemyHp, '#ef4444', rt.enemyTrail);
     }
-    const lblY = spot.y + (spot.isBoss ? 50 : (sp ? 44 : 41));
+    const lblY = spot.y + (spot.isBoss ? 25 : (sp ? 22 : 20)) * uScale;
     const pillBorder = spot.isBoss ? '#ef4444' : (spot.isBeast ? '#f59e0b' : '#f87171');
     const pillBg = spot.isBeast && !spot.isBoss ? 'rgba(42,24,10,0.94)' : 'rgba(38,12,16,0.94)';
     const pillTxt = spot.isBeast && !spot.isBoss ? '#fef3c7' : '#fee2e2';
@@ -3333,12 +3351,14 @@
     c.restore();
   }
 
-  function computeMarchUnitCssScale(zoom) {
+  function getWorldEntityScale(zoom) {
     const z = Math.max(0.34, Number(zoom) || 0.50);
-    // Escala amortecida em screen-space: no zoom padrão de celular (0.50) -> 1.00 (Herói ~62px, Carruagem ~58px, Tropas ~40-44px);
-    // no zoom afastado (0.36) -> ~0.91 (continua legível); no zoom próximo (1.42-1.85) -> ~1.34-1.45 (não fica gigante).
-    return clamp(Math.pow(z / 0.50, 0.28), 0.86, 1.52);
+    // Curva única compartilhada em screen-space para TODAS as entidades do mapa Mundo:
+    // Castelos (74-82px), Dragão chefe (72px), Acampamentos/Recursos (54-58px),
+    // Feras comuns (44-49px), Carruagem/Heróis (41-45px), Esquadrões/Carroça (30-34px) no zoom padrão (0.50).
+    return clamp(Math.pow(z / 0.50, 0.25), 0.86, 1.48);
   }
+  const computeMarchUnitCssScale = getWorldEntityScale;
 
   function getMarchFormationSpec(m, info) {
     const tr = (m && m.troops && typeof m.troops === 'object') ? m.troops : {};
@@ -3364,32 +3384,32 @@
     const showWagon = isGather || isReturningLoot;
     const slots = [];
 
-    // Offsets (ox, oy) e alturas alvo (h) em pixels CSS na visão padrão do celular (zoom ~0.50)
+    // Offsets (ox, oy) e alturas alvo (h) em pixels CSS na hierarquia unificada v15 (zoom ~0.50)
     if (showWagon) {
-      slots.push({ kind: 'supply_wagon', ox: arc > 0 ? -62 : -48, oy: 7, h: 40, bobAmp: 1.2, bobSpd: 1.8 });
+      slots.push({ kind: 'supply_wagon', ox: arc > 0 ? -48 : -36, oy: 6, h: 30, bobAmp: 1.0, bobSpd: 1.8 });
     }
     if (arc > 0) {
-      slots.push({ kind: 'archers', ox: -40, oy: -16, h: 41, count: arc, bobAmp: 1.5, bobSpd: 1.0, phase: 2.1 });
+      slots.push({ kind: 'archers', ox: -31, oy: -12, h: 31, count: arc, bobAmp: 1.3, bobSpd: 1.0, phase: 2.1 });
     }
     if (inf > 0) {
-      slots.push({ kind: 'infantry', ox: -31, oy: 18, h: 42, count: inf, bobAmp: 1.7, bobSpd: 1.0, phase: 0.9 });
+      slots.push({ kind: 'infantry', ox: -24, oy: 13, h: 32, count: inf, bobAmp: 1.4, bobSpd: 1.0, phase: 0.9 });
     }
-    slots.push({ kind: 'chariot', ox: 0, oy: 3, h: 58, bobAmp: 1.4, bobSpd: 2.0, phase: 0 });
+    slots.push({ kind: 'chariot', ox: 0, oy: 2, h: 43, bobAmp: 1.2, bobSpd: 2.0, phase: 0 });
     if (cav > 0) {
-      slots.push({ kind: 'cavalry', ox: 22, oy: -19, h: 44, count: cav, bobAmp: 2.5, bobSpd: 1.45, phase: 1.4 });
+      slots.push({ kind: 'cavalry', ox: 18, oy: -14, h: 34, count: cav, bobAmp: 2.0, bobSpd: 1.45, phase: 1.4 });
     }
     if (heroIds[1]) {
       slots.push({
         kind: 'hero', heroId: heroIds[1], heroObj: heroObjs[1], rank: 2,
-        ox: 30, oy: 21, h: 56,
-        bobAmp: heroIds[1] === 'kael' ? 2.4 : 1.7, bobSpd: heroIds[1] === 'kael' ? 1.4 : 1.05, phase: 1.2
+        ox: 25, oy: 16, h: 41,
+        bobAmp: heroIds[1] === 'kael' ? 2.0 : 1.4, bobSpd: heroIds[1] === 'kael' ? 1.4 : 1.05, phase: 1.2
       });
     }
     if (heroIds[0]) {
       slots.push({
         kind: 'hero', heroId: heroIds[0], heroObj: heroObjs[0], rank: 1,
-        ox: heroIds[1] ? 56 : 46, oy: heroIds[1] ? 4 : 6, h: 62,
-        bobAmp: heroIds[0] === 'kael' ? 2.6 : 1.8, bobSpd: heroIds[0] === 'kael' ? 1.4 : 1.05, phase: 0.4
+        ox: heroIds[1] ? 44 : 36, oy: heroIds[1] ? 3 : 5, h: 45,
+        bobAmp: heroIds[0] === 'kael' ? 2.2 : 1.5, bobSpd: heroIds[0] === 'kael' ? 1.4 : 1.05, phase: 0.4
       });
     }
     const total = inf + arc + cav;
@@ -3623,9 +3643,9 @@
 
     // Barra de HP em combate + Medalhão de retrato duplo/simples acima da coluna (fora do flip horizontal!)
     if (fighting && rt) {
-      drawBar(c, 0, -56 * uScale, Math.max(68, 72 * uScale), Math.max(7, 6.5 * uScale), rt.playerHp, rt.playerHp > 0.45 ? '#22c55e' : '#f59e0b', rt.playerTrail);
+      drawBar(c, 0, -44 * uScale, Math.max(64, 62 * uScale), Math.max(6.5, 6 * uScale), rt.playerHp, rt.playerHp > 0.45 ? '#22c55e' : '#f59e0b', rt.playerTrail);
     }
-    const badgeY = (fighting && rt ? -82 : -68) * uScale;
+    const badgeY = (fighting && rt ? -69 : -54) * uScale;
     const badgeBox = drawHeroMarchBadge(c, 0, badgeY, spec, walking);
     const sideX = (badgeBox && badgeBox.halfWWorld ? badgeBox.halfWWorld : 56 * uScale) + 12 * uScale;
 
@@ -4184,15 +4204,28 @@
         const cls = info.phase === 'returning' ? ' ret' : (m.type === 'raid' ? ' raid' : '');
         const ic = (spot && spot.icon) || m.icon || '🚩';
         const nm = (spot && spot.short) || m.spotName || 'Alvo';
-        return '<button type="button" class="ts-we-tr-item' + cls + '" data-track-id="' + esc(m.id) + '">' +
+        return '<div class="ts-we-tr-item' + cls + '" data-track-id="' + esc(m.id) + '" role="button" tabindex="0">' +
           '<div class="ts-we-tr-row"><span class="ts-we-tr-name">' + ic + ' ' + esc(nm) + '</span>' +
           '<span class="ts-we-tr-status">' + esc(st) + '</span></div>' +
           '<div class="ts-we-tr-row"><span class="ts-we-tr-time" data-tr-time="' + esc(m.id) + '">' + formatClockHMS(info.remSec) + '</span>' +
-          '<span style="font-size:8.8px;font-weight:800;color:#fde68a;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.42);border-radius:999px;padding:1px 6px;">Ir ↗</span></div>' +
+          '<span style="display:inline-flex;align-items:center;gap:3px;">' +
+            '<button type="button" data-track-sp="' + esc(m.id) + '" style="font-size:8.4px;font-weight:800;color:#1a1203;background:linear-gradient(180deg,#facc15,#ca8a04);border:1px solid #fef08a;border-radius:999px;padding:1.5px 5px;cursor:pointer;line-height:1.1;">⚡Acel</button>' +
+            '<span style="font-size:8.4px;font-weight:800;color:#fde68a;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.42);border-radius:999px;padding:1.5px 5px;line-height:1.1;">Ir ↗</span>' +
+          '</span></div>' +
           '<div class="ts-we-tr-bar"><div class="ts-we-tr-fill" data-tr-fill="' + esc(m.id) + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
-          '</button>';
+          '</div>';
       }).join('');
       trackerEl.innerHTML = '<div class="ts-we-tr-head">Marchas ' + list.length + '/' + MAX_MARCHES + '</div>' + rows;
+      trackerEl.querySelectorAll('[data-track-sp]').forEach((spBtn) => {
+        spBtn.addEventListener('click', (e) => {
+          if (e && e.stopPropagation) e.stopPropagation();
+          unlockAudio();
+          const mid = spBtn.getAttribute('data-track-sp');
+          if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.open === 'function') {
+            window.TDS_SPEEDUPS.open({ type: 'march', marchId: mid });
+          }
+        });
+      });
       trackerEl.querySelectorAll('[data-track-id]').forEach((btn) => {
         btn.addEventListener('click', () => {
           unlockAudio();
@@ -5093,8 +5126,70 @@
     } else { handleWorldOpen(); }
   }
 
+  function getMarchInfo(marchId) {
+    if (!state || !Array.isArray(state.marches)) return null;
+    const m = state.marches.find((x) => x.id === marchId);
+    if (!m) return null;
+    const now = Date.now();
+    const info = getMarchMotion(m, now);
+    if (info.phase === 'ready') return null;
+    const spot = getSpotById(m.spotId);
+    const phaseStartAt = info.phase === 'outbound' ? m.startedAt : (info.phase === 'acting' ? m.arriveAt : m.actionEndsAt);
+    const phaseEndAt = info.phase === 'outbound' ? m.arriveAt : (info.phase === 'acting' ? m.actionEndsAt : m.returnEndsAt);
+    return {
+      id: m.id,
+      type: m.type,
+      phase: info.phase,
+      spotId: m.spotId,
+      spotName: (spot && spot.short) || m.spotName || 'Alvo',
+      phaseStartAt,
+      phaseEndAt,
+      remMs: Math.max(0, phaseEndAt - now)
+    };
+  }
+
+  function speedupMarch(marchId, pct, ms) {
+    if (!state || !Array.isArray(state.marches)) return false;
+    const m = state.marches.find((x) => x.id === marchId);
+    if (!m) return false;
+    const now = Date.now();
+    const info = getMarchMotion(m, now);
+    if (info.phase === 'ready') return false;
+
+    const p = Number(pct) || 0;
+    const fixedMs = Math.max(0, Math.round(Number(ms) || 0));
+    const phaseEnd = info.phase === 'outbound' ? m.arriveAt : (info.phase === 'acting' ? m.actionEndsAt : m.returnEndsAt);
+    const rem = Math.max(0, phaseEnd - now);
+    if (rem <= 0) return false;
+    const delta = p > 0 ? Math.max(1000, Math.round(rem * Math.min(0.99, p))) : Math.min(rem, fixedMs);
+    if (delta <= 0) return false;
+
+    if (info.phase === 'outbound') {
+      const next = Math.max(now, m.arriveAt - delta);
+      const shift = m.arriveAt - next;
+      m.arriveAt = next;
+      m.actionEndsAt = Math.max(m.arriveAt, m.actionEndsAt - shift);
+      m.returnEndsAt = Math.max(m.actionEndsAt, m.returnEndsAt - shift);
+    } else if (info.phase === 'acting') {
+      const next = Math.max(now, m.actionEndsAt - delta);
+      const shift = m.actionEndsAt - next;
+      m.actionEndsAt = next;
+      m.returnEndsAt = Math.max(m.actionEndsAt, m.returnEndsAt - shift);
+    } else if (info.phase === 'returning') {
+      m.returnEndsAt = Math.max(now, m.returnEndsAt - delta);
+    }
+
+    saveState();
+    updateSimulation(0.016, now);
+    syncHud(true);
+    syncTracker(now, true);
+    if (isWorldTabActive()) renderCanvas();
+    ensureLoop();
+    return true;
+  }
+
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true,
     spritesStatus,
     worldSize: { w: WORLD_W, h: WORLD_H },
     bridge: { x1: BRIDGE_X1, x2: BRIDGE_X2, cx: BRIDGE_CX, y: BRIDGE_Y },
@@ -5106,8 +5201,11 @@
       const failed = keys.filter((k) => !!(worldSprites[k] && worldSprites[k].failed));
       return { base: WORLD_SPRITE_BASE, files: Object.assign({}, WORLD_SPRITE_FILES), total: keys.length, ready, failed };
     },
+    getWorldEntityScale,
     computeMarchUnitCssScale,
     getMarchFormationSpec,
+    getMarchInfo,
+    speedupMarch,
     getRoutes: () => Object.assign({}, ROUTE_DEFS),
     open: handleWorldOpen, getState: () => state, closeModal,
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),

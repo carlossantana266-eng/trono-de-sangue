@@ -2670,6 +2670,14 @@
   document.getElementById('btn-scout').addEventListener('click', sendScout);
   document.getElementById('btn-use-speedup15').addEventListener('click', () => useSpeedup('speedup15'));
   document.getElementById('btn-use-finish').addEventListener('click', () => useSpeedup('finishNow'));
+  const openSpBtn = document.getElementById('btn-open-speedups');
+  if (openSpBtn) {
+    openSpBtn.addEventListener('click', () => {
+      if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.open === 'function') {
+        window.TDS_SPEEDUPS.open({ type: 'build' });
+      }
+    });
+  }
 
   document.getElementById('btn-sound').addEventListener('click', () => {
     state.soundOn = !state.soundOn;
@@ -2677,6 +2685,66 @@
     renderHUD();
     if (state.soundOn) sfx.click();
   });
+
+  window.TDS_GAME = {
+    getGold: () => Math.max(0, Math.floor((state.resources && state.resources.gold) || 0)),
+    spendGold: (amt) => {
+      const n = Math.max(0, Math.floor(Number(amt) || 0));
+      if (n <= 0) return true;
+      if ((state.resources.gold || 0) < n) return false;
+      state.resources.gold -= n;
+      saveState();
+      renderHUD();
+      renderShop();
+      return true;
+    },
+    addGold: (amt) => {
+      const n = Math.max(0, Math.floor(Number(amt) || 0));
+      if (n <= 0) return true;
+      state.resources.gold = (state.resources.gold || 0) + n;
+      saveState();
+      renderHUD();
+      renderShop();
+      return true;
+    },
+    getBuildTask: () => {
+      if (!state.buildQueue || !BUILDINGS[state.buildQueue.id]) return null;
+      const bq = state.buildQueue;
+      const targetLv = (state.levels[bq.id] || 1) + 1;
+      const startedAt = bq.startedAt || (Date.now() - 1000);
+      return {
+        id: bq.id,
+        name: `${BUILDINGS[bq.id].name} (Nv.${targetLv})`,
+        startedAt,
+        endsAt: bq.endsAt,
+        durationMs: Math.max(1000, bq.endsAt - startedAt)
+      };
+    },
+    applyBuildSpeedup: (ms) => {
+      if (!state.buildQueue) return false;
+      const dec = Math.max(0, Math.round(Number(ms) || 0));
+      state.buildQueue.endsAt -= dec;
+      sfx.done();
+      checkBuildCompletion();
+      saveState();
+      renderHUD();
+      renderShop();
+      if (selectedBuilding) renderSheet();
+      return true;
+    },
+    completeBuildNow: () => {
+      if (!state.buildQueue) return false;
+      state.buildQueue.endsAt = Date.now();
+      sfx.done();
+      checkBuildCompletion();
+      saveState();
+      renderHUD();
+      renderShop();
+      if (selectedBuilding) renderSheet();
+      return true;
+    },
+    refreshUI: () => { renderHUD(); renderShop(); }
+  };
 
   renderHUD();
   renderCastles();

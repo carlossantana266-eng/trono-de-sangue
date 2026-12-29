@@ -23,10 +23,13 @@ const entries = [
   'online-client.js',
   'ui-hud-layout.js',
   'citadel-live.js',
+  'citadel-systems.js',
   'manifest.json',
   'sw.js',
   'privacidade.html',
   'termos.html',
+  '1798563308190.jpg',
+  'mundo-bg.jpg',
   'assets'
 ];
 

@@ -21,6 +21,7 @@ const entries = [
   'visual-juice.js',
   'world-rpg-systems.js',
   'daily-missions.js',
+  'addictive-trio.js',
   'world-expeditions.js',
   'online-client.js',
   'ui-hud-layout.js',

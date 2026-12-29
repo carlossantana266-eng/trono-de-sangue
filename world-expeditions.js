@@ -315,7 +315,8 @@
     world: { total: 12, ready: 0, failed: [] },
     errors: []
   };
-  let hudEl = null, invAlertEl = null, caravanAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, overlayEl = null, toastEl = null;
+  let hudEl = null, invAlertEl = null, caravanAlertEl = null, trioAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, overlayEl = null, toastEl = null;
+  let lastTrioAlertSig = '';
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
   let viewW = 360, viewH = 500, dpr = 1;
@@ -787,6 +788,33 @@
     return null;
   }
 
+  function getTrioDragon() {
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.getDragonInfo === 'function') {
+        return window.TDS_TRIO.getDragonInfo();
+      }
+    } catch (_) {}
+    return { stageIndex: 0, speedMult: 1, loadMult: 1, rallyDmgMult: 1, defMult: 1, fliesOnMap: false };
+  }
+
+  function getTrioRichVein(spotId, now) {
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.getRichVein === 'function') {
+        return window.TDS_TRIO.getRichVein(spotId, now);
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  function getTrioStreak(now) {
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.getGatherStreak === 'function') {
+        return window.TDS_TRIO.getGatherStreak(now);
+      }
+    } catch (_) {}
+    return { level: 0, armed: false, remSec: 0, pendingGatherApply: false, bonusAdd: 0, bonusMult: 1, nextLevel: 1, nextBonus: 0.10 };
+  }
+
   function makeCaravanSpot(cv) {
     const c = cv || getCaravanInfo(Date.now());
     return {
@@ -931,9 +959,14 @@
     const cavPow = cav * 36 * hb.cavMult * (cb.cavAtkMult || 1);
     const tierBonus = getCitadelTierPowerBonus({ infantry: inf, archers: arc, cavalry: cav });
     const power = count > 0 ? Math.round((infPow + arcPow + cavPow + tierBonus) * techMult * (aff.atkMult || 1)) : 0;
+    const dr = getTrioDragon();
+    const rv = (spot && spot.kind === 'resource') ? getTrioRichVein(spot.id) : null;
+    const stInfo = (spot && spot.kind === 'resource') ? getTrioStreak() : null;
+    const streakPreviewMult = (stInfo && stInfo.armed) ? (1 + stInfo.nextBonus) : 1;
+    const richVeinMult = rv ? rv.mult : 1;
     const carryRaw = inf * 14 + arc * 11 + cav * 16;
-    const carryCap = Math.round(carryRaw * hb.loadMult * (cb.gatherLoadMult || 1) * (aff.loadMult || 1));
-    const speedMult = hb.speedMult * (cb.marchSpdMult || 1) * (aff.speedMult || 1);
+    const carryCap = Math.round(carryRaw * hb.loadMult * (cb.gatherLoadMult || 1) * (aff.loadMult || 1) * (dr.loadMult || 1));
+    const speedMult = hb.speedMult * (cb.marchSpdMult || 1) * (aff.speedMult || 1) * (dr.speedMult || 1);
     let travelMs;
     if (spot && spot.kind === 'caravan') {
       const dist = Math.hypot((spot.x || 882) - CASTLE_POS.x, (spot.y || 898) - CASTLE_POS.y);
@@ -943,9 +976,14 @@
     }
     const liveLootMult = getLiveOpsMult('saque_dobro') * (cb.gatherBonusMult || 1) * (aff.lootMult || 1);
     const gatherYield = spot && spot.kind === 'resource'
-      ? (count > 0 ? Math.round(Math.min(getSpotStock(spot), Math.max(20, carryCap)) * liveLootMult) : 0)
+      ? (count > 0 ? Math.round(Math.min(getSpotStock(spot), Math.max(20, carryCap)) * liveLootMult * richVeinMult * streakPreviewMult) : 0)
       : 0;
-    return { inf, arc, cav, count, power, carryCap, speedMult, travelMs, gatherYield, heroBonus: hb, scienceBonus: cb, affinity: aff };
+    return {
+      inf, arc, cav, count, power, carryCap, speedMult, travelMs, gatherYield,
+      heroBonus: hb, scienceBonus: cb, affinity: aff,
+      dragonBuff: dr, richVeinMult, streakMult: streakPreviewMult,
+      streakNextPct: (stInfo && stInfo.armed) ? Math.round(stInfo.nextBonus * 100) : 0
+    };
   }
 
   function getTacticalBadge(playerPow, enemyPow) {
@@ -1256,6 +1294,11 @@
       launchLootArcBurst(lootSnap);
       state.pendingLoot = { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 };
       saveState();
+      try {
+        if (window.TDS_TRIO && typeof window.TDS_TRIO.onLootApplied === 'function') {
+          window.TDS_TRIO.onLootApplied();
+        }
+      } catch (_) {}
       if (hudEl) syncHud(true);
       try { sessionStorage.setItem(REOPEN_FLAG, '1'); } catch (_) {}
       Storage.prototype.setItem = function (k, v) {
@@ -1280,12 +1323,13 @@
   function getGarrisonDefensePower() {
     const free = getFreeTroopsByType();
     const cb = getCitadelBonuses();
+    const dr = getTrioDragon();
     const raw =
       free.infantry * 14 * (cb.infAtkMult || 1) +
       free.archers  * 22 * (cb.arcAtkMult || 1) +
       free.cavalry  * 36 * (cb.cavAtkMult || 1) +
       getCitadelTierPowerBonus(free);
-    const wallBonus = (1 + getWallLevel() * 0.12) * (cb.wallDefMult || 1);
+    const wallBonus = (1 + getWallLevel() * 0.12) * (cb.wallDefMult || 1) * (dr.defMult || 1);
     return Math.max(0, Math.round(raw * getKingTechMult() * wallBonus));
   }
 
@@ -1480,9 +1524,15 @@
 
     const liveMult = getLiveOpsMult('saque_dobro');
     const yieldAmt = stats.gatherYield;
-    const rawYield = Math.min(getSpotStock(spot), Math.round(yieldAmt / liveMult));
+    const rawYield = Math.min(getSpotStock(spot), Math.round(yieldAmt / Math.max(0.1, liveMult * (stats.richVeinMult || 1) * (stats.streakMult || 1))));
     const travelMs = stats.travelMs;
     const aff = stats.affinity || {};
+    let streakRes = { level: 0, pct: 0 };
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.onGatherDispatched === 'function') {
+        streakRes = window.TDS_TRIO.onGatherDispatched() || streakRes;
+      }
+    } catch (_) {}
     state.energy = Math.max(0, state.energy - energyCost);
     state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
     state.lastHeroes = [cleanHeroes[0] || null, cleanHeroes[1] || null];
@@ -1492,6 +1542,8 @@
       icon: spot.icon, res: spot.res, guards: stats.count, troops: chosen, heroes: cleanHeroes,
       heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
       speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      richVeinMult: stats.richVeinMult || 1,
+      streakLevel: streakRes.level || 0,
       yieldAmount: yieldAmt, rawYield,
       startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + spot.durationSec * 1000,
       returnEndsAt: now + travelMs + spot.durationSec * 1000 + travelMs, endsAt: now + travelMs * 2 + spot.durationSec * 1000,
@@ -1500,8 +1552,10 @@
     saveState(); closeModal(); SFX.horn();
     const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
     const cTxt = aff.combo ? (' • ✨ ' + aff.combo.name) : '';
+    const vTxt = (stats.richVeinMult || 1) >= 2 ? (' • Veio ×' + stats.richVeinMult) : '';
+    const sTxt = streakRes.pct > 0 ? (' • 🔥 Seq. Nv.' + streakRes.level + ' (+' + streakRes.pct + '%)') : '';
     const hTxt = stats.heroBonus.names.length ? (' • ' + stats.heroBonus.names.join(' & ')) : '';
-    showToast('Pelotão (' + stats.count + ' tropas' + hTxt + cTxt + ') rumo a ' + spot.short + ' (' + meta.icon + '+' + formatNum(yieldAmt) + ')', 'win');
+    showToast('Pelotão (' + stats.count + ' tropas' + hTxt + cTxt + vTxt + sTxt + ') rumo a ' + spot.short + ' (' + meta.icon + '+' + formatNum(yieldAmt) + ')', 'win');
     syncHud(true); ensureLoop();
     return true;
   }
@@ -1793,24 +1847,36 @@
       if (left <= 10) state.respawns[spot.id] = Date.now() + 20000;
     }
     awardRpgXp(m.heroes, 18);
+    let rvBonus = { scales: 0, chest: 0 };
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.onGatherFinished === 'function') {
+        rvBonus = window.TDS_TRIO.onGatherFinished(m.spotId, m.richVeinMult || 0) || rvBonus;
+      }
+    } catch (_) {}
     try {
       if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.recordEvent === 'function') {
         window.TDS_DAILY_MISSIONS.recordEvent('gather', 1);
       }
     } catch (_) {}
+    const noteExtras = [];
+    if ((m.richVeinMult || 1) >= 2) noteExtras.push('Veio Rico ×' + m.richVeinMult);
+    if ((m.streakLevel || 0) > 0) noteExtras.push('Seq. Nv.' + m.streakLevel);
+    if (rvBonus.scales > 0) noteExtras.push('💠+' + rvBonus.scales + ' Escama');
+    if (rvBonus.chest > 0) noteExtras.push('🎁+' + rvBonus.chest + ' Baú');
     recordRpgJournal({
       type: 'gather', spotId: m.spotId, spotName: m.spotName || (spot ? spot.short : 'Recurso'), icon: m.icon || '🌾',
       won: true, troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
       heroes: m.heroes || [], heroNames: m.heroNames || [], comboLabel: m.comboLabel || '', bonusText: m.bonusText || '',
-      loot: { [m.res]: m.yieldAmount }, chests: 0, xp: 18, wounded: 0, overflow: 0,
-      note: 'Coleta concluída no mapa.'
+      loot: { [m.res]: m.yieldAmount }, chests: rvBonus.chest || 0, xp: 18, wounded: 0, overflow: 0,
+      note: 'Coleta concluída no mapa.' + (noteExtras.length ? (' (' + noteExtras.join(' • ') + ')') : '')
     });
     state.marches.splice(idx, 1); cleanupMarchRuntime(m.id); saveState();
     const meta = RES_LABELS[m.res] || RES_LABELS.gold;
     SFX.coins();
     spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
     spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.18);
-    showToast('Saque entregue: ' + meta.icon + '+' + formatNum(m.yieldAmount) + '! Toque em Aplicar.', 'win');
+    const rvTxt = (rvBonus.scales > 0 ? ' • 💠+1 Escama' : '') + (rvBonus.chest > 0 ? ' • 🎁+1 Baú' : '');
+    showToast('Saque entregue: ' + meta.icon + '+' + formatNum(m.yieldAmount) + rvTxt + '! Toque em Aplicar.', 'win');
     syncHud(true);
   }
 
@@ -1993,6 +2059,13 @@
     }
 
     const isBoss = !!(!isInt && !isCav && spot && spot.isBoss);
+    if (!isInt && !isCav && m.spotId) {
+      try {
+        if (window.TDS_TRIO && typeof window.TDS_TRIO.addHostilityForSpot === 'function') {
+          window.TDS_TRIO.addHostilityForSpot(m.spotId, !!m.won);
+        }
+      } catch (_) {}
+    }
     if (m.won && !isInt && !isCav && spot && spot.kind === 'monster') {
       try {
         if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.recordEvent === 'function') {
@@ -2110,6 +2183,100 @@
         }
       }
     }
+
+    // 1b) Patrulha de Retaliação dos Barões NPC ([FER], [UMBR], [SANG])
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.getRetaliation === 'function') {
+        const ret = window.TDS_TRIO.getRetaliation(now);
+        if (ret && now >= ret.endsAt) {
+          const defPow = getGarrisonDefensePower();
+          const ratio = defPow / Math.max(1, ret.power);
+          const won = ratio >= 0.90;
+          let casRep = null;
+          if (won) {
+            addPendingLoot('gold', ret.rewardGold);
+            addPendingLoot(ret.rewardRes, ret.rewardAmt);
+            window.TDS_TRIO.finishRetaliation({ won: true });
+            recordRpgJournal({
+              type: 'retaliation', spotId: ret.clanId, spotName: 'Retaliação: ' + ret.clanName, icon: '🛡️',
+              won: true, troops: getFreeTroopsByType(), heroes: [], heroNames: [],
+              comboLabel: 'Defesa Muralha Nv.' + getWallLevel(),
+              bonusText: 'Defesa ' + formatNum(defPow) + ' vs Patrulha ' + formatNum(ret.power),
+              loot: { gold: ret.rewardGold, [ret.rewardRes]: ret.rewardAmt }, chests: 0, xp: 35,
+              wounded: 0, overflow: 0,
+              note: 'Patrulha repelida! Hostilidade de [' + ret.clanTag + '] zerada • 💠+1 Escama & +35 XP ao Dragão.'
+            });
+            triggerShake(9, 0.36); SFX.coins();
+            spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 38, 22);
+            spawnRing(CASTLE_POS.x, CASTLE_POS.y - 24, '#86efac', 115, 0.52);
+            spawnFloat(CASTLE_POS.x, getCastleFloatY(), '🛡️ RETALIAÇÃO REPELIDA! +' + formatNum(ret.rewardGold), '#86efac', 1.2);
+            showToast('Vitória defensiva vs [' + ret.clanTag + ']! 🪙+' + formatNum(ret.rewardGold) + ' • 💠+1 Escama • Hostilidade zerada!', 'win');
+          } else {
+            // Limite seguro: fere até 25% das tropas acima do piso de 3 tropas ativas
+            const free = getFreeTroopsByType();
+            const totFree = free.infantry + free.archers + free.cavalry;
+            if (totFree > 3) {
+              const maxSend = Math.min(totFree - 3, Math.max(1, Math.floor(totFree * 0.25)));
+              const safeTroops = { infantry: 0, archers: 0, cavalry: 0 };
+              let left = maxSend;
+              const ci = Math.min(free.infantry, Math.ceil(left * 0.55)); safeTroops.infantry = ci; left -= ci;
+              const ca = Math.min(free.archers, Math.ceil(left * 0.5)); safeTroops.archers = ca; left -= ca;
+              const cc = Math.min(free.cavalry, left); safeTroops.cavalry = cc; left -= cc;
+              if (left > 0) {
+                const addI = Math.min(free.infantry - safeTroops.infantry, left);
+                safeTroops.infantry += addI; left -= addI;
+              }
+              if (left > 0) {
+                const addA = Math.min(free.archers - safeTroops.archers, left);
+                safeTroops.archers += addA; left -= addA;
+              }
+              casRep = applyBattleCasualties(safeTroops, false, Math.max(0.75, ratio), 'Retaliação: ' + ret.clanName);
+            }
+            // Desconta fração moderada de recursos pendentes (ou até 5% do save básico se vazio)
+            let lostPending = 0;
+            ['food', 'wood', 'stone', 'iron', 'gold'].forEach((k) => {
+              const cur = safeInt(state.pendingLoot[k], 0, 0);
+              const loss = Math.floor(cur * 0.10);
+              if (loss > 0) { state.pendingLoot[k] = cur - loss; lostPending += loss; }
+            });
+            if (lostPending <= 0) {
+              const save = readGameSave();
+              if (save && save.resources) {
+                let changedSave = false;
+                ['food', 'wood', 'stone', 'iron'].forEach((k) => {
+                  const cur = safeInt(save.resources[k], 0, 0);
+                  const loss = Math.min(cur, Math.floor(cur * 0.05));
+                  if (loss > 0) { save.resources[k] = cur - loss; changedSave = true; }
+                });
+                if (changedSave) {
+                  origSetItem.call(localStorage, SAVE_KEY, JSON.stringify(save));
+                  ['food', 'wood', 'stone', 'iron'].forEach((k) => {
+                    const el = document.getElementById('res-' + k);
+                    if (el) el.textContent = String(save.resources[k]);
+                  });
+                }
+              }
+            }
+            window.TDS_TRIO.finishRetaliation({ won: false });
+            recordRpgJournal({
+              type: 'retaliation', spotId: ret.clanId, spotName: 'Retaliação: ' + ret.clanName, icon: '⚠️',
+              won: false, troops: getFreeTroopsByType(), heroes: [], heroNames: [],
+              comboLabel: 'Defesa Muralha Nv.' + getWallLevel(),
+              bonusText: 'Defesa ' + formatNum(defPow) + ' vs Patrulha ' + formatNum(ret.power),
+              loot: {}, chests: 0, xp: 0,
+              wounded: casRep ? safeInt(casRep.totalWounded, 0, 0) : 0,
+              overflow: casRep ? safeInt(casRep.totalOverflow, 0, 0) : 0,
+              note: 'Derrota defensiva! Parte das tropas enviada ao Hospital; hostilidade reduzida para 25%.'
+            });
+            triggerShake(8.5, 0.34); SFX.steel(false);
+            spawnRing(CASTLE_POS.x, CASTLE_POS.y - 24, '#ef4444', 110, 0.45);
+            spawnFloat(CASTLE_POS.x, getCastleFloatY(), '⚠️ RETALIAÇÃO [' + ret.clanTag + ']!', '#fca5a5', 1.2);
+            showToast('Patrulha de [' + ret.clanTag + '] rompeu os portões! ' + (casRep && casRep.totalWounded > 0 ? (casRep.totalWounded + ' feridos no Hospital • ') : '') + 'Hostilidade reduzida para 25%.', 'err');
+          }
+          changed = true;
+        }
+      }
+    } catch (_) {}
 
     // 2) Patrulhas autônomas leves dos Bots de Reinos Vivos (máx. 2 simultâneas)
     ensureBotStates(now);
@@ -2360,21 +2527,34 @@
           if (left <= 10) state.respawns[spot.id] = now + 20000;
         }
         awardRpgXp(m.heroes, 18);
+        let rvBonus = { scales: 0, chest: 0 };
+        try {
+          if (window.TDS_TRIO && typeof window.TDS_TRIO.onGatherFinished === 'function') {
+            rvBonus = window.TDS_TRIO.onGatherFinished(m.spotId, m.richVeinMult || 0) || rvBonus;
+          }
+        } catch (_) {}
         try {
           if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.recordEvent === 'function') {
             window.TDS_DAILY_MISSIONS.recordEvent('gather', 1);
           }
         } catch (_) {}
+        const noteExtras = [];
+        if ((m.richVeinMult || 1) >= 2) noteExtras.push('Veio Rico ×' + m.richVeinMult);
+        if ((m.streakLevel || 0) > 0) noteExtras.push('Seq. Nv.' + m.streakLevel);
+        if (rvBonus.scales > 0) noteExtras.push('💠+' + rvBonus.scales + ' Escama');
+        if (rvBonus.chest > 0) noteExtras.push('🎁+' + rvBonus.chest + ' Baú');
         recordRpgJournal({
           type: 'gather', spotId: m.spotId, spotName: m.spotName || (spot ? spot.short : 'Recurso'), icon: m.icon || '🌾',
           won: true, troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
           heroes: m.heroes || [], heroNames: m.heroNames || [], comboLabel: m.comboLabel || '', bonusText: m.bonusText || '',
-          loot: { [m.res]: m.yieldAmount }, chests: 0, xp: 18, wounded: 0, overflow: 0, note: 'Coleta concluída no mapa.'
+          loot: { [m.res]: m.yieldAmount }, chests: rvBonus.chest || 0, xp: 18, wounded: 0, overflow: 0,
+          note: 'Coleta concluída no mapa.' + (noteExtras.length ? (' (' + noteExtras.join(' • ') + ')') : '')
         });
         const meta = RES_LABELS[m.res] || RES_LABELS.gold;
         SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
         spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.18);
-        showToast('Retorno! ' + meta.icon + '+' + formatNum(m.yieldAmount) + ' pronto para Aplicar.', 'win');
+        const rvTxt = (rvBonus.scales > 0 ? ' • 💠+1 Escama' : '') + (rvBonus.chest > 0 ? ' • 🎁+1 Baú' : '');
+        showToast('Retorno! ' + meta.icon + '+' + formatNum(m.yieldAmount) + rvTxt + ' pronto para Aplicar.', 'win');
         cleanupMarchRuntime(m.id); continue;
       }
       keepMarches.push(m);
@@ -2388,6 +2568,11 @@
         if (spot && spot.kind === 'resource') {
           const bonus = safeInt(state.exploreBonus[id], 0, 0, 3);
           state.spotStocks[id] = Math.round(spot.baseStock * (1 + bonus * 0.25));
+          try {
+            if (window.TDS_TRIO && typeof window.TDS_TRIO.onResourceRespawn === 'function') {
+              window.TDS_TRIO.onResourceRespawn(id);
+            }
+          } catch (_) {}
         }
       }
     });
@@ -2454,7 +2639,7 @@
     }
 
     if (dirty) {
-      saveState(); syncHud(true); syncTracker(now, true); syncInvasionAlert(now, true); syncCaravanAlert(now, true);
+      saveState(); syncHud(true); syncTracker(now, true); syncInvasionAlert(now, true); syncCaravanAlert(now, true); syncTrioAlert(now, true);
       if (searchOpen) renderSearchPanel(true);
       if (activeModal && overlayEl && overlayEl.style.display === 'flex') renderModal();
     } else {
@@ -2467,10 +2652,14 @@
         if (window.TDS_WORLD_RPG) {
           try { window.TDS_WORLD_RPG.tickCaravan(now); window.TDS_WORLD_RPG.tickRallies(now); } catch (_) {}
         }
+        if (window.TDS_TRIO) {
+          try { window.TDS_TRIO.tickRichVein(now); } catch (_) {}
+        }
         syncHud(false);
         syncTracker(now, false);
         syncInvasionAlert(now, false);
         syncCaravanAlert(now, false);
+        syncTrioAlert(now, false);
         if (searchOpen) renderSearchPanel(false);
         if (activeModal && overlayEl && overlayEl.style.display === 'flex') {
           const eEl = overlayEl.querySelector('#ts-we-m-energy');
@@ -3449,10 +3638,64 @@
     c.restore();
 
     if (hudEl && lastHudPending !== pending) syncHud(true);
+    const drInfo = getTrioDragon();
+    if (drInfo && drInfo.fliesOnMap) {
+      drawOrbitingDragon(c, x, y, uScale, drInfo);
+    }
     queueOrDrawLabel(c, x, y + (sp ? 29 : 25) * uScale, '🏰 Seu Castelo', '#facc15', 'rgba(12,18,32,0.94)', '#fef3c7', false);
     if (pending > 0) {
       queueOrDrawLabel(c, x, getCastleTowerTopY() - 16 / z, '🎁 +' + formatNum(pending), '#86efac', 'rgba(20,83,45,0.92)', '#dcfce7', true);
     }
+  }
+
+  function drawOrbitingDragon(c, cx, cy, uScale, drInfo) {
+    const stage = safeInt(drInfo.stageIndex, 1, 1, 3);
+    const ang = simTime * (stage === 1 ? 1.15 : (stage === 2 ? 0.95 : 0.78));
+    const rx = (34 + stage * 5) * uScale;
+    const ry = (11 + stage * 2) * uScale;
+    const dx = cx + Math.cos(ang) * rx;
+    const dy = cy - (60 + stage * 4) * uScale + Math.sin(ang) * ry + Math.sin(simTime * 5.4) * 2.5 * uScale;
+    const dir = -Math.sin(ang) >= 0 ? 1 : -1;
+    const flap = Math.sin(simTime * 11.5) * 0.65;
+    const sc = (0.72 + stage * 0.16) * uScale;
+    const bodyCol = stage === 3 ? '#ea580c' : (stage === 2 ? '#2563eb' : '#16a34a');
+    const wingCol = stage === 3 ? '#facc15' : (stage === 2 ? '#60a5fa' : '#4ade80');
+
+    c.save();
+    // Sombra sutil projetada no topo da torre
+    c.globalAlpha = 0.22;
+    ell(c, dx, cy - 36 * uScale, 9 * sc, 3.2 * sc, '#000');
+    c.restore();
+
+    c.save();
+    if (stage >= 2) {
+      glow(c, dx, dy, 16 * sc, stage === 3 ? 'rgba(251,146,60,0.34)' : 'rgba(96,165,250,0.26)', 'rgba(0,0,0,0)');
+    }
+    c.translate(dx, dy);
+    c.scale(dir * sc, sc);
+    // Cauda ondulante
+    c.strokeStyle = bodyCol; c.lineWidth = 2.6; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-7, 1); c.quadraticCurveTo(-14, Math.sin(simTime * 9) * 4, -19, -2); c.stroke();
+    // Asa traseira
+    c.fillStyle = wingCol; c.strokeStyle = '#0f172a'; c.lineWidth = 0.9;
+    c.beginPath(); c.moveTo(-2, -1); c.lineTo(-9, -11 + flap * 9); c.lineTo(3, -5 + flap * 5); c.closePath(); c.fill(); c.stroke();
+    // Corpo e pescoço
+    ell(c, 0, 0, 8.5, 4.2, bodyCol);
+    c.strokeStyle = '#0f172a'; c.lineWidth = 1.05; c.stroke();
+    // Cabeça com chifres dourados
+    ell(c, 9, -2.6, 4.5, 3, bodyCol);
+    c.stroke();
+    c.fillStyle = '#fde047';
+    c.beginPath(); c.moveTo(7.5, -5); c.lineTo(5.5, -9.5); c.lineTo(9.5, -5.5); c.closePath(); c.fill();
+    circ(c, 10.6, -3.2, 0.95, '#fef08a');
+    // Asa frontal
+    c.fillStyle = wingCol;
+    c.beginPath(); c.moveTo(0, -1); c.lineTo(-5, -13 - flap * 9); c.lineTo(6, -6 - flap * 5); c.closePath(); c.fill(); c.stroke();
+    // Fogo sutil para Ancião
+    if (stage === 3 && Math.sin(simTime * 7) > 0.3) {
+      glow(c, 14, -2, 6, 'rgba(253,224,71,0.85)', 'rgba(239,68,68,0)');
+    }
+    c.restore();
   }
 
   function drawResourceSpot(c, spot, march, info, now) {
@@ -3466,7 +3709,21 @@
     const drawH = targetH * uScale;
 
     const gathering = isGatheringInside(march, info);
+    const rv = !onCd ? getTrioRichVein(spot.id, now) : null;
     c.save(); if (onCd) c.globalAlpha = 0.56;
+    if (rv) {
+      const vp = 0.52 + Math.sin(simTime * 4.4) * 0.22;
+      glow(c, x, y + 2 * uScale, 36 * uScale, 'rgba(250,204,21,' + (vp * 0.42).toFixed(2) + ')', 'rgba(250,204,21,0)');
+      c.save();
+      c.strokeStyle = 'rgba(253,224,71,' + vp.toFixed(2) + ')';
+      c.lineWidth = 1.9;
+      c.setLineDash([5, 5]);
+      c.lineDashOffset = -simTime * 18;
+      c.beginPath();
+      c.ellipse(x, y + 10 * uScale, 28 * uScale, 11.5 * uScale, 0, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
     if (onCd) {
       const rp = 0.45 + Math.sin(simTime * 3.2) * 0.2;
       c.save();
@@ -3620,10 +3877,14 @@
       const cdIco = (spot.id === 'res_food' || spot.id === 'res_wood') ? '🌱' : '⏳';
       queueOrDrawLabel(c, x, lblY, cdIco + ' ' + spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), cdIco === '🌱' ? '#86efac' : '#94a3b8', 'rgba(15,23,42,0.9)', '#e2e8f0', true);
     } else {
-      queueOrDrawLabel(c, x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, '#d9b24a', 'rgba(10,15,28,0.92)', '#fef3c7', true);
+      queueOrDrawLabel(c, x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, rv ? '#fde047' : '#d9b24a', rv ? 'rgba(56,36,6,0.94)' : 'rgba(10,15,28,0.92)', rv ? '#fef9c3' : '#fef3c7', true);
+      if (rv) {
+        queueOrDrawLabel(c, x, lblY - statusGap, '✨ ×' + rv.mult + ' • ' + formatDuration(rv.remSec), '#facc15', 'rgba(69,39,4,0.96)', '#fef08a', true);
+      }
       if (march && info) {
         const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Coleta' : 'Voltando');
-        queueOrDrawLabel(c, x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(28,22,8,0.95)', '#fef08a', true);
+        const mGap = rv ? (statusGap * 2) : statusGap;
+        queueOrDrawLabel(c, x, lblY - mGap, ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(28,22,8,0.95)', '#fef08a', true);
         queueOrDrawBar(c, x, lblY + Math.ceil(14 * invPill), 78, 6, info.progress / 100, info.phase === 'returning' ? '#4ade80' : '#facc15');
       }
     }
@@ -4626,6 +4887,66 @@
     queueOrDrawLabel(c, cv.x, lblY, '💰 Caravana • ' + formatDuration(cv.remSec), '#facc15', 'rgba(42,28,8,0.96)', '#fef08a', true);
   }
 
+  function drawRetaliationPatrol(c, now) {
+    let ret = null;
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.getRetaliation === 'function') ret = window.TDS_TRIO.getRetaliation(now);
+    } catch (_) {}
+    if (!ret) return;
+    const src = getSpotById(ret.clanId);
+    if (!src) return;
+    const route = ROUTE_DEFS[ret.clanId] || [CASTLE_POS, src];
+    // Caminho reverso: do castelo do barão até Seu Castelo
+    const rev = route.slice().reverse();
+    const px = src.x + (CASTLE_POS.x - src.x) * ret.progress;
+    const py = src.y + (CASTLE_POS.y - src.y) * ret.progress;
+    // Se tiver rota, segue os pontos dela
+    let rx = px, ry = py, dir = CASTLE_POS.x >= src.x ? 1 : -1;
+    if (rev.length >= 2) {
+      const cum = [0]; let tot = 0;
+      for (let i = 1; i < rev.length; i++) {
+        tot += Math.hypot(rev[i].x - rev[i - 1].x, rev[i].y - rev[i - 1].y);
+        cum.push(tot);
+      }
+      const targetD = ret.progress * Math.max(1, tot);
+      for (let i = 1; i < rev.length; i++) {
+        if (targetD <= cum[i] || i === rev.length - 1) {
+          const segLen = Math.max(1, cum[i] - cum[i - 1]);
+          const f = clamp((targetD - cum[i - 1]) / segLen, 0, 1);
+          rx = rev[i - 1].x + (rev[i].x - rev[i - 1].x) * f;
+          ry = rev[i - 1].y + (rev[i].y - rev[i - 1].y) * f;
+          dir = rev[i].x >= rev[i - 1].x ? 1 : -1;
+          break;
+        }
+      }
+    }
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const uScale = getWorldEntityScale(z) / z;
+    c.save();
+    c.strokeStyle = 'rgba(239,68,68,' + (0.48 + Math.sin(simTime * 5.2) * 0.22).toFixed(2) + ')';
+    c.lineWidth = 3.2;
+    c.setLineDash([8, 8]);
+    c.lineDashOffset = -simTime * 28;
+    c.beginPath();
+    c.moveTo(rev[0].x, rev[0].y);
+    for (let i = 1; i < rev.length; i++) c.lineTo(rev[i].x, rev[i].y);
+    c.stroke();
+    c.restore();
+
+    c.save();
+    castShadow(c, rx, ry + 10 * uScale, 18 * uScale, 6.5 * uScale, 0.35);
+    glow(c, rx, ry, 24 * uScale, 'rgba(239,68,68,0.42)', 'rgba(239,68,68,0)');
+    c.translate(rx, ry + Math.sin(simTime * 7.5) * 1.6);
+    c.scale(dir * uScale, uScale);
+    circ(c, 0, 0, 13, '#7f1d1d', '#fca5a5', 2);
+    c.fillStyle = '#fef2f2';
+    c.font = '700 13px system-ui,sans-serif';
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('⚔', 0, 0.5);
+    c.restore();
+    queueOrDrawLabel(c, rx, ry - 25 * uScale, '⚠️ [' + ret.clanTag + '] ' + formatDuration(ret.remSec), '#f87171', 'rgba(69,10,10,0.96)', '#fee2e2', true);
+  }
+
   function renderCanvas() {
     if (!ctx || !canvasEl) return;
     const now = Date.now();
@@ -4666,6 +4987,7 @@
       drawSearchHighlight(ctx, now);
       drawCaravan(ctx, now);
       drawInvader(ctx, now);
+      drawRetaliationPatrol(ctx, now);
       for (let i = 0; i < state.marches.length; i++) {
         const m = state.marches[i], info = getMarchMotion(m, now);
         if (info.phase !== 'ready' && !isGatheringInside(m, info)) drawSquad(ctx, m, info);
@@ -4814,6 +5136,14 @@
       '#' + INV_ALERT_ID + ' { position: absolute; top: 41px; left: 7px; right: 7px; z-index: 28; display: none; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 9px; background: linear-gradient(90deg, rgba(127,29,29,0.95), rgba(69,10,10,0.95)); border: 1.5px solid #f87171; color: #fee2e2; font: 800 10px/1.15 "Inter", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(239,68,68,0.45); animation: tsWeInvPulse 1.4s ease-in-out infinite; }',
       '#' + CARAVAN_ALERT_ID + ' { position: absolute; top: 41px; left: 7px; right: 7px; z-index: 28; display: none; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; border-radius: 9px; background: linear-gradient(90deg, rgba(120,53,15,0.94), rgba(69,26,3,0.94)); border: 1.5px solid #facc15; color: #fef08a; font: 800 9.8px/1.15 "Inter", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(250,204,21,0.3); }',
       '#' + STAGE_ID + '.ts-we-inv-on #' + CARAVAN_ALERT_ID + ' { top: 72px; }',
+      '#ts-we-trio-alert { position: absolute; bottom: 10px; left: 8px; right: 56px; z-index: 27; display: none; flex-wrap: wrap; align-items: center; gap: 4px; pointer-events: none; font-family: "Inter", system-ui, sans-serif; }',
+      '.ts-we-trio-pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font: 800 9.4px/1.15 "Inter", system-ui, sans-serif; background: rgba(15,23,42,0.92); border: 1px solid rgba(250,204,21,0.65); color: #fef08a; box-shadow: 0 4px 12px rgba(0,0,0,0.52); cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }',
+      '.ts-we-trio-pill.ret { background: linear-gradient(90deg,rgba(127,29,29,0.96),rgba(69,10,10,0.96)); border-color: #f87171; color: #fee2e2; animation: tsWeInvPulse 1.4s ease-in-out infinite; }',
+      '.ts-we-trio-pill.host { background: rgba(67,20,7,0.94); border-color: #fb923c; color: #fed7aa; }',
+      '.ts-we-trio-pill.streak { background: rgba(66,42,10,0.94); border-color: #facc15; color: #fde047; }',
+      '.ts-we-hostbox { padding: 7px 9px; border-radius: 10px; background: rgba(45,14,18,0.88); border: 1px solid rgba(251,146,60,0.55); display: flex; flex-direction: column; gap: 4px; font-size: 10.2px; color: #ffedd5; }',
+      '.ts-we-hostbar { height: 8px; border-radius: 999px; background: rgba(15,23,42,0.92); border: 1px solid rgba(251,146,60,0.45); overflow: hidden; }',
+      '.ts-we-hostfill { height: 100%; background: linear-gradient(90deg,#f59e0b,#dc2626); transition: width 0.25s; }',
       '.ts-we-cav-btn { flex-shrink: 0; border: 1px solid #fef08a; border-radius: 7px; padding: 3px 8px; background: linear-gradient(180deg,#facc15,#ca8a04); color: #1c1204; font: 800 9.4px/1 system-ui, sans-serif; cursor: pointer; }',
       '.ts-we-cav-btn:active { transform: scale(0.95); }',
       '.ts-we-affbox { padding: 7px 9px; border-radius: 10px; background: rgba(15,23,42,0.88); border: 1px solid rgba(250,204,21,0.4); display: flex; flex-direction: column; gap: 3px; font-size: 10.2px; color: #e2e8f0; }',
@@ -5110,6 +5440,68 @@
     if (b) b.addEventListener('click', () => { unlockAudio(); focusCaravan(true); });
   }
 
+  function syncTrioAlert(now, force) {
+    if (!trioAlertEl) return;
+    const t = Number.isFinite(now) ? now : Date.now();
+    const pills = [];
+    let ret = null, highHost = [], streak = null, rv = null;
+    try {
+      if (window.TDS_TRIO) {
+        ret = window.TDS_TRIO.getRetaliation(t);
+        highHost = window.TDS_TRIO.getHighHostilityAlerts();
+        streak = window.TDS_TRIO.getGatherStreak(t);
+        rv = window.TDS_TRIO.getRichVein(null, t);
+      }
+    } catch (_) {}
+
+    if (ret) {
+      pills.push('<button type="button" class="ts-we-trio-pill ret" data-trio-act="ret">⚠️ Retaliação [' + esc(ret.clanTag) + '] em ' + formatDuration(ret.remSec) + '</button>');
+    }
+    if (highHost.length > 0 && !ret) {
+      const txt = highHost.map((b) => '[' + b.tag + '] ' + b.value + '%').join(' • ');
+      pills.push('<button type="button" class="ts-we-trio-pill host" data-trio-act="host" data-clan="' + esc(highHost[0].id) + '">😠 ' + esc(txt) + '</button>');
+    }
+    if (streak && streak.armed) {
+      const pct = Math.round((streak.nextBonus || 0.10) * 100);
+      const lbl = streak.level > 0
+        ? ('🔥 Seq. Nv.' + streak.level + ' → +' + pct + '% • ' + formatDuration(streak.remSec))
+        : ('🔥 Colete em ' + formatDuration(streak.remSec) + ' (+' + pct + '%)');
+      pills.push('<span class="ts-we-trio-pill streak">' + esc(lbl) + '</span>');
+    }
+    if (rv) {
+      const rSpot = getSpotById(rv.spotId);
+      pills.push('<button type="button" class="ts-we-trio-pill" data-trio-act="vein" data-spot="' + esc(rv.spotId) + '">✨ ' + esc(rSpot ? rSpot.short : 'Veio') + ' ×' + rv.mult + ' • ' + formatDuration(rv.remSec) + '</button>');
+    }
+
+    const sig = pills.join('|');
+    if (!force && sig === lastTrioAlertSig) return;
+    lastTrioAlertSig = sig;
+    if (!pills.length) {
+      trioAlertEl.style.display = 'none';
+      trioAlertEl.innerHTML = '';
+      updateCastleArrow();
+      return;
+    }
+    trioAlertEl.style.display = 'flex';
+    trioAlertEl.innerHTML = pills.join('');
+    trioAlertEl.querySelectorAll('[data-trio-act]').forEach((el) => {
+      el.addEventListener('click', () => {
+        const act = el.getAttribute('data-trio-act');
+        if (act === 'ret' && ret) {
+          const src = getSpotById(ret.clanId);
+          if (src) focusOnWorld((src.x + CASTLE_POS.x) / 2, (src.y + CASTLE_POS.y) / 2, 0.72);
+        } else if (act === 'host') {
+          const cid = el.getAttribute('data-clan');
+          if (cid) locateSpotById(cid);
+        } else if (act === 'vein') {
+          const sid = el.getAttribute('data-spot');
+          if (sid) locateSpotById(sid);
+        }
+      });
+    });
+    updateCastleArrow();
+  }
+
   function syncTracker(now, force) {
     if (!trackerEl || !state) return;
     const t = Number.isFinite(now) ? now : Date.now();
@@ -5239,6 +5631,19 @@
     if (state && state.marches && state.marches.length > 0 && px < 190 && py < (invOn ? 210 : 176)) py = Math.min(maxY, invOn ? 214 : 180);
     if (px < 108 && py > viewH - 64) py = Math.max(minY, viewH - 68);
     if (px > viewW - 118 && py > viewH - 68) py = Math.max(minY, viewH - 72);
+    if (trioAlertEl && trioAlertEl.style.display !== 'none') {
+      const th = trioAlertEl.offsetHeight || 0;
+      let maxRight = 0;
+      const kids = trioAlertEl.children;
+      for (let i = 0; i < kids.length; i++) {
+        const r = kids[i].offsetLeft + kids[i].offsetWidth;
+        if (r > maxRight) maxRight = r;
+      }
+      const avoidX = (maxRight > 0 ? maxRight + 16 : viewW - 56) + 56;
+      if (th > 0 && px < avoidX && py > viewH - th - 32) {
+        py = Math.max(minY, viewH - th - 32);
+      }
+    }
 
     const angDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
     const distKm = Math.max(1, Math.round(Math.hypot(CASTLE_POS.x - cam.x, CASTLE_POS.y - cam.y) / 18));
@@ -5465,6 +5870,7 @@
       hudEl = document.createElement('div'); hudEl.id = HUD_ID;
       invAlertEl = document.createElement('div'); invAlertEl.id = INV_ALERT_ID;
       caravanAlertEl = document.createElement('div'); caravanAlertEl.id = CARAVAN_ALERT_ID;
+      trioAlertEl = document.createElement('div'); trioAlertEl.id = 'ts-we-trio-alert';
       trackerEl = document.createElement('div'); trackerEl.id = TRACKER_ID;
       arrowEl = document.createElement('button'); arrowEl.type = 'button'; arrowEl.id = ARROW_ID;
       arrowEl.setAttribute('aria-label', 'Voltar ao Castelo');
@@ -5485,7 +5891,7 @@
       searchPanelEl = document.createElement('div'); searchPanelEl.id = SEARCH_PANEL_ID;
       searchPanelEl.setAttribute('role', 'region');
       searchPanelEl.setAttribute('aria-label', 'Busca Tática');
-      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(invAlertEl); stageEl.appendChild(caravanAlertEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); stageEl.appendChild(searchBtnEl); stageEl.appendChild(searchPanelEl); frameEl.appendChild(stageEl);
+      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(invAlertEl); stageEl.appendChild(caravanAlertEl); stageEl.appendChild(trioAlertEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); stageEl.appendChild(searchBtnEl); stageEl.appendChild(searchPanelEl); frameEl.appendChild(stageEl);
       ctx = canvasEl.getContext('2d'); bindCanvasInputs();
       controlsEl.querySelector('#ts-we-zoom-in').addEventListener('click', () => zoomBy(1.25));
       controlsEl.querySelector('#ts-we-zoom-out').addEventListener('click', () => zoomBy(0.8));
@@ -5514,6 +5920,7 @@
       canvasEl = document.getElementById(CANVAS_ID); hudEl = document.getElementById(HUD_ID);
       invAlertEl = document.getElementById(INV_ALERT_ID);
       caravanAlertEl = document.getElementById(CARAVAN_ALERT_ID);
+      trioAlertEl = document.getElementById('ts-we-trio-alert');
       trackerEl = document.getElementById(TRACKER_ID); arrowEl = document.getElementById(ARROW_ID);
       controlsEl = document.getElementById(CONTROLS_ID);
       searchBtnEl = document.getElementById(SEARCH_BTN_ID);
@@ -5526,7 +5933,7 @@
       overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) closeModal(); });
       document.body.appendChild(overlayEl);
     }
-    resizeCanvas(); syncHud(true); syncInvasionAlert(Date.now(), true); syncCaravanAlert(Date.now(), true); renderSearchPanel(false); updateCastleArrow(); return true;
+    resizeCanvas(); syncHud(true); syncInvasionAlert(Date.now(), true); syncCaravanAlert(Date.now(), true); syncTrioAlert(Date.now(), true); renderSearchPanel(false); updateCastleArrow(); return true;
   }
 
   function getSpotEnemyPower(spot) {
@@ -5668,7 +6075,11 @@
         const pct = stock > 0 ? Math.min(100, Math.round((Math.min(stock, stats.carryCap) / stock) * 100)) : 0;
         const liveMult = getLiveOpsMult('saque_dobro');
         tacEl.className = 'ts-we-tactical ' + (stats.count > 0 ? (pct >= 80 ? 'win' : 'gather') : 'lose');
-        tacEl.innerHTML = '<span>' + meta.icon + ' Coleta Est.: +' + formatNum(stats.gatherYield) + (liveMult > 1 ? ' (' + liveMult + 'x)' : '') + '</span><span>' + pct + '% do nó</span>';
+        const extraG = [];
+        if (liveMult > 1) extraG.push(liveMult + 'x');
+        if ((stats.richVeinMult || 1) >= 2) extraG.push('✨×' + stats.richVeinMult);
+        if ((stats.streakNextPct || 0) > 0) extraG.push('🔥+' + stats.streakNextPct + '%');
+        tacEl.innerHTML = '<span>' + meta.icon + ' Coleta Est.: +' + formatNum(stats.gatherYield) + (extraG.length ? ' (' + extraG.join(' ') + ')' : '') + '</span><span>' + pct + '% do nó</span>';
       }
     }
 
@@ -5974,7 +6385,27 @@
         subText = (isRivalBot(spot)
           ? 'Castelo Rival • Atacar e saquear recursos'
           : (spot.isBoss ? 'Chefe de Incursão • Combate Épico' : (spot.isBeast ? 'Fera Selvagem • Caça com saque rico' : (spot.isRaider ? 'Saqueadores • Bando hostil com Ouro e recursos' : 'Incursão PvE • Vitória rende Ouro e recursos')))) + ' • Viagem ~' + baseTravelStr;
-        if (isRivalBot(spot)) prepLabel = '⚔️ Atacar / Saquear';
+        if (isRivalBot(spot)) {
+          prepLabel = '⚔️ Atacar / Saquear';
+          let hostVal = 0;
+          try {
+            if (window.TDS_TRIO && typeof window.TDS_TRIO.getBaronHostility === 'function') {
+              hostVal = window.TDS_TRIO.getBaronHostility(spot.id);
+            }
+          } catch (_) {}
+          const hNote = hostVal >= 100
+            ? '⚠️ Retaliação ativa!'
+            : (hostVal >= 60 ? '😠 Clã prestes a retaliar em 100%!' : 'Atacar a região aumenta a Hostilidade.');
+          extraBossHtml =
+            '<div class="ts-we-hostbox">' +
+              '<div style="display:flex;justify-content:space-between;align-items:center;font-weight:800;">' +
+                '<span>😠 Hostilidade [' + esc(spot.tag || 'RIVAL') + ']</span>' +
+                '<span style="color:' + (hostVal >= 60 ? '#fca5a5' : '#fde68a') + ';">' + hostVal + '% / 100%</span>' +
+              '</div>' +
+              '<div class="ts-we-hostbar"><div class="ts-we-hostfill" style="width:' + hostVal + '%"></div></div>' +
+              '<div style="font-size:9.5px;color:#fed7aa;">' + hNote + '</div>' +
+            '</div>';
+        }
         if (bossSt) {
           const rActive = bossSt.rally && !bossSt.rally.resolved;
           extraBossHtml =
@@ -5992,13 +6423,19 @@
       } else {
         const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
         const stock = getSpotStock(spot);
+        const rvCard = getTrioRichVein(spot.id, now);
+        const stCard = getTrioStreak(now);
+        const rvMult = rvCard ? rvCard.mult : 1;
+        const stMult = stCard && stCard.armed ? (1 + stCard.nextBonus) : 1;
         statBoxes =
           '<div class="ts-we-stat"><span>Estoque no Nó</span><strong>' + meta.icon + ' ' + formatNum(stock) + '</strong></div>' +
           '<div class="ts-we-stat"><span>Tempo de Coleta</span><strong>' + spot.durationSec + 's</strong></div>';
         lootChips =
-          '<span class="ts-we-chip">' + meta.icon + ' até +' + formatNum(Math.round(stock * multSaque)) + ' ' + meta.name + '</span>' +
+          '<span class="ts-we-chip">' + meta.icon + ' até +' + formatNum(Math.round(stock * multSaque * rvMult * stMult)) + ' ' + meta.name + '</span>' +
+          (rvCard ? '<span class="ts-we-chip live">✨ Veio Rico ×' + rvCard.mult + ' (' + formatDuration(rvCard.remSec) + ')</span>' : '') +
+          (stCard && stCard.armed ? '<span class="ts-we-chip live">🔥 Seq. Nv.' + stCard.nextLevel + ' (+' + Math.round(stCard.nextBonus * 100) + '%)</span>' : '') +
           (multSaque > 1 ? '<span class="ts-we-chip live">LiveOps ' + multSaque + 'x</span>' : '');
-        subText = 'Nó de Coleta • Envie tropas com bônus de carga • Viagem ~' + baseTravelStr;
+        subText = (rvCard ? '✨ Veio Rico! Chance extra de Escama/Baú • ' : 'Nó de Coleta • ') + 'Viagem ~' + baseTravelStr;
       }
 
       const fullMarches = state.marches.length >= MAX_MARCHES;

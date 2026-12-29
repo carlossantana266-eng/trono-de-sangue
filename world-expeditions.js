@@ -1,19 +1,19 @@
-/* Trono de Sangue — Motor 2D/2.5D HTML5 Canvas v9 (world-expeditions.js)
- * 100% isolado: não altera game.js, extras.js, index.html ou outros scripts.
+/* Trono de Sangue — Motor 2D HTML5 Canvas sobre Arte Ilustrada v11 (world-expeditions.js)
+ * 100% isolado: não altera game.js, extras.js, ui-hud-layout.js, ranking-global.js ou index.html.
  *
- * Novidades v9:
- * - Lupa de Busca Tática (🔍) flutuante na lateral inferior esquerda do mapa (sem cobrir o HUD de
- *   energia nem o rastreador de marchas), com painel compacto em 4 abas: Feras, Saqueadores,
- *   Recursos e Reinos Bots. Permite tocar em "Localizar" para centralizar suavemente a câmera com
- *   anel pulsante de destaque no mapa ou abrir direto o Cartão de Alvo.
- * - Mantém 100% intactos: Seleção de Marcha v6, Rastreador, Seta do Castelo, Feras/Saqueadores,
- *   Carruagem de Guerra estilo Faraó v7, Invasões, Defesa da Muralha, 5 Reinos Bots v8, Web Audio
- *   API e proteção de save.
+ * Novidades v11:
+ * - Substitui o cenário geométrico plano (grama vetorial, árvores triangulares, rio e estradas lisas)
+ *   pela arte ilustrada 1798563308190.jpg (com fallback automático para mundo-bg.jpg e assets/mapa-mundo-bg.webp).
+ * - Mundo 1200x1600 (proporção 3:4 fiel à arte 1728x2304) com pan/zoom suave sem bordas vazias.
+ * - Realinha Castelo, 4 Recursos, 3 Incursões, 5 Feras/Saqueadores, 5 Reinos Bots, travessia da ponte de pedra
+ *   e todas as rotas/patrulhas sobre as clareiras, estradas e pontes reais da ilustração.
+ * - Mantém 100% intactos: Energia, Tela de Seleção de Marcha, Heróis, 3 Quartéis, Hospital, Ciência,
+ *   Rastreador de Marchas, Seta do Castelo, Invasões, Bots, Lupa de Busca Tática e Carruagem estilo Faraó.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v9) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v11) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -35,14 +35,15 @@
   const TOAST_ID = 'ts-we-toast';
   const WORLD_BODY_CLS = 'ts-we-world-active';
 
-  const WORLD_W = 1600;
-  const WORLD_H = 1200;
-  const RIVER_HALF_W = 46;
-  const BRIDGE_Y = 650;
-  const BRIDGE_H = 66;
-  const BRIDGE_X1 = 850;
-  const BRIDGE_X2 = 1044;
-  const CASTLE_POS = { x: 560, y: 880 };
+  const MAP_BG_CANDIDATES = ['./1798563308190.jpg', './mundo-bg.jpg', './assets/mapa-mundo-bg.webp'];
+
+  const WORLD_W = 1200;
+  const WORLD_H = 1600;
+  const BRIDGE_Y = 898;
+  const BRIDGE_X1 = 786;
+  const BRIDGE_X2 = 966;
+  const BRIDGE_CX = 882;
+  const CASTLE_POS = { x: 438, y: 1160 };
 
   const MAX_MARCHES = 2;
   const MAX_PENDING = 5000000;
@@ -105,90 +106,110 @@
     gold:  { name: 'Ouro',    icon: '🪙', color: '#fde047' }
   };
 
+  // Linha central real do rio principal em 1798563308190.jpg (para reflexos sutis da água)
+  const RIVER_CENTER_PTS = [
+    { x: 924,  y: 320 },
+    { x: 876,  y: 384 },
+    { x: 924,  y: 464 },
+    { x: 1052, y: 552 },
+    { x: 1004, y: 636 },
+    { x: 912,  y: 720 },
+    { x: 868,  y: 800 },
+    { x: 876,  y: 868 },
+    { x: 882,  y: 898 }, // Ponte de pedra principal
+    { x: 842,  y: 1008 },
+    { x: 822,  y: 1120 },
+    { x: 888,  y: 1216 },
+    { x: 956,  y: 1312 },
+    { x: 996,  y: 1408 },
+    { x: 1032, y: 1504 },
+    { x: 1036, y: 1580 }
+  ];
+
+  const WATERFALL_MIST_PTS = [
+    { x: 768, y: 184, r: 30 },
+    { x: 978, y: 280, r: 34 }
+  ];
+
   function riverCenterX(y) {
-    return 930 + Math.sin(y * 0.0046) * 115;
+    if (y <= RIVER_CENTER_PTS[0].y) return RIVER_CENTER_PTS[0].x;
+    for (let i = 1; i < RIVER_CENTER_PTS.length; i++) {
+      const a = RIVER_CENTER_PTS[i - 1], b = RIVER_CENTER_PTS[i];
+      if (y <= b.y) {
+        const t = (y - a.y) / Math.max(1, b.y - a.y);
+        return a.x + (b.x - a.x) * t;
+      }
+    }
+    return RIVER_CENTER_PTS[RIVER_CENTER_PTS.length - 1].x;
   }
 
+  // Coordenadas calibradas sobre as clareiras reais de 1798563308190.jpg (WORLD 1200x1600)
   const SPOTS = [
-    { id: 'res_wood',       kind: 'resource', icon: '🌲', short: 'Floresta',     name: 'Floresta (Madeira)',          res: 'wood',  level: 1, baseStock: 180, durationSec: 32, x: 255,  y: 635, hitR: 66 },
-    { id: 'res_food',       kind: 'resource', icon: '🌾', short: 'Campo',        name: 'Campo (Comida)',              res: 'food',  level: 1, baseStock: 210, durationSec: 28, x: 330,  y: 370, hitR: 68 },
-    { id: 'res_stone',      kind: 'resource', icon: '🪨', short: 'Montanha',     name: 'Montanha (Pedra)',            res: 'stone', level: 2, baseStock: 240, durationSec: 45, x: 650,  y: 205, hitR: 66 },
-    { id: 'res_iron',       kind: 'resource', icon: '⛏️', short: 'Mina',         name: 'Mina (Ferro)',                res: 'iron',  level: 3, baseStock: 220, durationSec: 60, x: 1265, y: 885, hitR: 66 },
+    { id: 'res_wood',       kind: 'resource', icon: '🌲', short: 'Floresta',     name: 'Floresta (Madeira)',          res: 'wood',  level: 1, baseStock: 180, durationSec: 32, x: 156,  y: 832,  hitR: 66 },
+    { id: 'res_food',       kind: 'resource', icon: '🌾', short: 'Campo',        name: 'Campo (Comida)',              res: 'food',  level: 1, baseStock: 210, durationSec: 28, x: 432,  y: 776,  hitR: 68 },
+    { id: 'res_stone',      kind: 'resource', icon: '🪨', short: 'Montanha',     name: 'Montanha (Pedra)',            res: 'stone', level: 2, baseStock: 240, durationSec: 45, x: 558,  y: 264,  hitR: 66 },
+    { id: 'res_iron',       kind: 'resource', icon: '⛏️', short: 'Mina',         name: 'Mina (Ferro)',                res: 'iron',  level: 3, baseStock: 220, durationSec: 60, x: 1080, y: 752,  hitR: 66 },
     // Alvos originais
-    { id: 'mob_west',       kind: 'monster',  icon: '⚔️', short: 'Bandidos',     name: 'Acampamento Bandido',         level: 2, power: 210, gold: 85,  bonusRes: 'wood',  bonusAmt: 110, respawnSec: 18, combatMs: 5600, energyCost: 15, x: 685,  y: 470, hitR: 66 },
-    { id: 'mob_east',       kind: 'monster',  icon: '🛡️', short: 'Renegados',    name: 'Forte Renegado',              level: 4, power: 560, gold: 210, bonusRes: 'iron',  bonusAmt: 160, respawnSec: 22, combatMs: 6500, energyCost: 20, x: 1375, y: 560, hitR: 70 },
-    { id: 'mob_dragon',     kind: 'monster',  icon: '🐉', short: 'Dragão',       name: 'Covil do Dragão (Chefe)',     level: 6, power: 980, gold: 480, bonusRes: 'stone', bonusAmt: 220, respawnSec: 28, combatMs: 7600, energyCost: 30, isBoss: true, isBeast: true, x: 1305, y: 215, hitR: 80 },
-    // Novos Saqueadores & Feras Selvagens v7
-    { id: 'beast_wolf',     kind: 'monster',  icon: '🐺', short: 'Lobo Alfa',    name: 'Lobo Alfa (Fera)',            level: 2, power: 185, gold: 78,  bonusRes: 'food',  bonusAmt: 105, respawnSec: 18, combatMs: 5200, energyCost: 14, archetype: 'beast_wolf',     isBeast: true, x: 245,  y: 925,  hitR: 66 },
-    { id: 'raider_camp',    kind: 'monster',  icon: '🪓', short: 'Saqueadores',  name: 'Saqueadores',                 level: 3, power: 320, gold: 140, bonusRes: 'wood',  bonusAmt: 145, respawnSec: 20, combatMs: 5800, energyCost: 16, archetype: 'raiders',        isRaider: true, x: 195,  y: 195,  hitR: 68 },
-    { id: 'beast_scorpion', kind: 'monster',  icon: '🦂', short: 'Escorpião',    name: 'Escorpião Gigante (Fera)',    level: 4, power: 490, gold: 205, bonusRes: 'stone', bonusAmt: 175, respawnSec: 22, combatMs: 6200, energyCost: 20, archetype: 'beast_scorpion', isBeast: true, x: 1085, y: 1020, hitR: 68 },
-    { id: 'raider_horde',   kind: 'monster',  icon: '🏴', short: 'Horda',        name: 'Horda de Saqueadores',        level: 5, power: 720, gold: 320, bonusRes: 'iron',  bonusAmt: 210, respawnSec: 24, combatMs: 6800, energyCost: 24, archetype: 'raider_horde',   isRaider: true, x: 1470, y: 775,  hitR: 72 },
-    { id: 'beast_lion',     kind: 'monster',  icon: '🦁', short: 'Leão Sangue',  name: 'Leão de Sangue (Fera)',       level: 6, power: 880, gold: 430, bonusRes: 'iron',  bonusAmt: 240, respawnSec: 26, combatMs: 7200, energyCost: 28, archetype: 'beast_lion',     isBeast: true, x: 1475, y: 1040, hitR: 74 },
+    { id: 'mob_west',       kind: 'monster',  icon: '⚔️', short: 'Bandidos',     name: 'Acampamento Bandido',         level: 2, power: 210, gold: 85,  bonusRes: 'wood',  bonusAmt: 110, respawnSec: 18, combatMs: 5600, energyCost: 15, x: 714,  y: 720,  hitR: 66 },
+    { id: 'mob_east',       kind: 'monster',  icon: '🛡️', short: 'Renegados',    name: 'Forte Renegado',              level: 4, power: 560, gold: 210, bonusRes: 'iron',  bonusAmt: 160, respawnSec: 22, combatMs: 6500, energyCost: 20, x: 828,  y: 552,  hitR: 70 },
+    { id: 'mob_dragon',     kind: 'monster',  icon: '🐉', short: 'Dragão',       name: 'Covil do Dragão (Chefe)',     level: 6, power: 980, gold: 480, bonusRes: 'stone', bonusAmt: 220, respawnSec: 28, combatMs: 7600, energyCost: 30, isBoss: true, isBeast: true, x: 828,  y: 184,  hitR: 80 },
+    // Saqueadores & Feras Selvagens v7
+    { id: 'beast_wolf',     kind: 'monster',  icon: '🐺', short: 'Lobo Alfa',    name: 'Lobo Alfa (Fera)',            level: 2, power: 185, gold: 78,  bonusRes: 'food',  bonusAmt: 105, respawnSec: 18, combatMs: 5200, energyCost: 14, archetype: 'beast_wolf',     isBeast: true, x: 258,  y: 1328, hitR: 66 },
+    { id: 'raider_camp',    kind: 'monster',  icon: '🪓', short: 'Saqueadores',  name: 'Saqueadores',                 level: 3, power: 320, gold: 140, bonusRes: 'wood',  bonusAmt: 145, respawnSec: 20, combatMs: 5800, energyCost: 16, archetype: 'raiders',        isRaider: true, x: 240,  y: 600,  hitR: 68 },
+    { id: 'beast_scorpion', kind: 'monster',  icon: '🦂', short: 'Escorpião',    name: 'Escorpião Gigante (Fera)',    level: 4, power: 490, gold: 205, bonusRes: 'stone', bonusAmt: 175, respawnSec: 22, combatMs: 6200, energyCost: 20, archetype: 'beast_scorpion', isBeast: true, x: 1062, y: 1024, hitR: 68 },
+    { id: 'raider_horde',   kind: 'monster',  icon: '🏴', short: 'Horda',        name: 'Horda de Saqueadores',        level: 5, power: 720, gold: 320, bonusRes: 'iron',  bonusAmt: 210, respawnSec: 24, combatMs: 6800, energyCost: 24, archetype: 'raider_horde',   isRaider: true, x: 348,  y: 248,  hitR: 72 },
+    { id: 'beast_lion',     kind: 'monster',  icon: '🦁', short: 'Leão Sangue',  name: 'Leão de Sangue (Fera)',       level: 6, power: 880, gold: 430, bonusRes: 'iron',  bonusAmt: 240, respawnSec: 26, combatMs: 7200, energyCost: 28, archetype: 'beast_lion',     isBeast: true, x: 744,  y: 1368, hitR: 74 },
     // Bots de Reinos Vivos v8 (2 Aliados + 3 Rivais/Neutros)
-    { id: 'bot_lyra',  kind: 'bot', relation: 'ally',  tag: 'LUA',  icon: '🏰', short: 'Lady Lyra',    name: '[LUA] Lady Lyra',    level: 2, power: 240, helpGold: 50, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#2563eb', trimCol: '#fde047', patrolTarget: 'res_food',   x: 145,  y: 470,  hitR: 72 },
-    { id: 'bot_kael',  kind: 'bot', relation: 'ally',  tag: 'SOL',  icon: '🏰', short: 'Lorde Kael',   name: '[SOL] Lorde Kael',   level: 3, power: 390, helpGold: 70, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#0284c7', trimCol: '#facc15', patrolTarget: 'beast_wolf', x: 420,  y: 1085, hitR: 72 },
-    { id: 'bot_morv',  kind: 'bot', relation: 'rival', tag: 'UMBR', icon: '🏯', short: 'Duque Morvath',name: '[UMBR] Duque Morvath',level: 4, power: 510, gold: 195, bonusRes: 'stone', bonusAmt: 165, respawnSec: 40, combatMs: 6400, energyCost: 22, bannerCol: '#7e22ce', trimCol: '#e879f9', patrolTarget: 'mob_west',   x: 830,  y: 320,  hitR: 72 },
-    { id: 'bot_draco', kind: 'bot', relation: 'rival', tag: 'FER',  icon: '🏯', short: 'Barão Draco',  name: '[FER] Barão Draco',  level: 5, power: 680, gold: 295, bonusRes: 'iron',  bonusAmt: 195, respawnSec: 45, combatMs: 6800, energyCost: 25, bannerCol: '#b91c1c', trimCol: '#fb923c', patrolTarget: 'mob_dragon', x: 1185, y: 410,  hitR: 74 },
-    { id: 'bot_vex',   kind: 'bot', relation: 'rival', tag: 'SANG', icon: '🏯', short: 'General Vex',  name: '[SANG] General Vex', level: 7, power: 1080,gold: 540, bonusRes: 'iron',  bonusAmt: 260, respawnSec: 50, combatMs: 7400, energyCost: 30, bannerCol: '#9f1239', trimCol: '#f43f5e', patrolTarget: 'mob_east',   x: 1490, y: 355,  hitR: 76 }
+    { id: 'bot_lyra',  kind: 'bot', relation: 'ally',  tag: 'LUA',  icon: '🏰', short: 'Lady Lyra',    name: '[LUA] Lady Lyra',    level: 2, power: 240, helpGold: 50, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#2563eb', trimCol: '#fde047', patrolTarget: 'raider_camp',    x: 156,  y: 416,  hitR: 72 },
+    { id: 'bot_kael',  kind: 'bot', relation: 'ally',  tag: 'SOL',  icon: '🏰', short: 'Lorde Kael',   name: '[SOL] Lorde Kael',   level: 3, power: 390, helpGold: 70, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#0284c7', trimCol: '#facc15', patrolTarget: 'beast_wolf',     x: 516,  y: 1424, hitR: 72 },
+    { id: 'bot_morv',  kind: 'bot', relation: 'rival', tag: 'UMBR', icon: '🏯', short: 'Duque Morvath',name: '[UMBR] Duque Morvath',level: 4, power: 510, gold: 195, bonusRes: 'stone', bonusAmt: 165, respawnSec: 40, combatMs: 6400, energyCost: 22, bannerCol: '#7e22ce', trimCol: '#e879f9', patrolTarget: 'mob_west',       x: 516,  y: 536,  hitR: 72 },
+    { id: 'bot_draco', kind: 'bot', relation: 'rival', tag: 'FER',  icon: '🏯', short: 'Barão Draco',  name: '[FER] Barão Draco',  level: 5, power: 680, gold: 295, bonusRes: 'iron',  bonusAmt: 195, respawnSec: 45, combatMs: 6800, energyCost: 25, bannerCol: '#b91c1c', trimCol: '#fb923c', patrolTarget: 'mob_dragon',     x: 708,  y: 376,  hitR: 74 },
+    { id: 'bot_vex',   kind: 'bot', relation: 'rival', tag: 'SANG', icon: '🏯', short: 'General Vex',  name: '[SANG] General Vex', level: 7, power: 1080,gold: 540, bonusRes: 'iron',  bonusAmt: 260, respawnSec: 50, combatMs: 7400, energyCost: 30, bannerCol: '#9f1239', trimCol: '#f43f5e', patrolTarget: 'beast_scorpion', x: 1098, y: 1256, hitR: 76 }
   ];
 
   const INVASION_SOURCES = ['beast_wolf', 'mob_west', 'raider_camp', 'beast_scorpion', 'raider_horde', 'mob_east', 'beast_lion'];
 
-  // Waypoints exatos usados TANTO nas estradas quanto na marcha (nunca cruzam o rio fora da ponte)
-  const ROUTE_DEFS = {
-    res_wood:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 438, y: 672 }, { x: 316, y: 642 }],
-    res_food:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }],
-    mob_west:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 618, y: 600 }, { x: 642, y: 516 }],
-    res_stone:      [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 618, y: 600 }, { x: 572, y: 470 }, { x: 612, y: 344 }, { x: 652, y: 268 }],
-    res_iron:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1192, y: 748 }, { x: 1222, y: 830 }],
-    mob_east:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1252, y: 612 }, { x: 1314, y: 584 }],
-    mob_dragon:     [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1195, y: 515 }, { x: 1226, y: 385 }, { x: 1256, y: 278 }],
-    // Novas rotas v7
-    beast_wolf:     [{ x: 560, y: 822 }, { x: 472, y: 868 }, { x: 356, y: 904 }, { x: 294, y: 922 }],
-    raider_camp:    [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }, { x: 288, y: 312 }, { x: 234, y: 242 }],
-    beast_scorpion: [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1125, y: 745 }, { x: 1110, y: 878 }, { x: 1094, y: 966 }],
-    raider_horde:   [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1418, y: 750 }],
-    beast_lion:     [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1388, y: 810 }, { x: 1434, y: 946 }, { x: 1456, y: 1002 }],
-    // Rotas de Reinos Bots v8 (todas cruzam o rio exclusivamente pela ponte)
-    bot_lyra:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }, { x: 260, y: 445 }, { x: 204, y: 464 }],
-    bot_kael:       [{ x: 560, y: 822 }, { x: 530, y: 938 }, { x: 468, y: 1035 }, { x: 448, y: 1062 }],
-    bot_morv:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 618, y: 600 }, { x: 712, y: 425 }, { x: 786, y: 356 }],
-    bot_draco:      [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1176, y: 520 }, { x: 1184, y: 462 }],
-    bot_vex:        [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1252, y: 612 }, { x: 1375, y: 522 }, { x: 1456, y: 408 }]
-  };
-
-  // Patrulhas autônomas locais dos Bots (nunca atravessam o rio fora da ponte)
-  const BOT_PATROL_ROUTES = {
-    bot_lyra:  [{ x: 175, y: 458 }, { x: 260, y: 445 }, { x: 325, y: 396 }],
-    bot_kael:  [{ x: 402, y: 1062 }, { x: 328, y: 996 }, { x: 274, y: 950 }],
-    bot_morv:  [{ x: 804, y: 344 }, { x: 746, y: 402 }, { x: 704, y: 450 }],
-    bot_draco: [{ x: 1204, y: 382 }, { x: 1244, y: 312 }, { x: 1280, y: 252 }],
-    bot_vex:   [{ x: 1472, y: 388 }, { x: 1428, y: 472 }, { x: 1392, y: 534 }]
-  };
-
-  const ROAD_DRAW_PATHS = [
-    [{ x: 560, y: 836 }, { x: 560, y: 685 }],
-    [{ x: 560, y: 685 }, { x: 438, y: 672 }, { x: 316, y: 642 }, { x: 255, y: 635 }],
-    [{ x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }, { x: 330, y: 370 }],
-    [{ x: 382, y: 414 }, { x: 288, y: 312 }, { x: 234, y: 242 }, { x: 195, y: 195 }],
-    [{ x: 382, y: 414 }, { x: 260, y: 445 }, { x: 204, y: 464 }, { x: 145, y: 470 }],
-    [{ x: 560, y: 822 }, { x: 472, y: 868 }, { x: 356, y: 904 }, { x: 294, y: 922 }, { x: 245, y: 925 }],
-    [{ x: 560, y: 822 }, { x: 530, y: 938 }, { x: 468, y: 1035 }, { x: 420, y: 1085 }],
-    [{ x: 420, y: 1085 }, { x: 328, y: 996 }, { x: 245, y: 925 }],
-    [{ x: 560, y: 685 }, { x: 618, y: 600 }, { x: 642, y: 516 }, { x: 685, y: 470 }],
-    [{ x: 618, y: 600 }, { x: 572, y: 470 }, { x: 612, y: 344 }, { x: 652, y: 268 }, { x: 650, y: 205 }],
-    [{ x: 618, y: 600 }, { x: 712, y: 425 }, { x: 786, y: 356 }, { x: 830, y: 320 }],
-    [{ x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }],
-    [{ x: 1060, y: 650 }, { x: 1155, y: 650 }],
-    [{ x: 1155, y: 650 }, { x: 1192, y: 748 }, { x: 1222, y: 830 }, { x: 1265, y: 885 }],
-    [{ x: 1060, y: 650 }, { x: 1125, y: 745 }, { x: 1110, y: 878 }, { x: 1094, y: 966 }, { x: 1085, y: 1020 }],
-    [{ x: 1155, y: 650 }, { x: 1252, y: 612 }, { x: 1314, y: 584 }, { x: 1375, y: 560 }],
-    [{ x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1418, y: 750 }, { x: 1470, y: 775 }],
-    [{ x: 1295, y: 696 }, { x: 1388, y: 810 }, { x: 1434, y: 946 }, { x: 1456, y: 1002 }, { x: 1475, y: 1040 }],
-    [{ x: 1155, y: 650 }, { x: 1195, y: 515 }, { x: 1226, y: 385 }, { x: 1256, y: 278 }, { x: 1305, y: 215 }],
-    [{ x: 1155, y: 650 }, { x: 1176, y: 520 }, { x: 1185, y: 410 }],
-    [{ x: 1252, y: 612 }, { x: 1375, y: 522 }, { x: 1456, y: 408 }, { x: 1490, y: 355 }]
+  // Waypoints alinhados às estradas de terra e pontes reais de 1798563308190.jpg
+  // Margem leste do deserto (res_iron, beast_scorpion, bot_vex) cruza estritamente a ponte de pedra (786,874 -> 882,898 -> 966,948)
+  const ROUTE_TO_HUB = [
+    { x: 438, y: 1120 }, { x: 524, y: 1072 }, { x: 554, y: 1016 },
+    { x: 516, y: 932 },  { x: 528, y: 864 },  { x: 588, y: 808 }
   ];
+  const BRIDGE_CROSS = [
+    { x: 684, y: 824 }, { x: 786, y: 874 }, { x: 882, y: 898 }, { x: 966, y: 948 }
+  ];
+
+  const ROUTE_DEFS = {
+    res_wood:       [{ x: 438, y: 1120 }, { x: 524, y: 1072 }, { x: 554, y: 1016 }, { x: 468, y: 960 }, { x: 378, y: 909 }, { x: 288, y: 896 }, { x: 216, y: 864 }],
+    res_food:       ROUTE_TO_HUB.concat([{ x: 516, y: 784 }, { x: 468, y: 778 }]),
+    mob_west:       ROUTE_TO_HUB.concat([{ x: 636, y: 756 }, { x: 682, y: 730 }]),
+    res_stone:      ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 588, y: 312 }, { x: 568, y: 282 }]),
+    mob_east:       ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 708, y: 528 }, { x: 792, y: 544 }]),
+    mob_dragon:     ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 612, y: 300 }, { x: 696, y: 248 }, { x: 786, y: 204 }]),
+    // Margem leste (atravessam a ponte de pedra)
+    res_iron:       ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1080, y: 956 }, { x: 1120, y: 868 }, { x: 1096, y: 796 }]),
+    beast_scorpion: ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1026, y: 1004 }]),
+    bot_vex:        ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1044, y: 1072 }, { x: 1076, y: 1176 }, { x: 1088, y: 1226 }]),
+    // Saqueadores & Feras
+    beast_wolf:     [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 480, y: 1280 }, { x: 384, y: 1312 }, { x: 304, y: 1324 }],
+    raider_camp:    ROUTE_TO_HUB.concat([{ x: 516, y: 716 }, { x: 408, y: 668 }, { x: 312, y: 628 }, { x: 274, y: 612 }]),
+    raider_horde:   ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 588, y: 312 }, { x: 468, y: 288 }, { x: 396, y: 262 }]),
+    beast_lion:     [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 588, y: 1248 }, { x: 624, y: 1312 }, { x: 696, y: 1352 }],
+    // Bots margem oeste
+    bot_lyra:       ROUTE_TO_HUB.concat([{ x: 516, y: 716 }, { x: 408, y: 668 }, { x: 312, y: 628 }, { x: 336, y: 520 }, { x: 264, y: 452 }, { x: 204, y: 430 }]),
+    bot_kael:       [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 588, y: 1248 }, { x: 612, y: 1328 }, { x: 552, y: 1392 }],
+    bot_morv:       ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 576, y: 548 }, { x: 548, y: 540 }]),
+    bot_draco:      ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 676, y: 378 }])
+  };
+
+  // Patrulhas autônomas locais dos Bots (mantidas na mesma margem do rio)
+  const BOT_PATROL_ROUTES = {
+    bot_lyra:  [{ x: 186, y: 424 },  { x: 264, y: 452 },  { x: 320, y: 536 },  { x: 268, y: 588 }],
+    bot_kael:  [{ x: 492, y: 1408 }, { x: 432, y: 1360 }, { x: 344, y: 1336 }, { x: 294, y: 1326 }],
+    bot_morv:  [{ x: 548, y: 540 },  { x: 642, y: 576 },  { x: 668, y: 668 },  { x: 702, y: 704 }],
+    bot_draco: [{ x: 684, y: 372 },  { x: 624, y: 348 },  { x: 668, y: 274 },  { x: 778, y: 214 }],
+    bot_vex:   [{ x: 1088, y: 1226 },{ x: 1076, y: 1152 },{ x: 1068, y: 1072 }]
+  };
 
   const ROUTE_CACHE = Object.create(null);
   const INV_ROUTE_CACHE = Object.create(null);
@@ -238,7 +259,8 @@
 
   // Runtime
   let state = null;
-  let frameEl = null, stageEl = null, canvasEl = null, ctx = null, terrainCanvas = null;
+  let frameEl = null, stageEl = null, canvasEl = null, ctx = null;
+  let mapBgImg = null, mapBgReady = false, mapBgSrc = '', mapBgStarted = false;
   let hudEl = null, invAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, overlayEl = null, toastEl = null;
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
@@ -249,17 +271,17 @@
   let draft = { troops: { infantry: 0, archers: 0, cavalry: 0 }, heroes: ['alaric', 'lyra'], pickerSlot: -1, preset: 'balanced' };
 
   const cam = {
-    x: CASTLE_POS.x + 80, y: CASTLE_POS.y - 120, zoom: 0.66, minZoom: 0.42, maxZoom: 1.85,
+    x: CASTLE_POS.x + 135, y: CASTLE_POS.y - 170, zoom: 0.56, minZoom: 0.34, maxZoom: 1.85,
     vx: 0, vy: 0, targetX: null, targetY: null, targetZoom: null,
     shakeMag: 0, shakeTime: 0, shakeDur: 0.25
   };
 
   const gesture = {
     pointers: new Map(), isDragging: false, movedDist: 0,
-    lastX: 0, lastY: 0, lastTime: 0, pinchDist: 0, pinchZoom: 0.66
+    lastX: 0, lastY: 0, lastTime: 0, pinchDist: 0, pinchZoom: 0.56
   };
 
-  let trees = [], clouds = [], embers = [], glints = [], flock = [];
+  let clouds = [], embers = [], glints = [], flock = [];
   let particles = [], smoke = [], floats = [], slashes = [], arrows = [], rings = [], coins = [], flames = [];
   let combatRuntime = Object.create(null);
   let dustAcc = Object.create(null), workAcc = Object.create(null), squadDist = Object.create(null), spotFlash = Object.create(null);
@@ -568,7 +590,79 @@
     return Math.max(1, Math.ceil((ENERGY_REGEN_MS - elapsed) / 1000));
   }
 
+  function getCitadelBonuses() {
+    try {
+      if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getBonuses === 'function') {
+        const b = window.TDS_CITADEL_SYS.getBonuses();
+        if (b && typeof b === 'object') return b;
+      }
+    } catch (_) {}
+    return {
+      infAtkMult: 1, arcAtkMult: 1, cavAtkMult: 1,
+      marchSpdMult: 1, marchCapBonus: 0,
+      gatherLoadMult: 1, trainSpdMult: 1, gatherBonusMult: 1,
+      hospCapMult: 1, healSpdMult: 1, wallDefMult: 1
+    };
+  }
+
+  function getCitadelTierPowerBonus(troopsObj) {
+    try {
+      if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getTierPowerBonus === 'function') {
+        return Math.max(0, Number(window.TDS_CITADEL_SYS.getTierPowerBonus(troopsObj)) || 0);
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  function getMarchTroopCap() {
+    try {
+      if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getMarchCap === 'function') {
+        return Math.max(20, safeInt(window.TDS_CITADEL_SYS.getMarchCap(), 20, 20));
+      }
+    } catch (_) {}
+    const save = readGameSave();
+    const fortLv = save && save.levels ? safeInt(save.levels.fortaleza, 1, 1, 50) : 1;
+    return Math.max(20, fortLv * 20);
+  }
+
+  function applyBattleCasualties(troopsObj, won, ratio, contextLabel) {
+    if (!window.TDS_CITADEL_SYS || typeof window.TDS_CITADEL_SYS.reportCasualties !== 'function') return null;
+    if (!troopsObj || typeof troopsObj !== 'object') return null;
+    const inf = safeInt(troopsObj.infantry, 0, 0);
+    const arc = safeInt(troopsObj.archers, 0, 0);
+    const cav = safeInt(troopsObj.cavalry, 0, 0);
+    const total = inf + arc + cav;
+    if (total <= 0) return null;
+    const r = Number.isFinite(ratio) ? ratio : (won ? 1.2 : 0.7);
+    const rate = won ? (r >= 1.5 ? 0.06 : 0.14) : (r >= 0.75 ? 0.26 : 0.36);
+    const losses = {
+      infantry: inf > 0 ? Math.min(inf, Math.max(won ? 0 : 1, Math.round(inf * rate))) : 0,
+      archers:  arc > 0 ? Math.min(arc, Math.round(arc * rate * 0.9)) : 0,
+      cavalry:  cav > 0 ? Math.min(cav, Math.round(cav * rate * 0.85)) : 0
+    };
+    if (losses.infantry + losses.archers + losses.cavalry <= 0) {
+      if (inf > 0) losses.infantry = 1;
+      else if (arc > 0) losses.archers = 1;
+      else if (cav > 0) losses.cavalry = 1;
+    }
+    const rep = window.TDS_CITADEL_SYS.reportCasualties(losses, contextLabel);
+    if (rep) rep.losses = losses;
+    return rep;
+  }
+
   function getTroopsByType() {
+    try {
+      if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getEffectiveTroops === 'function') {
+        const eff = window.TDS_CITADEL_SYS.getEffectiveTroops();
+        if (eff && typeof eff === 'object') {
+          return {
+            infantry: safeInt(eff.infantry, 0, 0),
+            archers: safeInt(eff.archers, 0, 0),
+            cavalry: safeInt(eff.cavalry, 0, 0)
+          };
+        }
+      }
+    } catch (_) {}
     const save = readGameSave();
     if (save && save.troops && typeof save.troops === 'object') {
       return {
@@ -584,6 +678,12 @@
   }
 
   function getTotalTroops() {
+    try {
+      if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getEffectiveTroops === 'function') {
+        const eff = window.TDS_CITADEL_SYS.getEffectiveTroops();
+        if (eff) return safeInt(eff.infantry, 0, 0) + safeInt(eff.archers, 0, 0) + safeInt(eff.cavalry, 0, 0);
+      }
+    } catch (_) {}
     const save = readGameSave();
     if (save && save.troops && typeof save.troops === 'object') {
       return safeInt(save.troops.infantry, 0, 0) + safeInt(save.troops.archers, 0, 0) + safeInt(save.troops.cavalry, 0, 0);
@@ -601,9 +701,10 @@
     for (let i = 0; i < state.marches.length; i++) {
       const m = state.marches[i];
       if (m.troops && typeof m.troops === 'object') {
-        used.infantry += safeInt(m.troops.infantry, 0, 0);
-        used.archers += safeInt(m.troops.archers, 0, 0);
-        used.cavalry += safeInt(m.troops.cavalry, 0, 0);
+        const lost = m.losses || {};
+        used.infantry += Math.max(0, safeInt(m.troops.infantry, 0, 0) - safeInt(lost.infantry, 0, 0));
+        used.archers += Math.max(0, safeInt(m.troops.archers, 0, 0) - safeInt(lost.archers, 0, 0));
+        used.cavalry += Math.max(0, safeInt(m.troops.cavalry, 0, 0) - safeInt(lost.cavalry, 0, 0));
       } else if (m.type === 'gather') {
         const g = safeInt(m.guards, 0, 0);
         used.infantry += g;
@@ -663,19 +764,21 @@
     const count = inf + arc + cav;
     const techMult = getKingTechMult();
     const hb = getHeroBonusSummary(heroIds);
-    const infPow = inf * 14 * hb.infMult;
-    const arcPow = arc * 22 * hb.arcMult;
-    const cavPow = cav * 36 * hb.cavMult;
-    const power = count > 0 ? Math.round((infPow + arcPow + cavPow) * techMult) : 0;
+    const cb = getCitadelBonuses();
+    const infPow = inf * 14 * hb.infMult * (cb.infAtkMult || 1);
+    const arcPow = arc * 22 * hb.arcMult * (cb.arcAtkMult || 1);
+    const cavPow = cav * 36 * hb.cavMult * (cb.cavAtkMult || 1);
+    const tierBonus = getCitadelTierPowerBonus({ infantry: inf, archers: arc, cavalry: cav });
+    const power = count > 0 ? Math.round((infPow + arcPow + cavPow + tierBonus) * techMult) : 0;
     const carryRaw = inf * 14 + arc * 11 + cav * 16;
-    const carryCap = Math.round(carryRaw * hb.loadMult);
-    const speedMult = hb.speedMult;
+    const carryCap = Math.round(carryRaw * hb.loadMult * (cb.gatherLoadMult || 1));
+    const speedMult = hb.speedMult * (cb.marchSpdMult || 1);
     const travelMs = spot ? routeTravelMs(spot.id, speedMult) : routeTravelMs('res_wood', speedMult);
-    const liveLootMult = getLiveOpsMult('saque_dobro');
+    const liveLootMult = getLiveOpsMult('saque_dobro') * (cb.gatherBonusMult || 1);
     const gatherYield = spot && spot.kind === 'resource'
       ? (count > 0 ? Math.round(Math.min(getSpotStock(spot), Math.max(20, carryCap)) * liveLootMult) : 0)
       : 0;
-    return { inf, arc, cav, count, power, carryCap, speedMult, travelMs, gatherYield, heroBonus: hb };
+    return { inf, arc, cav, count, power, carryCap, speedMult, travelMs, gatherYield, heroBonus: hb, scienceBonus: cb };
   }
 
   function getTacticalBadge(playerPow, enemyPow) {
@@ -690,7 +793,9 @@
     let base = dom ? safeInt((dom.textContent || '').replace(/[^\d]/g, ''), 0, 0) : 0;
     if (base <= 0) {
       const t = getTroopsByType();
-      base = Math.round((t.infantry * 14 + t.archers * 22 + t.cavalry * 36) * getKingTechMult());
+      const cb = getCitadelBonuses();
+      const tierBonus = getCitadelTierPowerBonus(t);
+      base = Math.round((t.infantry * 14 * (cb.infAtkMult || 1) + t.archers * 22 * (cb.arcAtkMult || 1) + t.cavalry * 36 * (cb.cavAtkMult || 1) + tierBonus) * getKingTechMult());
     } else {
       base = Math.round(base * getLiveOpsMult('ataque_bonus'));
     }
@@ -911,8 +1016,13 @@
 
   function getGarrisonDefensePower() {
     const free = getFreeTroopsByType();
-    const raw = free.infantry * 14 + free.archers * 22 + free.cavalry * 36;
-    const wallBonus = 1 + getWallLevel() * 0.12;
+    const cb = getCitadelBonuses();
+    const raw =
+      free.infantry * 14 * (cb.infAtkMult || 1) +
+      free.archers  * 22 * (cb.arcAtkMult || 1) +
+      free.cavalry  * 36 * (cb.cavAtkMult || 1) +
+      getCitadelTierPowerBonus(free);
+    const wallBonus = (1 + getWallLevel() * 0.12) * (cb.wallDefMult || 1);
     return Math.max(0, Math.round(raw * getKingTechMult() * wallBonus));
   }
 
@@ -1428,6 +1538,12 @@
     const x = isInt ? info.x : (spot ? spot.x : CASTLE_POS.x);
     const y = isInt ? info.y : (spot ? spot.y : CASTLE_POS.y);
     const rt = combatRuntime[m.id];
+    const ratio = (m.playerPower || 0) / Math.max(1, m.enemyPower || 1);
+    const casRep = applyBattleCasualties(m.troops, !!m.won, ratio, isInt ? ('Interceptação: ' + m.spotName) : (spot ? spot.name : 'Combate'));
+    if (casRep && casRep.losses) m.losses = casRep.losses;
+    const casMsg = casRep && casRep.totalLost > 0
+      ? (' • ' + casRep.totalWounded + ' feridos ao Hospital' + (casRep.totalOverflow > 0 ? (' (' + casRep.totalOverflow + ' perdidos sem leito!)') : ''))
+      : '';
     if (m.won) {
       if (rt) rt.enemyHp = 0;
       if (isInt) {
@@ -1440,7 +1556,7 @@
         spawnCoinExplosion(x, y - 10, 24);
         spawnRingSparks(x, y - 8, '#fde047', 22);
         spawnFloat(x, y - 64, '🏆 INVASÃO REPELIDA!', '#fde047', 1.32);
-        showToast('Invasão interceptada e derrotada! Retornando com +' + formatNum(m.gold) + ' Ouro.', 'win');
+        showToast('Invasão interceptada e derrotada! +' + formatNum(m.gold) + ' Ouro' + casMsg, casRep && casRep.totalOverflow > 0 ? 'err' : 'win');
       } else {
         if (spot) {
           state.respawns[spot.id] = now + (spot.respawnSec || 24) * 1000;
@@ -1454,7 +1570,7 @@
         spawnCoinExplosion(x, y - 10, 22);
         spawnRingSparks(x, y - 8, '#fde047', 20);
         spawnFloat(x, y - 64, '🏆 VITÓRIA! +' + formatNum(m.gold) + ' Ouro', '#fde047', 1.32);
-        showToast('Vitória contra ' + (spot ? spot.short : 'inimigo') + '! Voltando com o saque.', 'win');
+        showToast('Vitória contra ' + (spot ? spot.short : 'inimigo') + '!' + casMsg, casRep && casRep.totalOverflow > 0 ? 'err' : 'win');
       }
       if (window.TDS_JUICE && typeof window.TDS_JUICE.shake === 'function') {
         try { window.TDS_JUICE.shake(document.getElementById(STAGE_ID)); } catch (_) {}
@@ -1474,7 +1590,7 @@
       spawnRing(x - 16, y, '#f87171', 70, 0.4);
       spawnRingSparks(x - 16, y, '#f87171', 14);
       spawnFloat(x, y - 56, isInt ? '⚠️ INVASOR PASSOU!' : '🛡️ RECUADA!', '#fca5a5', 1.25);
-      showToast(isInt ? 'Interceptação falhou! O invasor segue para o Castelo!' : ('Derrota contra ' + (spot ? spot.short : 'inimigo') + '. Recuando.'), 'err');
+      showToast((isInt ? 'Interceptação falhou!' : ('Derrota contra ' + (spot ? spot.short : 'inimigo') + '.')) + casMsg, 'err');
     }
     if (!isInt) spotFlash[m.spotId] = 0.65;
   }
@@ -1523,6 +1639,11 @@
           triggerShake(4.2, 0.18); SFX.steel(true);
         }
         if (now >= inv.fightEndsAt) {
+          const defRatio = (inv.defensePower || 0) / Math.max(1, inv.power || 1);
+          const defCas = applyBattleCasualties(getFreeTroopsByType(), !!inv.won, defRatio, 'Defesa: ' + inv.name);
+          const defCasMsg = defCas && defCas.totalLost > 0
+            ? (' • ' + defCas.totalWounded + ' feridos' + (defCas.totalOverflow > 0 ? (' (' + defCas.totalOverflow + ' sem leito!)') : ''))
+            : '';
           if (inv.won) {
             addPendingLoot('gold', inv.rewardGold);
             addPendingLoot(inv.rewardRes, inv.rewardAmt);
@@ -1532,7 +1653,7 @@
             spawnRing(CASTLE_POS.x, CASTLE_POS.y - 24, '#fde047', 120, 0.56);
             spawnRingSparks(CASTLE_POS.x, CASTLE_POS.y - 36, '#fde047', 22);
             spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 88, '🏰 MURALHA RESISTIU! +' + formatNum(inv.rewardGold) + ' Ouro', '#86efac', 1.28);
-            showToast('Defesa vitoriosa! Recompensa: ' + formatLootSummary({ gold: inv.rewardGold, [inv.rewardRes]: inv.rewardAmt }), 'win');
+            showToast('Defesa vitoriosa! ' + formatLootSummary({ gold: inv.rewardGold, [inv.rewardRes]: inv.rewardAmt }) + defCasMsg, defCas && defCas.totalOverflow > 0 ? 'err' : 'win');
           } else {
             // Perda simbólica/controlada apenas sobre recursos pendentes (nunca toca no save principal)
             let lostAny = false;
@@ -1544,7 +1665,7 @@
             triggerShake(8.5, 0.34); SFX.steel(false);
             spawnRing(CASTLE_POS.x, CASTLE_POS.y - 24, '#ef4444', 110, 0.45);
             spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 84, '⚠️ MURALHA VIOLADA!', '#fca5a5', 1.3);
-            showToast(lostAny ? 'Derrota na defesa! 12% do saque pendente foi levado.' : 'Derrota na defesa! Reforce a Muralha e as tropas.', 'err');
+            showToast((lostAny ? 'Derrota na defesa! 12% do saque pendente foi levado.' : 'Derrota na defesa! Reforce a Muralha e as tropas.') + defCasMsg, 'err');
           }
           state.invasion = null;
           state.invasionActiveMs = 0;
@@ -1816,7 +1937,13 @@
       const e = embers[i];
       e.x += Math.sin(simTime * 2 + e.phase) * 14 * dt + e.vx * dt;
       e.y -= e.vy * dt; e.life -= dt;
-      if (e.life <= 0) { e.x = 1210 + Math.random() * 240; e.y = 140 + Math.random() * 200; e.life = 1.6 + Math.random() * 2.2; e.maxLife = e.life; }
+      if (e.life <= 0) {
+        const dSpot = SPOTS.find((s) => s.id === 'mob_dragon') || { x: 828, y: 184 };
+        e.x = dSpot.x - 85 + Math.random() * 170;
+        e.y = dSpot.y - 55 + Math.random() * 110;
+        e.life = 1.6 + Math.random() * 2.2;
+        e.maxLife = e.life;
+      }
     }
     for (let i = particles.length - 1; i >= 0; i--) {
       const p = particles[i]; p.life -= dt;
@@ -1957,7 +2084,7 @@
   // =========================================================
   // CÂMERA & HIT-TEST
   // =========================================================
-  const computeMinZoom = () => Math.max(0.34, Math.max(viewW / WORLD_W, viewH / WORLD_H) * 0.92);
+  const computeMinZoom = () => Math.max(0.34, Math.max(viewW / WORLD_W, viewH / WORLD_H));
   function clampCamera() {
     cam.minZoom = computeMinZoom();
     cam.zoom = clamp(cam.zoom, cam.minZoom, cam.maxZoom);
@@ -1972,8 +2099,8 @@
     ensureLoop();
   }
   function centerOnCastle(smooth) {
-    const z = clamp(viewW < 420 ? 0.65 : 0.74, computeMinZoom(), 1.15);
-    const tx = CASTLE_POS.x + 80, ty = CASTLE_POS.y - 125;
+    const z = clamp(viewW < 420 ? 0.52 : 0.62, computeMinZoom(), 1.15);
+    const tx = CASTLE_POS.x + 135, ty = CASTLE_POS.y - 170;
     if (smooth) {
       cam.vx = 0; cam.vy = 0; cam.targetX = tx; cam.targetY = ty; cam.targetZoom = z; ensureLoop();
     } else {
@@ -2006,215 +2133,115 @@
   }
 
   // =========================================================
-  // CENÁRIO PROCEDURAL 2.5D & PROPS
+  // ARTE ILUSTRADA DE FUNDO & PROPS ATMOSFÉRICOS SUTIS
   // =========================================================
+  function loadMapBackground() {
+    if (mapBgStarted || typeof Image !== 'function') return;
+    mapBgStarted = true;
+    let idx = 0;
+    const tryNext = () => {
+      if (idx >= MAP_BG_CANDIDATES.length) return;
+      const candidate = MAP_BG_CANDIDATES[idx++];
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        if ((img.naturalWidth || img.width || 0) > 0) {
+          mapBgImg = img;
+          mapBgReady = true;
+          mapBgSrc = candidate;
+          if (isWorldTabActive()) renderCanvas();
+        } else {
+          tryNext();
+        }
+      };
+      img.onerror = () => { tryNext(); };
+      img.src = candidate;
+    };
+    tryNext();
+  }
+
+  function drawMapBackground(c) {
+    if (mapBgReady && mapBgImg) {
+      const iw = mapBgImg.naturalWidth || mapBgImg.width || WORLD_W;
+      const ih = mapBgImg.naturalHeight || mapBgImg.height || WORLD_H;
+      const imgRatio = iw / Math.max(1, ih);
+      const worldRatio = WORLD_W / WORLD_H;
+      if (Math.abs(imgRatio - worldRatio) < 0.02) {
+        c.drawImage(mapBgImg, 0, 0, WORLD_W, WORLD_H);
+      } else if (imgRatio > worldRatio) {
+        const sw = ih * worldRatio;
+        c.drawImage(mapBgImg, (iw - sw) * 0.5, 0, sw, ih, 0, 0, WORLD_W, WORLD_H);
+      } else {
+        const sh = iw / worldRatio;
+        c.drawImage(mapBgImg, 0, (ih - sh) * 0.5, iw, sh, 0, 0, WORLD_W, WORLD_H);
+      }
+      return;
+    }
+    const bg = c.createLinearGradient(0, 0, WORLD_W, WORLD_H);
+    bg.addColorStop(0, '#2c4627');
+    bg.addColorStop(0.55, '#1f3622');
+    bg.addColorStop(1, '#162519');
+    c.fillStyle = bg;
+    c.fillRect(0, 0, WORLD_W, WORLD_H);
+  }
+
   function generateDynamicProps() {
     const rand = hashRand(42077);
-    trees = [];
-    const forbidden = [{ x: CASTLE_POS.x, y: CASTLE_POS.y, r: 150 }, { x: 947, y: BRIDGE_Y, r: 132 }]
-      .concat(SPOTS.map((s) => ({ x: s.x, y: s.y, r: s.id === 'res_wood' ? 86 : (s.isBoss ? 190 : 112) })));
-
-    function tooCloseToRoad(x, y) {
-      for (let p = 0; p < ROAD_DRAW_PATHS.length; p++) {
-        const path = ROAD_DRAW_PATHS[p];
-        for (let i = 1; i < path.length; i++) {
-          const a = path[i - 1], b = path[i];
-          const abx = b.x - a.x, aby = b.y - a.y;
-          const t = clamp(((x - a.x) * abx + (y - a.y) * aby) / (abx * abx + aby * aby || 1), 0, 1);
-          if (Math.hypot(x - (a.x + abx * t), y - (a.y + aby * t)) < 54) return true;
-        }
-      }
-      return false;
-    }
-
-    for (let i = 0; i < 290; i++) {
-      const tx = 40 + rand() * (WORLD_W - 80), ty = 40 + rand() * (WORLD_H - 80);
-      if (Math.abs(tx - riverCenterX(ty)) < RIVER_HALF_W + 44) continue;
-      if (Math.hypot(tx - 1305, ty - 215) < 230) continue;
-      let bad = false;
-      for (let f = 0; f < forbidden.length; f++) if (Math.hypot(tx - forbidden[f].x, ty - forbidden[f].y) < forbidden[f].r) { bad = true; break; }
-      if (bad || tooCloseToRoad(tx, ty)) continue;
-      const inForest = Math.hypot(tx - 245, ty - 640) < 275;
-      trees.push({
-        x: tx, y: ty, scale: 0.72 + rand() * 0.56, pine: inForest || ty < 390 || rand() > 0.36,
-        phase: rand() * 6.28, speed: 1.05 + rand() * 0.85,
-        hue: inForest ? (rand() > 0.5 ? '#194225' : '#245432') : (ty < 390 ? '#1f492a' : '#336629')
-      });
-    }
-    for (let i = 0; i < 28; i++) {
-      const a = (Math.PI * 2 * i) / 28 + rand() * 0.2, d = 90 + rand() * 110;
-      const tx = 255 + Math.cos(a) * d, ty = 635 + Math.sin(a) * d * 0.85;
-      if (tx < 25 || ty < 25 || ty > WORLD_H - 25 || tooCloseToRoad(tx, ty)) continue;
-      trees.push({ x: tx, y: ty, scale: 0.85 + rand() * 0.5, pine: true, phase: rand() * 6.28, speed: 1.2 + rand() * 0.7, hue: rand() > 0.5 ? '#163d22' : '#245230' });
-    }
-    trees.sort((a, b) => a.y - b.y);
+    const dragon = SPOTS.find((s) => s.id === 'mob_dragon') || { x: 828, y: 184 };
 
     clouds = [
-      { x: 260, y: 260, rx: 195, ry: 74, speed: 18, alpha: 0.14 },
-      { x: 960, y: 510, rx: 245, ry: 90, speed: 13, alpha: 0.12 },
-      { x: 1400, y: 890, rx: 210, ry: 78, speed: 16, alpha: 0.13 },
-      { x: 520, y: 980, rx: 170, ry: 62, speed: 15, alpha: 0.11 }
+      { x: 240, y: 310, rx: 175, ry: 66, speed: 17, alpha: 0.10 },
+      { x: 820, y: 690, rx: 215, ry: 80, speed: 13, alpha: 0.09 },
+      { x: 1020, y: 1180, rx: 190, ry: 72, speed: 15, alpha: 0.10 },
+      { x: 380, y: 1380, rx: 165, ry: 60, speed: 14, alpha: 0.08 }
     ];
 
     // Bando de 3 pássaros cruzando o céu ocasionalmente
     flock = [
-      { x: -120, y: 310, vx: 68, wing: 0.2, phase: 0.0, s: 1.0 },
-      { x: -158, y: 286, vx: 68, wing: 1.4, phase: 1.2, s: 0.86 },
-      { x: -172, y: 332, vx: 68, wing: 2.6, phase: 2.5, s: 0.92 }
+      { x: -120, y: 390, vx: 66, wing: 0.2, phase: 0.0, s: 1.0 },
+      { x: -158, y: 366, vx: 66, wing: 1.4, phase: 1.2, s: 0.86 },
+      { x: -172, y: 412, vx: 66, wing: 2.6, phase: 2.5, s: 0.92 }
     ];
 
-    // Reflexos cintilantes na água do rio
+    // Reflexos cintilantes sutis sobre o rio real de 1798563308190.jpg
     glints = [];
-    for (let i = 0; i < 36; i++) {
-      const gy = 30 + (i * (WORLD_H - 60)) / 36 + rand() * 18;
-      glints.push({ x: riverCenterX(gy) + (rand() - 0.5) * 62, y: gy, phase: rand() * 6.28, spd: 2.2 + rand() * 2.5, w: 6 + rand() * 8 });
+    for (let i = 0; i < 32; i++) {
+      const gy = 330 + (i * (WORLD_H - 390)) / 32 + rand() * 14;
+      if (Math.abs(gy - BRIDGE_Y) < 42) continue;
+      glints.push({ x: riverCenterX(gy) + (rand() - 0.5) * 38, y: gy, phase: rand() * 6.28, spd: 2.1 + rand() * 2.4, w: 5 + rand() * 7 });
     }
 
+    // Brasas sutis ao redor do Covil do Dragão (no penhasco das cachoeiras)
     embers = [];
-    for (let i = 0; i < 30; i++) {
+    for (let i = 0; i < 24; i++) {
       const life = 1.4 + rand() * 2.4;
-      embers.push({ x: 1190 + rand() * 270, y: 120 + rand() * 225, vx: (rand() - 0.5) * 16, vy: 18 + rand() * 28, r: 1.5 + rand() * 2.5, life: rand() * life, maxLife: life, phase: rand() * 6.28 });
-    }
-  }
-
-  function buildTerrainCanvas() {
-    if (typeof document === 'undefined') return null;
-    const off = document.createElement('canvas'); off.width = WORLD_W; off.height = WORLD_H;
-    const c = off.getContext('2d'); if (!c) return null;
-    const rand = hashRand(918273);
-
-    // Base iluminada do Noroeste -> sombra suave a Sudeste
-    const bg = c.createLinearGradient(0, 0, WORLD_W, WORLD_H);
-    bg.addColorStop(0, '#3a5f32'); bg.addColorStop(0.52, '#2f502a'); bg.addColorStop(1, '#1e321f');
-    c.fillStyle = bg; c.fillRect(0, 0, WORLD_W, WORLD_H);
-
-    for (let i = 0; i < 165; i++) {
-      ell(c, rand() * WORLD_W, rand() * WORLD_H, 55 + rand() * 140, 40 + rand() * 95,
-        i % 3 === 0 ? 'rgba(98, 140, 62, 0.20)' : (i % 3 === 1 ? 'rgba(22, 42, 22, 0.24)' : 'rgba(116, 130, 60, 0.12)'), rand() * Math.PI);
-    }
-
-    // Biomas regionais
-    glow(c, 330, 370, 215, 'rgba(176, 142, 66, 0.44)', 'rgba(176, 142, 66, 0)');
-    glow(c, 650, 200, 225, 'rgba(104, 112, 120, 0.68)', 'rgba(78, 86, 92, 0)');
-    glow(c, 1275, 895, 225, 'rgba(76, 72, 74, 0.74)', 'rgba(76, 72, 74, 0)');
-    glow(c, 255, 635, 250, 'rgba(18, 44, 22, 0.62)', 'rgba(18, 44, 22, 0)');
-    // Novos biomas v7 (feras e saqueadores)
-    glow(c, 245, 925, 165, 'rgba(71, 85, 105, 0.56)', 'rgba(30, 41, 59, 0)');
-    glow(c, 195, 195, 165, 'rgba(120, 62, 42, 0.46)', 'rgba(68, 38, 28, 0)');
-    glow(c, 1085, 1020, 175, 'rgba(194, 152, 78, 0.60)', 'rgba(154, 112, 52, 0)');
-    glow(c, 1470, 775, 165, 'rgba(100, 52, 42, 0.48)', 'rgba(54, 30, 26, 0)');
-    glow(c, 1475, 1040, 175, 'rgba(146, 64, 36, 0.52)', 'rgba(120, 48, 26, 0)');
-    const volG = c.createRadialGradient(1305, 215, 20, 1305, 215, 295);
-    volG.addColorStop(0, '#32140e'); volG.addColorStop(0.45, '#3e231c'); volG.addColorStop(0.75, 'rgba(58, 44, 34, 0.68)'); volG.addColorStop(1, 'rgba(58, 44, 34, 0)');
-    c.fillStyle = volG; c.beginPath(); c.arc(1305, 215, 295, 0, Math.PI * 2); c.fill();
-
-    // Textura fina de grama e pedrinhas
-    for (let i = 0; i < 1650; i++) {
-      const gx = rand() * WORLD_W, gy = rand() * WORLD_H;
-      c.fillStyle = Math.hypot(gx - 1305, gy - 215) < 225 ? 'rgba(120, 62, 42, 0.28)' : (i % 2 === 0 ? 'rgba(162, 204, 96, 0.22)' : 'rgba(20, 38, 18, 0.24)');
-      c.fillRect(gx, gy, 2.4, 5);
-    }
-
-    // Pátio de pedra/terra do Castelo
-    glow(c, CASTLE_POS.x, CASTLE_POS.y, 146, 'rgba(148, 130, 96, 0.88)', 'rgba(110, 96, 68, 0)');
-
-    // Rio (margem -> água rasa -> canal profundo)
-    function traceRiver() {
-      c.beginPath();
-      for (let y = -40; y <= WORLD_H + 40; y += 16) {
-        const rx = riverCenterX(y);
-        if (y === -40) c.moveTo(rx, y); else c.lineTo(rx, y);
-      }
-    }
-    c.lineCap = 'round'; c.lineJoin = 'round';
-    traceRiver(); c.strokeStyle = '#6f6344'; c.lineWidth = (RIVER_HALF_W + 17) * 2; c.stroke();
-    traceRiver(); c.strokeStyle = '#2d7588'; c.lineWidth = (RIVER_HALF_W + 4) * 2; c.stroke();
-    traceRiver(); c.strokeStyle = '#15465b'; c.lineWidth = (RIVER_HALF_W - 10) * 2; c.stroke();
-
-    // Pedras nas margens com sombra SE
-    for (let y = 20; y < WORLD_H; y += 44) {
-      if (Math.abs(y - BRIDGE_Y) < 66) continue;
-      const side = rand() > 0.5 ? 1 : -1;
-      const px = riverCenterX(y) + side * (RIVER_HALF_W + 12 + rand() * 14);
-      const rx = 5 + rand() * 7, ry = 3.5 + rand() * 4;
-      castShadow(c, px, y, rx, ry, 0.28);
-      ell(c, px, y, rx, ry, rand() > 0.5 ? '#857f7a' : '#5e5954', rand());
-    }
-
-    // Estradas de terra conectando Castelo, Ponte e nós
-    function strokeRoads(color, width, dash) {
-      c.save(); c.strokeStyle = color; c.lineWidth = width; c.lineCap = 'round'; c.lineJoin = 'round';
-      if (dash) c.setLineDash(dash);
-      for (let p = 0; p < ROAD_DRAW_PATHS.length; p++) {
-        const path = ROAD_DRAW_PATHS[p]; c.beginPath(); c.moveTo(path[0].x, path[0].y);
-        for (let i = 1; i < path.length; i++) c.lineTo(path[i].x, path[i].y);
-        c.stroke();
-      }
-      c.restore();
-    }
-    strokeRoads('rgba(52, 34, 18, 0.58)', 38);
-    strokeRoads('#8b6b43', 27);
-    strokeRoads('#ac8a5b', 16);
-    strokeRoads('rgba(210, 180, 128, 0.34)', 4, [10, 18]);
-
-    // Ponte de pedra 2.5D com sombra projetada longa a Sudeste
-    const bx = BRIDGE_X1, by = BRIDGE_Y - BRIDGE_H / 2, bw = BRIDGE_X2 - BRIDGE_X1;
-    c.fillStyle = 'rgba(0, 0, 0, 0.42)';
-    c.fillRect(bx + 18, by + BRIDGE_H - 2, bw - 22, 22);
-    const brG = c.createLinearGradient(0, by, 0, by + BRIDGE_H);
-    brG.addColorStop(0, '#cbd5e1'); brG.addColorStop(0.55, '#94a3b8'); brG.addColorStop(1, '#475569');
-    c.fillStyle = brG; rr(c, bx, by, bw, BRIDGE_H, 8); c.fill();
-    c.strokeStyle = 'rgba(30, 41, 59, 0.48)'; c.lineWidth = 1.5;
-    for (let px = bx + 16; px < BRIDGE_X2 - 12; px += 18) {
-      c.beginPath(); c.moveTo(px, by + 10); c.lineTo(px, by + BRIDGE_H - 10); c.stroke();
-    }
-    c.fillStyle = '#334155'; c.fillRect(bx, by, bw, 10); c.fillRect(bx, by + BRIDGE_H - 10, bw, 10);
-    c.fillStyle = '#94a3b8'; c.fillRect(bx + 4, by + 2, bw - 8, 3.5);
-    c.fillStyle = '#64748b'; c.fillRect(bx + 4, by + BRIDGE_H - 6, bw - 8, 3.5);
-    [bx, BRIDGE_X2 - 18].forEach((px) => {
-      [by - 5, by + BRIDGE_H - 13].forEach((py) => {
-        c.fillStyle = 'rgba(0,0,0,0.34)'; c.fillRect(px + 6, py + 8, 18, 18);
-        c.fillStyle = '#334155'; c.fillRect(px, py, 18, 18);
-        c.fillStyle = '#cbd5e1'; c.fillRect(px + 2, py + 2, 12, 11);
+      embers.push({
+        x: dragon.x - 85 + rand() * 170,
+        y: dragon.y - 60 + rand() * 120,
+        vx: (rand() - 0.5) * 14,
+        vy: 16 + rand() * 24,
+        r: 1.4 + rand() * 2.2,
+        life: rand() * life,
+        maxLife: life,
+        phase: rand() * 6.28
       });
-    });
-
-    // Rochas escuras ao redor da cratera vulcânica + ossos carbonizados
-    const craterRocks = [[1210, 185, 22], [1248, 130, 26], [1355, 124, 24], [1406, 178, 28], [1398, 268, 25], [1240, 280, 20]];
-    craterRocks.forEach((rk) => {
-      castShadow(c, rk[0], rk[1], rk[2], rk[2] * 0.6, 0.36);
-      polyPath(c, [[rk[0] - rk[2], rk[1] + 6], [rk[0] - rk[2] * 0.4, rk[1] - rk[2] * 0.72], [rk[0] + rk[2] * 0.6, rk[1] - rk[2] * 0.55], [rk[0] + rk[2], rk[1] + 8]], '#2d2322', '#171010', 2);
-      polyPath(c, [[rk[0] - rk[2] * 0.4, rk[1] - rk[2] * 0.72], [rk[0] + rk[2] * 0.15, rk[1] - rk[2] * 0.1], [rk[0] - rk[2] * 0.8, rk[1] + 4]], '#473633');
-    });
-    // Fissuras de lava (a animação de pulso desenha o brilho vivo em cima!)
-    c.save(); c.strokeStyle = '#c2410c'; c.lineWidth = 4; c.shadowColor = '#f97316'; c.shadowBlur = 12;
-    [[[1235, 195], [1270, 215], [1295, 200]], [[1345, 255], [1385, 275], [1425, 250]], [[1300, 145], [1322, 175], [1355, 182]]].forEach((pts) => {
-      c.beginPath(); c.moveTo(pts[0][0], pts[0][1]);
-      for (let i = 1; i < pts.length; i++) c.lineTo(pts[i][0], pts[i][1]);
-      c.stroke();
-    });
-    c.restore();
-
-    // Sombras projetadas longas a Sudeste sob cada árvore (luz do Noroeste)
-    for (let i = 0; i < trees.length; i++) {
-      const tr = trees[i];
-      ell(c, tr.x + 16 * tr.scale, tr.y + 8 * tr.scale, 22 * tr.scale, 9.5 * tr.scale, 'rgba(6, 12, 10, 0.28)', 0.26);
     }
-    return off;
   }
 
   // =========================================================
-  // RENDERIZAÇÃO 2.5D ANIMADA (60 FPS)
+  // RENDERIZAÇÃO ANIMADA SOBRE A ARTE (60 FPS)
   // =========================================================
   function drawRiverAnimation(c) {
     c.save(); c.lineCap = 'round';
+    // Correnteza suave acompanhando a curva real do rio (abaixo das cachoeiras)
     for (let lane = -1; lane <= 1; lane++) {
-      const ox = lane * 17;
-      for (let seg = 0; seg < 16; seg++) {
-        const y0 = ((seg * 88 + simTime * (42 + lane * 8)) % (WORLD_H + 140)) - 70;
-        const y1 = y0 + 28 + (seg % 3) * 10;
-        c.strokeStyle = lane === 0 ? 'rgba(186,230,253,0.34)' : 'rgba(125,211,252,0.20)';
-        c.lineWidth = lane === 0 ? 3.2 : 2;
+      const ox = lane * 11;
+      for (let seg = 0; seg < 12; seg++) {
+        const y0 = 320 + ((seg * 102 + simTime * (36 + lane * 6)) % (WORLD_H - 330));
+        const y1 = Math.min(WORLD_H - 12, y0 + 22 + (seg % 3) * 8);
+        if (Math.abs(y0 - BRIDGE_Y) < 34) continue;
+        c.strokeStyle = lane === 0 ? 'rgba(224,242,254,0.26)' : 'rgba(186,230,253,0.16)';
+        c.lineWidth = lane === 0 ? 2.4 : 1.6;
         c.beginPath(); c.moveTo(riverCenterX(y0) + ox, y0); c.lineTo(riverCenterX(y1) + ox, y1); c.stroke();
       }
     }
@@ -2222,16 +2249,21 @@
     for (let i = 0; i < glints.length; i++) {
       const g = glints[i];
       const a = Math.max(0, Math.sin(simTime * g.spd + g.phase));
-      if (a < 0.25) continue;
-      c.strokeStyle = 'rgba(240, 249, 255, ' + (a * 0.65).toFixed(2) + ')';
-      c.lineWidth = 2;
+      if (a < 0.28) continue;
+      c.strokeStyle = 'rgba(240, 249, 255, ' + (a * 0.56).toFixed(2) + ')';
+      c.lineWidth = 1.8;
       c.beginPath(); c.moveTo(g.x - g.w * a, g.y); c.lineTo(g.x + g.w * a, g.y); c.stroke();
     }
-    // Espuma ao redor da ponte
-    const rx = riverCenterX(BRIDGE_Y + 38);
+    // Névoa sutil nas bases das duas cachoeiras ao norte
+    for (let i = 0; i < WATERFALL_MIST_PTS.length; i++) {
+      const wf = WATERFALL_MIST_PTS[i];
+      const pulse = 0.20 + Math.sin(simTime * 2.4 + i * 1.9) * 0.08;
+      glow(c, wf.x, wf.y, wf.r + Math.sin(simTime * 1.8 + i) * 4, 'rgba(224,242,254,' + pulse.toFixed(2) + ')', 'rgba(224,242,254,0)');
+    }
+    // Espuma suave sob o arco da ponte de pedra real
     c.strokeStyle = 'rgba(224,242,254,' + (0.28 + Math.sin(simTime * 3.5) * 0.1).toFixed(2) + ')';
-    c.lineWidth = 3.2;
-    c.beginPath(); c.moveTo(rx - 32, BRIDGE_Y + 37); c.quadraticCurveTo(rx, BRIDGE_Y + 48, rx + 32, BRIDGE_Y + 37); c.stroke();
+    c.lineWidth = 2.6;
+    c.beginPath(); c.moveTo(BRIDGE_CX - 26, BRIDGE_Y + 26); c.quadraticCurveTo(BRIDGE_CX, BRIDGE_Y + 35, BRIDGE_CX + 26, BRIDGE_Y + 26); c.stroke();
     c.restore();
   }
 
@@ -2823,20 +2855,6 @@
     }
   }
 
-  function drawTrees(c) {
-    for (let i = 0; i < trees.length; i++) {
-      const tr = trees[i], sway = Math.sin(simTime * tr.speed + tr.phase) * 2.8 * tr.scale, x = tr.x, y = tr.y, s = tr.scale;
-      c.fillStyle = '#4a2f1b'; c.fillRect(x - 3 * s, y - 6 * s, 6 * s, 11 * s);
-      if (tr.pine) {
-        polyPath(c, [[x - 15 * s, y - 4 * s], [x + sway * 0.6, y - 24 * s], [x + 15 * s, y - 4 * s]], tr.hue);
-        polyPath(c, [[x - 11 * s, y - 16 * s], [x + sway, y - 35 * s], [x + 11 * s, y - 16 * s]], '#337640');
-      } else {
-        circ(c, x + sway * 0.8, y - 16 * s, 13 * s, tr.hue);
-        circ(c, x - 4 * s + sway * 0.8, y - 20 * s, 7.5 * s, '#589c3b');
-      }
-    }
-  }
-
   function drawHorse(c, ox, oy, cycle, coatCol, shadeCol, maneCol, isFront, hitF) {
     const gallop = Math.sin(cycle);
     const gallopOpp = Math.sin(cycle + Math.PI);
@@ -3190,7 +3208,7 @@
     ctx.translate(viewW / 2 + shX, viewH / 2 + shY);
     ctx.scale(cam.zoom, cam.zoom); ctx.translate(-cam.x, -cam.y);
 
-    if (terrainCanvas) ctx.drawImage(terrainCanvas, 0, 0);
+    drawMapBackground(ctx);
     drawRiverAnimation(ctx);
     drawActiveTrails(ctx, now);
     drawCastle(ctx);
@@ -3203,7 +3221,6 @@
       else if (s.kind === 'bot') drawBotCastle(ctx, s, m, info, now);
       else drawEnemySpot(ctx, s, m, info, now);
     }
-    drawTrees(ctx);
     drawSearchHighlight(ctx, now);
     for (let i = 0; i < SPOTS.length; i++) {
       if (SPOTS[i].kind === 'bot') drawBotPatrol(ctx, SPOTS[i], now);
@@ -3921,23 +3938,37 @@
   function applyTroopPreset(mode) {
     const free = getFreeTroopsByType();
     const avail = free.infantry + free.archers + free.cavalry;
-    if (mode === 'clear' || avail <= 0) {
+    const useCap = !!(window.TDS_CITADEL_SYS && window.TDS_CITADEL_SYS.__v1);
+    const maxAllowed = useCap ? Math.min(avail, getMarchTroopCap()) : avail;
+    if (mode === 'clear' || maxAllowed <= 0) {
       draft.troops = { infantry: 0, archers: 0, cavalry: 0 };
       draft.preset = 'clear';
       return;
     }
     if (mode === 'max') {
-      draft.troops = { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
+      if (!useCap || avail <= maxAllowed) {
+        draft.troops = { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
+      } else {
+        const pick = { infantry: 0, archers: 0, cavalry: 0 };
+        const order = ['cavalry', 'archers', 'infantry'];
+        let rem = maxAllowed;
+        for (let i = 0; i < order.length && rem > 0; i++) {
+          const k = order[i];
+          const take = Math.min(free[k], rem);
+          pick[k] = take; rem -= take;
+        }
+        draft.troops = pick;
+      }
       draft.preset = 'max';
       return;
     }
     // Equilibrada: ~75% das tropas livres distribuídas igualmente entre as 3 classes
-    const target = avail <= 3 ? avail : Math.max(1, Math.round(avail * 0.75));
+    const target = Math.min(maxAllowed, avail <= 3 ? avail : Math.max(1, Math.round(avail * 0.75)));
     const pick = { infantry: 0, archers: 0, cavalry: 0 };
     const order = ['infantry', 'archers', 'cavalry'];
     let rem = target;
     let guard = 0;
-    while (rem > 0 && guard < 20) {
+    while (rem > 0 && guard < 200) {
       guard++;
       let progressed = false;
       for (let i = 0; i < order.length && rem > 0; i++) {
@@ -4420,7 +4451,8 @@
     syncWorldBodyClass();
     if (!isWorldTabActive()) { stopLoop(); return; }
     if (!ensureEngineDom()) return;
-    if (!terrainCanvas) { generateDynamicProps(); terrainCanvas = buildTerrainCanvas(); }
+    loadMapBackground();
+    if (!clouds.length) generateDynamicProps();
     resizeCanvas();
     const r = frameEl ? frameEl.getBoundingClientRect() : null;
     if (!hasCenteredInitial && r && r.width >= 100 && r.height >= 100) {
@@ -4430,7 +4462,7 @@
   }
 
   function init() {
-    injectStyles(); loadState(); generateDynamicProps(); terrainCanvas = buildTerrainCanvas();
+    injectStyles(); loadState(); generateDynamicProps(); loadMapBackground();
     let shouldReopen = false;
     try { if (sessionStorage.getItem(REOPEN_FLAG) === '1') { sessionStorage.removeItem(REOPEN_FLAG); shouldReopen = true; } } catch (_) {}
 
@@ -4465,12 +4497,21 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, open: handleWorldOpen, getState: () => state, closeModal,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true,
+    worldSize: { w: WORLD_W, h: WORLD_H },
+    bridge: { x1: BRIDGE_X1, x2: BRIDGE_X2, cx: BRIDGE_CX, y: BRIDGE_Y },
+    getCastlePos: () => ({ x: CASTLE_POS.x, y: CASTLE_POS.y }),
+    getMapBackgroundInfo: () => ({ src: mapBgSrc, ready: mapBgReady, candidates: MAP_BG_CANDIDATES.slice() }),
+    getRoutes: () => Object.assign({}, ROUTE_DEFS),
+    open: handleWorldOpen, getState: () => state, closeModal,
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),
     exploreRegion, sfx: SFX,
     getEnergy: () => syncEnergy(Date.now()),
     getHeroes: () => HEROES.slice(),
     getFreeTroops: () => getFreeTroopsByType(),
+    getMarchCap: getMarchTroopCap,
+    getCitadelBonuses,
+    previewMarchStats: computeMarchStats,
     getSpots: () => SPOTS.slice(),
     getBots: () => SPOTS.filter((s) => s.kind === 'bot'),
     getGarrisonPower: getGarrisonDefensePower,

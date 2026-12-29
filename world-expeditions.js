@@ -1,20 +1,19 @@
-/* Trono de Sangue — Motor 2D/2.5D HTML5 Canvas v8 (world-expeditions.js)
+/* Trono de Sangue — Motor 2D/2.5D HTML5 Canvas v9 (world-expeditions.js)
  * 100% isolado: não altera game.js, extras.js, index.html ou outros scripts.
  *
- * Novidades v8:
- * 1) Invasões de Saqueadores e Feras contra o Castelo do jogador (ondas periódicas de 3–5 min
- *    de jogo ativo na aba Mundo + botão "Provocar Invasão"): linha vermelha pulsante, alerta no topo
- *    com botão "Ver", interceptação pela Carruagem do Faraó ou defesa automática com bônus da Muralha.
- * 2) Bots de Reinos Vivos (5 Castelos IA — 2 Aliados azul/dourado e 3 Rivais vermelho/roxo) conectados
- *    às estradas, enviando patrulhas autônomas leves, atacáveis via Seleção de Marcha v6 ou reforçáveis
- *    (Aliados) com recompensa em Ouro; estado/cooldown salvos no localStorage (trono_mundo_exp_v2).
- * - Mantém 100% intactos: Seleção de Marcha v6, Rastreador, Seta do Castelo, Feras/Saqueadores e
- *   Carruagem de Guerra estilo Faraó v7, Web Audio API e proteção de save.
+ * Novidades v9:
+ * - Lupa de Busca Tática (🔍) flutuante na lateral inferior esquerda do mapa (sem cobrir o HUD de
+ *   energia nem o rastreador de marchas), com painel compacto em 4 abas: Feras, Saqueadores,
+ *   Recursos e Reinos Bots. Permite tocar em "Localizar" para centralizar suavemente a câmera com
+ *   anel pulsante de destaque no mapa ou abrir direto o Cartão de Alvo.
+ * - Mantém 100% intactos: Seleção de Marcha v6, Rastreador, Seta do Castelo, Feras/Saqueadores,
+ *   Carruagem de Guerra estilo Faraó v7, Invasões, Defesa da Muralha, 5 Reinos Bots v8, Web Audio
+ *   API e proteção de save.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v8) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v9) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -30,6 +29,8 @@
   const TRACKER_ID = 'ts-we-tracker';
   const ARROW_ID = 'ts-we-home-arrow';
   const CONTROLS_ID = 'ts-we-controls';
+  const SEARCH_BTN_ID = 'ts-we-search-btn';
+  const SEARCH_PANEL_ID = 'ts-we-search-panel';
   const OVERLAY_ID = 'ts-we-overlay';
   const TOAST_ID = 'ts-we-toast';
   const WORLD_BODY_CLS = 'ts-we-world-active';
@@ -238,11 +239,12 @@
   // Runtime
   let state = null;
   let frameEl = null, stageEl = null, canvasEl = null, ctx = null, terrainCanvas = null;
-  let hudEl = null, invAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, overlayEl = null, toastEl = null;
+  let hudEl = null, invAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, overlayEl = null, toastEl = null;
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
   let viewW = 360, viewH = 500, dpr = 1;
-  let activeModal = null, nextSeq = 1, lastHudSig = '', lastInvAlertSig = '', lastTrackerSig = '', lastArrowSig = '';
+  let activeModal = null, nextSeq = 1, lastHudSig = '', lastInvAlertSig = '', lastTrackerSig = '', lastArrowSig = '', lastSearchSig = '';
+  let searchOpen = false, searchTab = 'beasts', searchHighlight = null;
   let explorePulse = 0, hasCenteredInitial = false;
   let draft = { troops: { infantry: 0, archers: 0, cavalry: 0 }, heroes: ['alaric', 'lyra'], pickerSlot: -1, preset: 'balanced' };
 
@@ -1854,6 +1856,7 @@
 
     if (dirty) {
       saveState(); syncHud(true); syncTracker(now, true); syncInvasionAlert(now, true);
+      if (searchOpen) renderSearchPanel(true);
       if (activeModal && overlayEl && overlayEl.style.display === 'flex') renderModal();
     } else {
       hudSyncAcc += dt;
@@ -1865,6 +1868,7 @@
         syncHud(false);
         syncTracker(now, false);
         syncInvasionAlert(now, false);
+        if (searchOpen) renderSearchPanel(false);
         if (activeModal && overlayEl && overlayEl.style.display === 'flex') {
           const eEl = overlayEl.querySelector('#ts-we-m-energy');
           const rgEl = overlayEl.querySelector('#ts-we-m-regen');
@@ -3140,6 +3144,35 @@
     }
   }
 
+  function drawSearchHighlight(c, now) {
+    if (!searchHighlight) return;
+    if (now >= searchHighlight.until) { searchHighlight = null; return; }
+    const tLeft = (searchHighlight.until - now) / 1000;
+    const fade = tLeft < 0.9 ? clamp(tLeft / 0.9, 0, 1) : 1;
+    const phase = (simTime * 1.45) % 1;
+    const x = searchHighlight.x, y = searchHighlight.y + 4, col = searchHighlight.color || '#fde047';
+    c.save();
+    c.globalAlpha = fade * (0.2 + 0.14 * Math.sin(simTime * 6.5));
+    c.fillStyle = col;
+    c.beginPath(); c.ellipse(x, y, 52, 36, 0, 0, Math.PI * 2); c.fill();
+    for (let k = 0; k < 2; k++) {
+      const p = (phase + k * 0.5) % 1;
+      const rx = 34 + p * 58, ry = 24 + p * 40;
+      c.globalAlpha = fade * (1 - p) * 0.92;
+      c.strokeStyle = col; c.lineWidth = 3.4 - p * 1.5;
+      c.beginPath(); c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); c.stroke();
+    }
+    const rot = simTime * 1.15;
+    c.globalAlpha = fade * 0.94;
+    c.strokeStyle = '#ffffff'; c.lineWidth = 2.4;
+    for (let a = 0; a < 4; a++) {
+      const ang = rot + a * (Math.PI / 2);
+      const ax = x + Math.cos(ang) * 62, ay = y + Math.sin(ang) * 44;
+      c.beginPath(); c.moveTo(ax, ay); c.lineTo(ax - Math.cos(ang) * 11, ay - Math.sin(ang) * 8); c.stroke();
+    }
+    c.restore();
+  }
+
   function renderCanvas() {
     if (!ctx || !canvasEl) return;
     const now = Date.now();
@@ -3171,6 +3204,7 @@
       else drawEnemySpot(ctx, s, m, info, now);
     }
     drawTrees(ctx);
+    drawSearchHighlight(ctx, now);
     for (let i = 0; i < SPOTS.length; i++) {
       if (SPOTS[i].kind === 'bot') drawBotPatrol(ctx, SPOTS[i], now);
     }
@@ -3318,6 +3352,31 @@
       '.ts-we-ha-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(250,204,21,0.22); color: #fde047; font-size: 10px; line-height: 1; transition: transform 0.08s linear; }',
       '.ts-we-cbtn { width: 32px; height: 32px; border-radius: 9px; padding: 0; cursor: pointer; display: grid; place-items: center; background: rgba(11,18,32,0.9); color: #fef3c7; border: 1px solid rgba(217,178,74,0.6); font: 700 15px/1 system-ui, sans-serif; box-shadow: 0 3px 10px rgba(0,0,0,0.55); }',
       '.ts-we-cbtn:active { transform: scale(0.92); }',
+      '#' + SEARCH_BTN_ID + ' { position: absolute; left: 10px; bottom: 12px; z-index: 26; width: 40px; height: 40px; border-radius: 50%; padding: 0; cursor: pointer; display: grid; place-items: center; background: linear-gradient(145deg, rgba(28,39,62,0.95), rgba(10,16,28,0.96)); border: 1.5px solid rgba(217,178,74,0.82); color: #fef3c7; font-size: 18px; line-height: 1; box-shadow: 0 5px 16px rgba(0,0,0,0.62); }',
+      '#' + SEARCH_BTN_ID + ':active { transform: scale(0.92); }',
+      '#' + SEARCH_BTN_ID + '.open { border-color: #fde047; box-shadow: 0 0 0 3px rgba(250,204,21,0.28), 0 5px 16px rgba(0,0,0,0.68); }',
+      '#' + SEARCH_PANEL_ID + ' { position: absolute; left: 10px; bottom: 60px; z-index: 30; width: min(334px, calc(100% - 20px)); max-height: min(326px, calc(100% - 140px)); display: none; flex-direction: column; overflow: hidden; border-radius: 14px; background: linear-gradient(180deg, rgba(19,29,48,0.97), rgba(10,16,28,0.98)); backdrop-filter: blur(8px); border: 1.5px solid rgba(217,178,74,0.78); box-shadow: 0 14px 36px rgba(0,0,0,0.78); color: #f1f5f9; font-family: "Inter", system-ui, sans-serif; }',
+      '.ts-we-sp-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; background: rgba(14,22,38,0.95); border-bottom: 1px solid rgba(217,178,74,0.28); }',
+      '.ts-we-sp-head strong { font: 700 12.5px/1.1 "Cinzel", Georgia, serif; color: #fef3c7; }',
+      '.ts-we-sp-close { width: 24px; height: 24px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 12px; cursor: pointer; line-height: 1; }',
+      '.ts-we-sp-tabs { flex-shrink: 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 7px 8px; border-bottom: 1px solid rgba(255,255,255,0.08); background: rgba(10,16,28,0.6); }',
+      '.ts-we-sp-tab { border: 1px solid rgba(217,178,74,0.28); background: rgba(255,255,255,0.05); color: #cbd5e1; border-radius: 8px; padding: 6px 3px; font: 700 9.6px/1.1 "Inter", system-ui, sans-serif; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.ts-we-sp-tab.active { background: linear-gradient(180deg, #facc15, #ca8a04); color: #171204; border-color: #fef08a; }',
+      '.ts-we-sp-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 8px; display: flex; flex-direction: column; gap: 6px; }',
+      '.ts-we-sp-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 10px; background: rgba(255,255,255,0.05); border: 1px solid rgba(217,178,74,0.22); }',
+      '.ts-we-sp-item.ally { border-color: rgba(96,165,250,0.45); background: rgba(37,99,235,0.1); }',
+      '.ts-we-sp-item.rival { border-color: rgba(248,113,113,0.4); background: rgba(185,28,28,0.08); }',
+      '.ts-we-sp-ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; font-size: 16px; background: rgba(10,16,28,0.8); border: 1px solid rgba(217,178,74,0.34); flex-shrink: 0; }',
+      '.ts-we-sp-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }',
+      '.ts-we-sp-name { font: 700 11px/1.15 "Inter", system-ui, sans-serif; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.ts-we-sp-meta { font: 600 9.6px/1.15 "Inter", system-ui, sans-serif; color: #94a3b8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }',
+      '.ts-we-sp-meta.ally { color: #93c5fd; }',
+      '.ts-we-sp-meta.busy { color: #fde68a; }',
+      '.ts-we-sp-meta.wait { color: #fca5a5; }',
+      '.ts-we-sp-acts { display: flex; flex-direction: column; gap: 3px; flex-shrink: 0; }',
+      '.ts-we-sp-loc { border: 1px solid #fef08a; border-radius: 7px; padding: 4px 8px; background: linear-gradient(180deg, #facc15, #ca8a04); color: #171204; font: 800 9.6px/1 "Inter", system-ui, sans-serif; cursor: pointer; white-space: nowrap; }',
+      '.ts-we-sp-open { border: 1px solid rgba(217,178,74,0.45); border-radius: 7px; padding: 3px 8px; background: rgba(255,255,255,0.08); color: #fde68a; font: 700 9px/1 "Inter", system-ui, sans-serif; cursor: pointer; white-space: nowrap; }',
+      '.ts-we-sp-loc:active, .ts-we-sp-open:active { transform: scale(0.95); }',
       '#' + OVERLAY_ID + ' { position: fixed; inset: 0; z-index: 1000004; display: none; align-items: center; justify-content: center; padding: 12px; background: rgba(3,7,18,0.8); backdrop-filter: blur(4px); }',
       '.ts-we-modal { width: 100%; max-width: 412px; max-height: calc(100dvh - 24px); overflow-y: auto; -webkit-overflow-scrolling: touch; background: linear-gradient(180deg,#162033,#0c1320); border: 1.5px solid rgba(217,178,74,0.72); border-radius: 16px; color: #f1f5f9; box-shadow: 0 18px 46px rgba(0,0,0,0.82); font-family: "Inter", system-ui, sans-serif; }',
       '.ts-we-mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 13px; border-bottom: 1px solid rgba(217,178,74,0.26); position: sticky; top: 0; z-index: 2; background: rgba(20,29,46,0.96); backdrop-filter: blur(6px); }',
@@ -3578,6 +3637,7 @@
     // Evitar colidir com os controles de zoom (topo direito) ou rastreador (topo esquerdo)
     if (px > viewW - 104 && py < (invOn ? 202 : 168)) py = Math.min(maxY, invOn ? 206 : 172);
     if (state && state.marches && state.marches.length > 0 && px < 190 && py < (invOn ? 210 : 176)) py = Math.min(maxY, invOn ? 214 : 180);
+    if (px < 108 && py > viewH - 64) py = Math.max(minY, viewH - 68);
 
     const angDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
     const distKm = Math.max(1, Math.round(Math.hypot(CASTLE_POS.x - cam.x, CASTLE_POS.y - cam.y) / 18));
@@ -3632,6 +3692,7 @@
       gesture.pointers.delete(e.pointerId);
       if (gesture.pointers.size === 0) gesture.isDragging = false;
       if (tap) {
+        if (searchOpen) closeSearchPanel();
         cam.vx = 0; cam.vy = 0;
         const wp = screenToWorld(e.clientX, e.clientY), hit = hitTestWorld(wp.x, wp.y);
         if (hit) {
@@ -3644,6 +3705,149 @@
     canvasEl.addEventListener('pointerup', onUp);
     canvasEl.addEventListener('pointercancel', onUp);
     canvasEl.addEventListener('wheel', (e) => { if (e.preventDefault) e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.15 : 0.87); }, { passive: false });
+  }
+
+  function classifySearchTab(spot) {
+    if (!spot) return '';
+    if (spot.kind === 'resource') return 'resources';
+    if (spot.kind === 'bot') return 'bots';
+    if (spot.isBeast) return 'beasts';
+    return 'raiders';
+  }
+
+  function getSearchSpots(tab) {
+    const key = tab || searchTab || 'beasts';
+    const list = SPOTS.filter((s) => classifySearchTab(s) === key);
+    if (key === 'bots') {
+      return list.slice().sort((a, b) => {
+        if (a.relation !== b.relation) return a.relation === 'ally' ? -1 : 1;
+        return getSpotLevel(a) - getSpotLevel(b);
+      });
+    }
+    return list.slice().sort((a, b) => getSpotLevel(a) - getSpotLevel(b) || a.short.localeCompare(b.short));
+  }
+
+  function locateSpotById(spotId, openAfter) {
+    const spot = getSpotById(spotId);
+    if (!spot) return false;
+    closeSearchPanel();
+    const col = spot.kind === 'resource'
+      ? '#4ade80'
+      : (isAllyBot(spot) ? '#60a5fa' : (spot.isBeast ? '#fb923c' : '#fde047'));
+    searchHighlight = { spotId: spot.id, x: spot.x, y: spot.y, color: col, until: Date.now() + 6200 };
+    focusOnWorld(spot.x, spot.y, Math.max(0.95, Math.min(1.12, cam.zoom < 0.9 ? 1.02 : cam.zoom)));
+    ensureLoop();
+    if (openAfter) openSpotModal(spot.id);
+    else showToast('📍 ' + spot.name + ' localizado!', 'win');
+    return true;
+  }
+
+  function renderSearchPanel(force) {
+    if (!searchPanelEl) return;
+    if (!searchOpen) {
+      if (lastSearchSig !== 'off') {
+        lastSearchSig = 'off';
+        searchPanelEl.style.display = 'none';
+      }
+      if (searchBtnEl && searchBtnEl.classList) searchBtnEl.classList.remove('open');
+      return;
+    }
+    const now = Date.now();
+    const items = getSearchSpots(searchTab);
+    const tabsMeta = [
+      { id: 'beasts', label: 'Feras' },
+      { id: 'raiders', label: 'Saquead.' },
+      { id: 'resources', label: 'Recursos' },
+      { id: 'bots', label: 'Bots' }
+    ];
+    const sigParts = [searchTab];
+    const rowsHtml = items.map((s) => {
+      const lv = getSpotLevel(s);
+      const distKm = Math.max(1, Math.round(Math.hypot(s.x - CASTLE_POS.x, s.y - CASTLE_POS.y) / 18));
+      const m = findMarchForSpot(s.id);
+      const rsp = getSpotRespawnAt(s.id);
+      const bcd = s.kind === 'bot' ? getBotCooldownLeft(s.id, now) : 0;
+      const waitMs = Math.max(rsp - now, bcd);
+      let metaText = '';
+      let metaCls = '';
+      if (m && m.type !== 'intercept') {
+        metaText = 'Em marcha • ' + distKm + 'km';
+        metaCls = 'busy';
+      } else if (waitMs > 0) {
+        metaText = (isAllyBot(s) ? 'Apoio em ' : 'Retorno ') + formatDuration(waitMs / 1000) + ' • ' + distKm + 'km';
+        metaCls = 'wait';
+      } else if (s.kind === 'resource') {
+        const rm = RES_LABELS[s.res] || RES_LABELS.wood;
+        metaText = rm.icon + ' ' + formatNum(getSpotStock(s)) + ' • ' + s.durationSec + 's • ' + distKm + 'km';
+      } else if (isAllyBot(s)) {
+        metaText = '🤝 Aliado • +' + formatNum(s.helpGold || 50) + ' Ouro • ' + distKm + 'km';
+        metaCls = 'ally';
+      } else if (isRivalBot(s)) {
+        metaText = '⚔️ Rival • Pod. ' + formatNum(getSpotEnemyPower(s)) + ' • ' + distKm + 'km';
+      } else {
+        metaText = '⚔️ Pod. ' + formatNum(getSpotEnemyPower(s)) + ' • ' + distKm + 'km';
+      }
+      sigParts.push(s.id + ':' + lv + ':' + metaText);
+      const itemCls = s.kind === 'bot' ? (isAllyBot(s) ? ' ally' : ' rival') : '';
+      return (
+        '<div class="ts-we-sp-item' + itemCls + '">' +
+        '<div class="ts-we-sp-ico">' + s.icon + '</div>' +
+        '<div class="ts-we-sp-info">' +
+        '<div class="ts-we-sp-name">' + esc(s.name) + ' <span style="color:#fde68a;">Nv.' + lv + '</span></div>' +
+        '<div class="ts-we-sp-meta ' + metaCls + '">' + esc(metaText) + '</div>' +
+        '</div>' +
+        '<div class="ts-we-sp-acts">' +
+        '<button type="button" class="ts-we-sp-loc" data-locate-spot="' + s.id + '">Localizar</button>' +
+        '<button type="button" class="ts-we-sp-open" data-open-spot="' + s.id + '">Abrir</button>' +
+        '</div></div>'
+      );
+    }).join('');
+    const sig = sigParts.join('|');
+    if (!force && sig === lastSearchSig) return;
+    lastSearchSig = sig;
+    if (searchBtnEl && searchBtnEl.classList) searchBtnEl.classList.add('open');
+    searchPanelEl.style.display = 'flex';
+    const tabsHtml = tabsMeta.map((t) =>
+      '<button type="button" class="ts-we-sp-tab' + (searchTab === t.id ? ' active' : '') + '" data-search-tab="' + t.id + '">' + esc(t.label) + '</button>'
+    ).join('');
+    searchPanelEl.innerHTML =
+      '<div class="ts-we-sp-head"><strong>🔍 Busca Tática</strong><button type="button" class="ts-we-sp-close" id="ts-we-sp-close" aria-label="Fechar busca">✕</button></div>' +
+      '<div class="ts-we-sp-tabs">' + tabsHtml + '</div>' +
+      '<div class="ts-we-sp-list">' + (rowsHtml || '<div style="text-align:center;color:#94a3b8;padding:12px;">Nenhum alvo encontrado.</div>') + '</div>';
+    const clsBtn = searchPanelEl.querySelector('#ts-we-sp-close');
+    if (clsBtn) clsBtn.addEventListener('click', closeSearchPanel);
+    searchPanelEl.querySelectorAll('[data-search-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        searchTab = btn.getAttribute('data-search-tab') || 'beasts';
+        renderSearchPanel(true);
+      });
+    });
+    searchPanelEl.querySelectorAll('[data-locate-spot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        unlockAudio();
+        locateSpotById(btn.getAttribute('data-locate-spot'), false);
+      });
+    });
+    searchPanelEl.querySelectorAll('[data-open-spot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        unlockAudio();
+        locateSpotById(btn.getAttribute('data-open-spot'), true);
+      });
+    });
+  }
+
+  function openSearchPanel(tab) {
+    if (tab && (tab === 'beasts' || tab === 'raiders' || tab === 'resources' || tab === 'bots')) searchTab = tab;
+    searchOpen = true;
+    renderSearchPanel(true);
+  }
+  function closeSearchPanel() {
+    searchOpen = false;
+    renderSearchPanel(true);
+  }
+  function toggleSearchPanel() {
+    searchOpen = !searchOpen;
+    renderSearchPanel(true);
   }
 
   function ensureEngineDom() {
@@ -3668,7 +3872,15 @@
         '<button type="button" class="ts-we-cbtn" id="ts-we-zoom-out" aria-label="Afastar zoom">−</button>' +
         '<button type="button" class="ts-we-cbtn" id="ts-we-center" aria-label="Centralizar no Castelo" title="Centralizar no Castelo">⌂</button>' +
         '<button type="button" class="ts-we-cbtn warn" id="ts-we-provoke" aria-label="Provocar Invasão" title="Provocar Invasão">⚔️</button>';
-      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(invAlertEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); frameEl.appendChild(stageEl);
+      searchBtnEl = document.createElement('button'); searchBtnEl.type = 'button'; searchBtnEl.id = SEARCH_BTN_ID;
+      searchBtnEl.setAttribute('aria-label', 'Busca Tática no Mapa');
+      searchBtnEl.setAttribute('title', 'Busca Tática');
+      searchBtnEl.textContent = '🔍';
+      searchBtnEl.addEventListener('click', () => { unlockAudio(); toggleSearchPanel(); });
+      searchPanelEl = document.createElement('div'); searchPanelEl.id = SEARCH_PANEL_ID;
+      searchPanelEl.setAttribute('role', 'region');
+      searchPanelEl.setAttribute('aria-label', 'Busca Tática');
+      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(invAlertEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); stageEl.appendChild(searchBtnEl); stageEl.appendChild(searchPanelEl); frameEl.appendChild(stageEl);
       ctx = canvasEl.getContext('2d'); bindCanvasInputs();
       controlsEl.querySelector('#ts-we-zoom-in').addEventListener('click', () => zoomBy(1.25));
       controlsEl.querySelector('#ts-we-zoom-out').addEventListener('click', () => zoomBy(0.8));
@@ -3679,6 +3891,8 @@
       invAlertEl = document.getElementById(INV_ALERT_ID);
       trackerEl = document.getElementById(TRACKER_ID); arrowEl = document.getElementById(ARROW_ID);
       controlsEl = document.getElementById(CONTROLS_ID);
+      searchBtnEl = document.getElementById(SEARCH_BTN_ID);
+      searchPanelEl = document.getElementById(SEARCH_PANEL_ID);
       if (canvasEl && !ctx) ctx = canvasEl.getContext('2d');
     }
     if (!overlayEl) {
@@ -3687,7 +3901,7 @@
       overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) closeModal(); });
       document.body.appendChild(overlayEl);
     }
-    resizeCanvas(); syncHud(true); syncInvasionAlert(Date.now(), true); updateCastleArrow(); return true;
+    resizeCanvas(); syncHud(true); syncInvasionAlert(Date.now(), true); renderSearchPanel(false); updateCastleArrow(); return true;
   }
 
   function getSpotEnemyPower(spot) {
@@ -3852,6 +4066,7 @@
 
   function openSpotModal(spotId) {
     const spot = getSpotById(spotId); if (!spot) return;
+    if (searchOpen) closeSearchPanel();
     syncEnergy(Date.now());
     initDraftHeroes();
     applyTroopPreset('balanced');
@@ -3860,6 +4075,7 @@
   }
   function openInvasionModal() {
     if (!state.invasion) { showToast('Nenhuma invasão ativa no momento.', 'err'); return; }
+    if (searchOpen) closeSearchPanel();
     syncEnergy(Date.now());
     initDraftHeroes();
     applyTroopPreset('max');
@@ -3867,6 +4083,7 @@
     renderModal(); if (overlayEl) overlayEl.style.display = 'flex';
   }
   function openCastleModal() {
+    if (searchOpen) closeSearchPanel();
     syncEnergy(Date.now());
     activeModal = { kind: 'castle' };
     renderModal(); if (overlayEl) overlayEl.style.display = 'flex';
@@ -4230,7 +4447,11 @@
     document.addEventListener('click', (e) => {
       if (e.target && typeof e.target.closest === 'function' && e.target.closest('.nav-btn[data-tab="world"]')) { setTimeout(handleWorldOpen, 30); }
     }, { passive: true });
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && overlayEl && overlayEl.style.display === 'flex') closeModal(); });
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (overlayEl && overlayEl.style.display === 'flex') closeModal();
+      else if (searchOpen) closeSearchPanel();
+    });
     document.addEventListener('visibilitychange', () => { if (document.hidden) stopLoop(); else if (isWorldTabActive()) handleWorldOpen(); });
 
     syncWorldBodyClass();
@@ -4244,7 +4465,7 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, open: handleWorldOpen, getState: () => state, closeModal,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, open: handleWorldOpen, getState: () => state, closeModal,
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),
     exploreRegion, sfx: SFX,
     getEnergy: () => syncEnergy(Date.now()),
@@ -4255,6 +4476,11 @@
     getGarrisonPower: getGarrisonDefensePower,
     triggerInvasion,
     openInvasion: openInvasionModal,
+    locateSpot: locateSpotById,
+    openSearch: openSearchPanel,
+    closeSearch: closeSearchPanel,
+    getSearchResults: getSearchSpots,
+    getHighlight: () => (searchHighlight ? Object.assign({}, searchHighlight) : null),
     focusWorld: focusOnWorld,
     getCamera: () => ({ x: cam.x, y: cam.y, zoom: cam.zoom }),
     updateArrow: updateCastleArrow,

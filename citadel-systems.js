@@ -17,7 +17,7 @@
 (function () {
   'use strict';
 
-  if (window.TDS_CITADEL_SYS && window.TDS_CITADEL_SYS.__v1) return;
+  if (window.TDS_CITADEL_SYS && window.TDS_CITADEL_SYS.__v2) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const SYS_KEY = 'trono_citadel_systems_v1';
@@ -39,13 +39,13 @@
     gold:  { label: 'Ouro',    icon: '🪙', col: '#fde047' }
   };
 
-  // Posições calibradas para #citadel-map (3:4 mobile 360–412px) sem sobrepor os 10 pinos originais
+  // Posições calibradas sobre assets/cidadela-bg.webp (3:4 mobile 360–412px) sem cobrir o cavaleiro nem outros pinos
   const MAP_ANCHORS = {
-    infantry: { left: 28, top: 47.0 }, // reaproveita o Quartel atual (pin em 28%, 51%)
-    archers:  { left: 28, top: 15.5 }, // área livre superior esquerda (acima da Fazenda)
-    cavalry:  { left: 72, top: 15.5 }, // área livre superior direita (acima da Pedreira)
-    hospital: { left: 50, top: 58.0 }, // praça central livre (abaixo da Fortaleza 34% / acima da Muralha 86%)
-    science:  { left: 72, top: 44.5 }  // balão de progresso sobre a Academia (pin em 72%, 49%)
+    infantry: { left: 28, top: 52.8 }, // rótulo fixo centrado sobre o Quartel nativo (51%), placa cresce p/ cima
+    archers:  { left: 29, top: 15.8 }, // jardim murado livre no topo esquerdo (bem acima de Fazenda e Fortaleza)
+    cavalry:  { left: 71, top: 15.8 }, // colina livre no topo direito (bem acima de Pedreira e Fortaleza)
+    hospital: { left: 50, top: 66.2 }, // deslocado abaixo do cavaleiro no pátio central (entre Forja, Casa Moeda e Muralha)
+    science:  { left: 72, top: 44.2 }  // alinhado de forma limpa sobre o pino Academia (72%, 49%)
   };
 
   // 3 Quartéis Especializados com 3 tiers cada
@@ -776,14 +776,32 @@
   let draftHeal = zeroTroops();
   let uiTimer = null;
   let allowNativeAcademia = false;
+  let allowNativeQuartel = false;
 
   function injectStyles() {
     if (document.getElementById(STYLE_ID)) return;
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = `
+      /* Remove rótulo duplicado do Quartel nativo (substituído pelo marcador unificado Infantaria Nv. X) */
+      #citadel-map .map-pin[data-building="quartel"] { opacity: 0 !important; pointer-events: none !important; }
       #${LAYER_ID} { position: absolute; inset: 0; z-index: 24; pointer-events: none; overflow: hidden; }
       .ts-cs-anchor { position: absolute; transform: translate(-50%, -100%); pointer-events: none; }
+      .ts-cs-anchor.center { transform: translate(-50%, -50%); }
+      .ts-cs-bstack { display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: none; }
+      .ts-cs-blabel {
+        pointer-events: auto; display: inline-flex; align-items: center; gap: 3px;
+        padding: 2.5px 6px 2.5px 4px; border-radius: 999px; cursor: pointer; white-space: nowrap;
+        font: 800 8.8px/1 'Inter', system-ui, -apple-system, sans-serif; color: #f8fafc;
+        border: 1.3px solid rgba(234,198,92,0.78); touch-action: manipulation;
+        background: linear-gradient(180deg, rgba(16,25,44,0.95), rgba(9,14,24,0.97));
+        box-shadow: 0 3px 10px rgba(0,0,0,0.68);
+      }
+      .ts-cs-blabel.infantry { border-color: #60a5fa; color: #dbeafe; }
+      .ts-cs-blabel.archers  { border-color: #4ade80; color: #dcfce7; }
+      .ts-cs-blabel.cavalry  { border-color: #fde047; color: #fef9c3; }
+      .ts-cs-blabel svg { width: 12px; height: 12px; flex-shrink: 0; display: block; }
+      .ts-cs-blv { color: #fde68a; font-weight: 800; font-size: 8.2px; }
       .ts-cs-pin {
         pointer-events: auto; position: relative; display: inline-flex; align-items: center; gap: 3px;
         padding: 3px 6px 3px 4px; border-radius: 999px; cursor: pointer; white-space: nowrap;
@@ -792,10 +810,12 @@
         background: linear-gradient(180deg, rgba(17,27,46,0.95), rgba(9,14,24,0.97));
         box-shadow: 0 4px 12px rgba(0,0,0,0.65);
       }
+      .ts-cs-pin.mini { padding: 2px 6px; font-size: 8px; border-width: 1.2px; }
       .ts-cs-pin::after {
         content: ''; position: absolute; left: 50%; bottom: -5px; transform: translateX(-50%);
         border: 4px solid transparent; border-top-color: currentColor; opacity: 0.7;
       }
+      .ts-cs-pin.mini::after { display: none; }
       .ts-cs-pin svg { width: 14px; height: 14px; flex-shrink: 0; display: block; }
       .ts-cs-pin.infantry { border-color: #60a5fa; color: #dbeafe; }
       .ts-cs-pin.archers  { border-color: #4ade80; color: #dcfce7; }
@@ -805,7 +825,8 @@
         background: linear-gradient(180deg, rgba(153,27,27,0.96), rgba(69,10,10,0.98));
         border-color: #fde047; animation: tsCsPulse 1.15s ease-in-out infinite alternate;
       }
-      .ts-cs-pin.science { border-color: #38bdf8; color: #e0f2fe; }
+      .ts-cs-pin.science { border-color: #38bdf8; color: #e0f2fe; padding: 2.5px 7px 2.5px 5px; font-size: 8.6px; }
+      .ts-cs-pin.science svg { width: 13px; height: 13px; }
       .ts-cs-pin.ready {
         background: linear-gradient(180deg, #22c55e, #15803d); border-color: #bbf7d0; color: #ecfdf5;
         animation: tsCsPulse 0.9s ease-in-out infinite alternate;
@@ -816,23 +837,23 @@
       }
       .ts-cs-plaque {
         pointer-events: auto; position: relative; display: flex; align-items: center; gap: 4px;
-        min-width: 88px; max-width: 112px; padding: 3px 6px 4px 4px; border-radius: 9px;
+        min-width: 82px; max-width: 100px; padding: 3px 5px 3px 4px; border-radius: 8px;
         border: 1.5px solid rgba(234,198,92,0.88); cursor: pointer;
-        background: linear-gradient(180deg, rgba(15,23,42,0.95), rgba(8,12,22,0.98));
-        box-shadow: 0 5px 14px rgba(0,0,0,0.72); color: #f8fafc;
+        background: linear-gradient(180deg, rgba(15,23,42,0.96), rgba(8,12,22,0.98));
+        box-shadow: 0 5px 14px rgba(0,0,0,0.74); color: #f8fafc;
       }
       .ts-cs-plaque.hospital { border-color: #f87171; }
       .ts-cs-plaque.science  { border-color: #38bdf8; }
-      .ts-cs-ava { position: relative; width: 22px; height: 22px; flex-shrink: 0; }
+      .ts-cs-ava { position: relative; width: 20px; height: 20px; flex-shrink: 0; }
       .ts-cs-ava svg { width: 100%; height: 100%; display: block; }
       .ts-cs-tier {
-        position: absolute; right: -3px; bottom: -2px; min-width: 11px; height: 10px; padding: 0 2px;
+        position: absolute; right: -3px; bottom: -2px; min-width: 10px; height: 9px; padding: 0 1.5px;
         border-radius: 3px; background: #090d16; border: 1px solid #fde047; color: #fef08a;
-        font: 800 6.8px/1 'Inter', system-ui, sans-serif; display: grid; place-items: center;
+        font: 800 6.5px/1 'Inter', system-ui, sans-serif; display: grid; place-items: center;
       }
       .ts-cs-pinfo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-      .ts-cs-ptimer { font: 800 8.8px/1 'Inter', system-ui, sans-serif; color: #fef3c7; font-variant-numeric: tabular-nums; white-space: nowrap; }
-      .ts-cs-pbar { width: 100%; height: 3.5px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
+      .ts-cs-ptimer { font: 800 8.2px/1 'Inter', system-ui, sans-serif; color: #fef3c7; font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .ts-cs-pbar { width: 100%; height: 3px; border-radius: 999px; background: rgba(255,255,255,0.16); overflow: hidden; }
       .ts-cs-pfill { height: 100%; background: linear-gradient(90deg, #eab308, #4ade80); }
       .ts-cs-badge {
         padding: 1px 4px; border-radius: 999px; background: #dc2626; color: #fff;
@@ -1010,39 +1031,54 @@
       const bState = state.barracks[cat];
       const bDef = BARRACKS_DEFS[cat];
       const q = bState.queue;
+      const fullLabel = bDef.short + ' Nv. ' + bState.level;
+      const fixedLabelHtml =
+        '<button type="button" class="ts-cs-blabel ' + cat + '" data-cs-open="b:' + cat + '" aria-label="' + bDef.title + '">' +
+          SVGS[cat] + '<span>' + bDef.short + '</span><span class="ts-cs-blv">Nv.' + bState.level + '</span>' +
+        '</button>';
       if (!q) {
         const sig = 'idle|' + bState.level;
         if (force || lastSig[cat] !== sig) {
           lastSig[cat] = sig;
-          const lbl = cat === 'infantry' ? 'Infant.' : (cat === 'archers' ? 'Arq.' : 'Caval.');
-          anc.innerHTML =
-            '<button type="button" class="ts-cs-pin ' + cat + '" data-cs-open="b:' + cat + '" aria-label="' + bDef.title + '">' +
-              SVGS[cat] + '<span>' + lbl + '</span><span class="ts-cs-lv">' + bState.level + '</span>' +
-            '</button>';
-          anc.querySelector('button').addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); openBarracks(cat); });
+          const topHtml = cat === 'infantry'
+            ? '' // unificado: um único marcador clicável limpo no local do Quartel
+            : '<button type="button" class="ts-cs-pin mini ' + cat + '" data-cs-open="b:' + cat + '" aria-label="Treinar ' + bDef.short + '">Treinar</button>';
+          anc.innerHTML = '<div class="ts-cs-bstack">' + topHtml + fixedLabelHtml + '</div>';
+          anc.querySelectorAll('button').forEach((btn) => {
+            btn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); openBarracks(cat); });
+          });
         }
       } else if (now >= q.endsAt) {
-        const sig = 'ready|' + q.unitId + '|' + q.qty;
+        const sig = 'ready|' + q.unitId + '|' + q.qty + '|' + bState.level;
         if (force || lastSig[cat] !== sig) {
           lastSig[cat] = sig;
           anc.innerHTML =
-            '<button type="button" class="ts-cs-pin ready" data-cs-claim="b:' + cat + '" aria-label="Resgatar ' + q.qty + ' ' + q.name + '">' +
-              SVGS[cat] + '<span>Pronto! +' + q.qty + '</span>' +
-            '</button>';
-          anc.querySelector('button').addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); claimTraining(cat); });
+            '<div class="ts-cs-bstack">' +
+              '<button type="button" class="ts-cs-pin mini ready" data-cs-claim="b:' + cat + '" aria-label="Resgatar ' + q.qty + ' ' + q.name + '">Pronto! +' + q.qty + '</button>' +
+              fixedLabelHtml +
+            '</div>';
+          const claimBtn = anc.querySelector('[data-cs-claim]');
+          if (claimBtn) claimBtn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); claimTraining(cat); });
+          const openBtn = anc.querySelector('[data-cs-open]');
+          if (openBtn) openBtn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); openBarracks(cat); });
         }
       } else {
         const pct = Math.max(0, Math.min(100, ((now - q.startedAt) / Math.max(1, q.durationMs)) * 100));
-        const mode = 'run|' + q.unitId + '|' + q.qty;
+        const mode = 'run|' + q.unitId + '|' + q.qty + '|' + bState.level;
         if (force || lastSig[cat] !== mode) {
           lastSig[cat] = mode;
           anc.innerHTML =
-            '<button type="button" class="ts-cs-plaque" data-cs-open="b:' + cat + '" aria-label="' + bDef.title + ' em treino">' +
-              '<span class="ts-cs-ava">' + SVGS[cat] + '<span class="ts-cs-tier">' + q.tierRoman + '</span></span>' +
-              '<span class="ts-cs-pinfo"><span class="ts-cs-ptimer" id="ts-cs-t-' + cat + '">' + formatClock(q.endsAt - now) + '</span>' +
-              '<span class="ts-cs-pbar"><span class="ts-cs-pfill" id="ts-cs-f-' + cat + '" style="width:' + pct.toFixed(1) + '%;"></span></span></span>' +
-            '</button>';
-          anc.querySelector('button').addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); openBarracks(cat); });
+            '<div class="ts-cs-bstack">' +
+              '<button type="button" class="ts-cs-plaque" data-cs-open="b:' + cat + '" aria-label="' + fullLabel + ' em treino">' +
+                '<span class="ts-cs-ava">' + SVGS[cat] + '<span class="ts-cs-tier">' + q.tierRoman + '</span></span>' +
+                '<span class="ts-cs-pinfo"><span class="ts-cs-ptimer" id="ts-cs-t-' + cat + '">' + formatClock(q.endsAt - now) + '</span>' +
+                '<span class="ts-cs-pbar"><span class="ts-cs-pfill" id="ts-cs-f-' + cat + '" style="width:' + pct.toFixed(1) + '%;"></span></span></span>' +
+              '</button>' +
+              fixedLabelHtml +
+            '</div>';
+          anc.querySelectorAll('button').forEach((btn) => {
+            btn.addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); openBarracks(cat); });
+          });
         } else {
           const tEl = anc.querySelector('#ts-cs-t-' + cat);
           const fEl = anc.querySelector('#ts-cs-f-' + cat);
@@ -1217,8 +1253,10 @@
             ? '<button type="button" class="ts-cs-btn green" id="ts-cs-b-claim">Resgatar +' + q.qty + ' ' + esc(q.name) + '</button>'
             : '<button type="button" class="ts-cs-btn red" id="ts-cs-b-cancel">Cancelar Treino (100% reembolso)</button>') +
           '<p class="ts-cs-note">As 3 filas (Infantaria, Arqueiros e Cavalaria) treinam simultaneamente!</p>' +
+          (cat === 'infantry' ? '<button type="button" class="ts-cs-btn ghost" id="ts-cs-quartel-native">🏛️ Upgrade Quartel (Prédio nativo)</button>' : '') +
         '</div>';
       wireBarracksCommon();
+      wireNativeQuartelBtn();
       const cl = cardEl.querySelector('#ts-cs-b-claim'); if (cl) cl.addEventListener('click', () => { claimTraining(cat); renderModal(); });
       const cn = cardEl.querySelector('#ts-cs-b-cancel'); if (cn) cn.addEventListener('click', () => { cancelTraining(cat); renderModal(); });
       return;
@@ -1269,6 +1307,7 @@
           '<div class="ts-cs-costs">' + costChipsHtml(upCost) + '</div>' +
           '<button type="button" class="ts-cs-btn ghost" id="ts-cs-b-up"' + (canAfford(upCost) ? '' : ' disabled') + '>Evoluir para Nv.' + (bState.level + 1) + '</button>' +
         '</div>' +
+        (cat === 'infantry' ? '<button type="button" class="ts-cs-btn ghost" id="ts-cs-quartel-native">🏛️ Upgrade Quartel (Prédio nativo)</button>' : '') +
       '</div>';
 
     wireBarracksCommon();
@@ -1284,6 +1323,19 @@
     if (st) st.addEventListener('click', () => { const r = startTraining(cat, d.tier, d.qty); if (r.ok) renderModal(); else showToast(r.msg, 'err'); });
     const up = cardEl.querySelector('#ts-cs-b-up');
     if (up) up.addEventListener('click', () => { if (upgradeBarracks(cat)) renderModal(); });
+    wireNativeQuartelBtn();
+  }
+
+  function wireNativeQuartelBtn() {
+    const qNat = cardEl && cardEl.querySelector('#ts-cs-quartel-native');
+    if (qNat) qNat.addEventListener('click', () => {
+      closeModal();
+      const pin = document.querySelector('#citadel-map .map-pin[data-building="quartel"]');
+      if (pin && typeof pin.click === 'function') {
+        allowNativeQuartel = true;
+        try { pin.click(); } finally { allowNativeQuartel = false; }
+      }
+    });
   }
 
   function wireBarracksCommon() {
@@ -1528,6 +1580,7 @@
 
   window.TDS_CITADEL_SYS = {
     __v1: true,
+    __v2: true,
     managedBarracks: true,
     getState: () => state,
     getBonuses,

@@ -662,13 +662,19 @@
     addWorldLoot('gold', goldAmt);
     addWorldLoot(resKey, resAmt);
     saveState();
+    let scalesGot = 0;
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.addDragonScales === 'function') {
+        scalesGot = window.TDS_TRIO.addDragonScales(Math.random() < 0.35 ? 2 : 1, '');
+      }
+    } catch (_) {}
     const rm = RES_LABELS[resKey] || RES_LABELS.gold;
-    const msg = '🎁 Baú aberto: 🪙+' + formatNum(goldAmt) + ' e ' + rm.icon + '+' + formatNum(resAmt) + ' (no saque pendente)!';
+    const msg = '🎁 Baú aberto: 🪙+' + formatNum(goldAmt) + ', ' + rm.icon + '+' + formatNum(resAmt) + (scalesGot > 0 ? (' e 💠+' + scalesGot + ' Escama' + (scalesGot > 1 ? 's' : '')) : '') + '!';
     notify(msg, 'win');
     updateEventBadgeDot();
     refreshEventsCard();
     if (journalTabActive) renderJournalIntoActiveCard();
-    return { gold: goldAmt, resKey, resAmt };
+    return { gold: goldAmt, resKey, resAmt, scales: scalesGot };
   }
 
   // =========================================================
@@ -763,12 +769,22 @@
 
     if (rewards.gold > 0) addWorldLoot('gold', rewards.gold);
     if (rewards.amt > 0) addWorldLoot(def.milestoneRes, rewards.amt);
+    let scalesDrop = 0;
+    if (spotId === 'mob_dragon' && isPlayer) {
+      scalesDrop = 1 + (rewards.milestonesHit.length * 2) + (rewards.killed ? 4 : 0);
+      try {
+        if (window.TDS_TRIO && typeof window.TDS_TRIO.addDragonScales === 'function') {
+          window.TDS_TRIO.addDragonScales(scalesDrop, '');
+        }
+      } catch (_) {}
+      rewards.scales = scalesDrop;
+    }
     saveState();
 
     if (rewards.killed) {
-      notify('👑 ' + def.name + ' ABATIDO! +' + formatNum(rewards.gold) + ' Ouro + 🎁 ' + rewards.chests + ' Baú!', 'win');
+      notify('👑 ' + def.name + ' ABATIDO! +' + formatNum(rewards.gold) + ' Ouro + 🎁 ' + rewards.chests + ' Baú' + (scalesDrop > 0 ? (' + 💠' + scalesDrop + ' Escamas') : '') + '!', 'win');
     } else if (rewards.milestonesHit.length > 0) {
-      notify('🎯 Fase ' + rewards.milestonesHit.join('%/') + '% de ' + def.name + '! +' + formatNum(rewards.gold) + ' Ouro.', 'win');
+      notify('🎯 Fase ' + rewards.milestonesHit.join('%/') + '% de ' + def.name + '! +' + formatNum(rewards.gold) + ' Ouro' + (scalesDrop > 0 ? (' • 💠+' + scalesDrop + ' Escamas') : '') + '.', 'win');
     }
     updateAllianceBadgeDot();
     refreshAllianceCard();
@@ -840,7 +856,13 @@
     const now = Date.now();
     r.resolved = true;
 
-    const pDmg = Math.max(120, Math.round(r.playerPower * 0.85));
+    let dragonMult = 1;
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.getDragonInfo === 'function') {
+        dragonMult = Number(window.TDS_TRIO.getDragonInfo().rallyDmgMult) || 1;
+      }
+    } catch (_) {}
+    const pDmg = Math.max(120, Math.round(r.playerPower * 0.85 * dragonMult));
     let totalDmg = pDmg;
     let lastRes = applyBossDamage(spotId, pDmg, r.playerName, { isSim: false });
     const allyNames = [];
@@ -857,6 +879,13 @@
     b.rally = null;
     saveState();
 
+    let rallyScales = 0;
+    try {
+      if (window.TDS_TRIO && typeof window.TDS_TRIO.addDragonScales === 'function') {
+        rallyScales = window.TDS_TRIO.addDragonScales(2, '');
+      }
+    } catch (_) {}
+
     const rew = (lastRes && lastRes.rewards) ? lastRes.rewards : { gold: 0, amt: 0, chests: 0, killed: false };
     recordJournal({
       type: 'rally',
@@ -868,16 +897,16 @@
       heroes: [],
       heroNames: [],
       comboLabel: allyNames.length + ' aliados',
-      bonusText: 'Dano total ' + formatNum(totalDmg) + ' (você: ' + formatNum(pDmg) + ')',
+      bonusText: 'Dano total ' + formatNum(totalDmg) + ' (você: ' + formatNum(pDmg) + (dragonMult > 1 ? (' • Dragão +' + Math.round((dragonMult - 1) * 100) + '%') : '') + ')',
       loot: { gold: rew.gold || 0, [def.milestoneRes]: rew.amt || 0 },
       chests: rew.chests || 0,
       xp: 0,
       wounded: 0,
       overflow: 0,
-      note: rew.killed ? 'Chefe abatido pelo Rally!' : 'Chefe em ' + Math.round((b.hp / Math.max(1, b.maxHp)) * 100) + '% HP.'
+      note: (rew.killed ? 'Chefe abatido pelo Rally!' : ('Chefe em ' + Math.round((b.hp / Math.max(1, b.maxHp)) * 100) + '% HP.')) + (rallyScales > 0 ? (' 💠+' + rallyScales + ' Escamas') : '')
     });
 
-    notify('⚔️ Rally atingiu ' + def.name + ' (' + formatNum(totalDmg) + ' dano total)!', 'win');
+    notify('⚔️ Rally atingiu ' + def.name + ' (' + formatNum(totalDmg) + ' dano' + (rallyScales > 0 ? (' • 💠+' + rallyScales + ' Escamas') : '') + ')!', 'win');
     updateAllianceBadgeDot();
     refreshAllianceCard();
     return { totalDmg, playerDmg: pDmg, allies: allyNames, killed: !!rew.killed };

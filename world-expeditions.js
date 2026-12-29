@@ -1,23 +1,20 @@
-/* Trono de Sangue — Motor 2D/2.5D HTML5 Canvas v5 (world-expeditions.js)
+/* Trono de Sangue — Motor 2D/2.5D HTML5 Canvas v6 (world-expeditions.js)
  * 100% isolado: não altera game.js, extras.js, index.html ou outros scripts.
  *
- * Novidades v5:
- * - Iluminação 2.5D consistente (luz do Noroeste -> sombras projetadas longas a Sudeste).
- * - Castelo detalhado (muralhas com chanfro, ameias, 4 torres com profundidade, 3 bandeiras e portão iluminado).
- * - Covil do Dragão com reflexo pulsante de lava nas rochas, esqueleto carbonizado e fumaça vulcânica.
- * - Acampamentos ricos (tendas detalhadas, fumaça subindo das fogueiras, guardas ociosos).
- * - Atmosfera: bando de 2–3 pássaros cruzando o céu, reflexos cintilantes no rio e neblina/vinheta nas bordas.
- * - Pelotão mais nítido (capas ondulantes, brilho metálico em escudos/lanças, estandarte e poeira suave).
- * - Combate cinematográfico: flechas em arco com sombra, cortes luminosos duplos, ondas de impacto,
- *   baforada densa de fogo + fumaça do Dragão e números de dano maiores com borda escura.
- * - Áudio procedural offline (Web Audio API, respeita o botão de mudo do jogo): corneta, aço, rugido e moedas.
- * - Mais altura útil para o Mapa 2D e reposicionamento automático dos botões flutuantes
- *   (Online, Eventos, Ranking, Aliança) em faixa compacta na aba Mundo para não cobrir o mapa.
+ * Novidades v6:
+ * - Tela de Seleção de Marcha completa (estilo SLG mobile):
+ *   1) Cartão de Alvo (Poder Recomendado, Saque Possível, Custo de Energia e botão "Preparar Marcha").
+ *   2) Energia do Comandante no HUD (100/100) com regeneração automática salva no localStorage.
+ *   3) 2 slots de Heróis / Comandantes (Sir Alaric, Lyra, Kael, Bram) com bônus reais.
+ *   4) Composição de tropas por tipo (Infantaria, Arqueiros, Cavalaria) + presets Equilibrada / Máximo / Limpar.
+ *   5) Indicador tático ao vivo (Vitória Fácil / Combate Equilibrado / Derrota Provável), tempo de viagem
+ *      real pelos waypoints (com bônus de velocidade) e capacidade de carga.
+ * - Mantém intactos o motor 2D/2.5D Canvas v5, VFX, áudio Web Audio API e localStorage (trono_mundo_exp_v2).
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v5) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v6) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -46,6 +43,8 @@
   const MAX_MARCHES = 2;
   const MAX_PENDING = 5000000;
   const WALK_SPEED_PX_S = 168;
+  const ENERGY_MAX = 100;
+  const ENERGY_REGEN_MS = 18000; // +1 energia a cada 18s (salvo no localStorage)
   const MAX_PARTICLES = 210;
   const MAX_SMOKE = 95;
   const MAX_FLOATS = 38;
@@ -56,6 +55,39 @@
   const MAX_FLAMES = 78;
 
   const origSetItem = Storage.prototype.setItem;
+
+  const TROOP_META = [
+    { id: 'infantry', name: 'Infantaria', icon: '🛡️', power: 14, carry: 14, color: '#93c5fd' },
+    { id: 'archers',  name: 'Arqueiros',  icon: '🏹', power: 22, carry: 11, color: '#86efac' },
+    { id: 'cavalry',  name: 'Cavalaria',  icon: '🐎', power: 36, carry: 16, color: '#fde047' }
+  ];
+
+  const HEROES = [
+    {
+      id: 'alaric', name: 'Sir Alaric', icon: '🛡️', color: '#60a5fa', role: 'Guardião',
+      shortBonus: 'Inf. +15%',
+      desc: '+15% Poder de Infantaria na marcha.',
+      infMult: 0.15, arcMult: 0, cavMult: 0, speedMult: 0, loadMult: 0
+    },
+    {
+      id: 'lyra', name: 'Lyra', icon: '🏹', color: '#4ade80', role: 'Caçadora',
+      shortBonus: 'Arq. +15%',
+      desc: '+15% Poder de Arqueiros na marcha.',
+      infMult: 0, arcMult: 0.15, cavMult: 0, speedMult: 0, loadMult: 0
+    },
+    {
+      id: 'kael', name: 'Kael', icon: '🐎', color: '#facc15', role: 'Cavaleiro',
+      shortBonus: 'Cav./Vel. +20%',
+      desc: '+20% Cavalaria e +20% Velocidade de marcha.',
+      infMult: 0, arcMult: 0, cavMult: 0.20, speedMult: 0.20, loadMult: 0
+    },
+    {
+      id: 'bram', name: 'Bram', icon: '🎒', color: '#fb923c', role: 'Intendente',
+      shortBonus: 'Carga +20%',
+      desc: '+20% Capacidade de Carga e Coleta.',
+      infMult: 0, arcMult: 0, cavMult: 0, speedMult: 0, loadMult: 0.20
+    }
+  ];
 
   const RES_LABELS = {
     food:  { name: 'Comida',  icon: '🌾', color: '#facc15' },
@@ -127,9 +159,18 @@
     return { x: a.x + dx * t, y: a.y + dy * t, tx: dx * inv, ty: dy * inv };
   }
 
-  function routeTravelMs(spotId) {
+  function routeTravelMs(spotId, speedMult) {
     const poly = ROUTE_CACHE[spotId];
-    return Math.round(Math.max(3200, Math.min(6800, ((poly ? poly.total : 600) / WALK_SPEED_PX_S) * 1000)));
+    const spd = Math.max(0.5, Number(speedMult) || 1);
+    return Math.round(Math.max(2400, Math.min(7600, ((poly ? poly.total : 600) / (WALK_SPEED_PX_S * spd)) * 1000)));
+  }
+
+  function formatClockHMS(sec) {
+    const s = Math.max(0, Math.ceil(sec));
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    const r = s % 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
   }
 
   // Runtime
@@ -139,8 +180,9 @@
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
   let viewW = 360, viewH = 500, dpr = 1;
-  let activeModal = null, selectedGuards = 1, nextSeq = 1, lastHudSig = '';
+  let activeModal = null, nextSeq = 1, lastHudSig = '';
   let explorePulse = 0, hasCenteredInitial = false;
+  let draft = { troops: { infantry: 0, archers: 0, cavalry: 0 }, heroes: ['alaric', 'lyra'], pickerSlot: -1, preset: 'balanced' };
 
   const cam = {
     x: CASTLE_POS.x + 80, y: CASTLE_POS.y - 120, zoom: 0.66, minZoom: 0.42, maxZoom: 1.85,
@@ -417,6 +459,65 @@
     const t = state && state.respawns && state.respawns[id];
     return (typeof t === 'number' && Number.isFinite(t)) ? t : 0;
   }
+  function getHeroById(id) {
+    for (let i = 0; i < HEROES.length; i++) if (HEROES[i].id === id) return HEROES[i];
+    return null;
+  }
+
+  function getEnergyCost(spot) {
+    if (!spot) return 10;
+    if (spot.kind === 'resource') return getSpotLevel(spot) >= 3 ? 10 : 8;
+    if (spot.isBoss) return 30;
+    return spot.id === 'mob_east' ? 20 : 15;
+  }
+
+  function syncEnergy(now) {
+    if (!state) return ENERGY_MAX;
+    const t = Number.isFinite(now) ? now : Date.now();
+    let e = safeInt(state.energy, ENERGY_MAX, 0, ENERGY_MAX);
+    let upd = Number(state.energyUpdatedAt);
+    if (!Number.isFinite(upd) || upd <= 0 || upd > t) {
+      state.energy = e;
+      state.energyUpdatedAt = t;
+      return e;
+    }
+    if (e >= ENERGY_MAX) {
+      state.energy = ENERGY_MAX;
+      state.energyUpdatedAt = t;
+      return ENERGY_MAX;
+    }
+    const gained = Math.floor((t - upd) / ENERGY_REGEN_MS);
+    if (gained > 0) {
+      e = Math.min(ENERGY_MAX, e + gained);
+      state.energy = e;
+      state.energyUpdatedAt = e >= ENERGY_MAX ? t : (upd + gained * ENERGY_REGEN_MS);
+    }
+    return e;
+  }
+
+  function getEnergyNextSec(now) {
+    const t = Number.isFinite(now) ? now : Date.now();
+    const cur = syncEnergy(t);
+    if (cur >= ENERGY_MAX) return 0;
+    const elapsed = Math.max(0, t - (Number(state.energyUpdatedAt) || t));
+    return Math.max(1, Math.ceil((ENERGY_REGEN_MS - elapsed) / 1000));
+  }
+
+  function getTroopsByType() {
+    const save = readGameSave();
+    if (save && save.troops && typeof save.troops === 'object') {
+      return {
+        infantry: safeInt(save.troops.infantry, 0, 0),
+        archers: safeInt(save.troops.archers, 0, 0),
+        cavalry: safeInt(save.troops.cavalry, 0, 0)
+      };
+    }
+    const total = getTotalTroops();
+    const inf = Math.round(total * 0.5);
+    const arc = Math.round(total * 0.35);
+    return { infantry: inf, archers: arc, cavalry: Math.max(0, total - inf - arc) };
+  }
+
   function getTotalTroops() {
     const save = readGameSave();
     if (save && save.troops && typeof save.troops === 'object') {
@@ -429,28 +530,106 @@
     }
     return 15;
   }
-  function getBusyGuards() {
-    let used = 0;
+
+  function getBusyTroopsByType() {
+    const used = { infantry: 0, archers: 0, cavalry: 0 };
     for (let i = 0; i < state.marches.length; i++) {
-      if (state.marches[i].type === 'gather') used += safeInt(state.marches[i].guards, 0, 0);
+      const m = state.marches[i];
+      if (m.troops && typeof m.troops === 'object') {
+        used.infantry += safeInt(m.troops.infantry, 0, 0);
+        used.archers += safeInt(m.troops.archers, 0, 0);
+        used.cavalry += safeInt(m.troops.cavalry, 0, 0);
+      } else if (m.type === 'gather') {
+        const g = safeInt(m.guards, 0, 0);
+        used.infantry += g;
+      }
     }
     return used;
   }
-  const getAvailableGuards = () => Math.max(0, getTotalTroops() - getBusyGuards());
+
+  function getFreeTroopsByType() {
+    const tot = getTroopsByType();
+    const busy = getBusyTroopsByType();
+    return {
+      infantry: Math.max(0, tot.infantry - busy.infantry),
+      archers: Math.max(0, tot.archers - busy.archers),
+      cavalry: Math.max(0, tot.cavalry - busy.cavalry)
+    };
+  }
+
+  function getBusyGuards() {
+    const b = getBusyTroopsByType();
+    return b.infantry + b.archers + b.cavalry;
+  }
+  const getAvailableGuards = () => {
+    const f = getFreeTroopsByType();
+    return f.infantry + f.archers + f.cavalry;
+  };
+
+  function getKingTechMult() {
+    const save = readGameSave();
+    const forgeLv = save && save.levels ? safeInt(save.levels.forja, 1, 1) : 1;
+    const tactLv = save && save.techs ? safeInt(save.techs.tactics, 0, 0) : 0;
+    return (1 + forgeLv * 0.05) * (1 + tactLv * 0.1) * getLiveOpsMult('ataque_bonus');
+  }
+
+  function getHeroBonusSummary(heroIds) {
+    const out = { infMult: 1, arcMult: 1, cavMult: 1, speedMult: 1, loadMult: 1, names: [] };
+    const seen = Object.create(null);
+    const list = Array.isArray(heroIds) ? heroIds : [];
+    for (let i = 0; i < Math.min(2, list.length); i++) {
+      const h = getHeroById(list[i]);
+      if (!h || seen[h.id]) continue;
+      seen[h.id] = true;
+      out.infMult += h.infMult || 0;
+      out.arcMult += h.arcMult || 0;
+      out.cavMult += h.cavMult || 0;
+      out.speedMult += h.speedMult || 0;
+      out.loadMult += h.loadMult || 0;
+      out.names.push(h.name);
+    }
+    return out;
+  }
+
+  function computeMarchStats(troopsObj, heroIds, spot) {
+    const inf = safeInt(troopsObj && troopsObj.infantry, 0, 0);
+    const arc = safeInt(troopsObj && troopsObj.archers, 0, 0);
+    const cav = safeInt(troopsObj && troopsObj.cavalry, 0, 0);
+    const count = inf + arc + cav;
+    const techMult = getKingTechMult();
+    const hb = getHeroBonusSummary(heroIds);
+    const infPow = inf * 14 * hb.infMult;
+    const arcPow = arc * 22 * hb.arcMult;
+    const cavPow = cav * 36 * hb.cavMult;
+    const power = count > 0 ? Math.round((infPow + arcPow + cavPow) * techMult) : 0;
+    const carryRaw = inf * 14 + arc * 11 + cav * 16;
+    const carryCap = Math.round(carryRaw * hb.loadMult);
+    const speedMult = hb.speedMult;
+    const travelMs = spot ? routeTravelMs(spot.id, speedMult) : routeTravelMs('res_wood', speedMult);
+    const liveLootMult = getLiveOpsMult('saque_dobro');
+    const gatherYield = spot && spot.kind === 'resource'
+      ? (count > 0 ? Math.round(Math.min(getSpotStock(spot), Math.max(20, carryCap)) * liveLootMult) : 0)
+      : 0;
+    return { inf, arc, cav, count, power, carryCap, speedMult, travelMs, gatherYield, heroBonus: hb };
+  }
+
+  function getTacticalBadge(playerPow, enemyPow) {
+    const ratio = playerPow / Math.max(1, enemyPow);
+    if (ratio >= 1.05) return { cls: 'win', icon: '🟢', label: 'Vitória Fácil', ratio };
+    if (ratio >= 0.78) return { cls: 'even', icon: '🟡', label: 'Combate Equilibrado', ratio };
+    return { cls: 'lose', icon: '🔴', label: 'Derrota Provável / Difícil', ratio };
+  }
 
   function getPlayerAttackPower() {
     const dom = document.getElementById('world-atk');
     let base = dom ? safeInt((dom.textContent || '').replace(/[^\d]/g, ''), 0, 0) : 0;
     if (base <= 0) {
-      const save = readGameSave();
-      if (save && save.troops) {
-        const raw = safeInt(save.troops.infantry, 0, 0) * 14 + safeInt(save.troops.archers, 0, 0) * 22 + safeInt(save.troops.cavalry, 0, 0) * 36;
-        const forgeLv = save.levels ? safeInt(save.levels.forja, 1, 1) : 1;
-        const tactLv = save.techs ? safeInt(save.techs.tactics, 0, 0) : 0;
-        base = Math.round(raw * (1 + forgeLv * 0.05) * (1 + tactLv * 0.1));
-      } else { base = 260; }
+      const t = getTroopsByType();
+      base = Math.round((t.infantry * 14 + t.archers * 22 + t.cavalry * 36) * getKingTechMult());
+    } else {
+      base = Math.round(base * getLiveOpsMult('ataque_bonus'));
     }
-    return Math.max(0, Math.round(base * getLiveOpsMult('ataque_bonus')));
+    return Math.max(0, base);
   }
 
   function computeGatherYield(spot, guards) {
@@ -478,7 +657,8 @@
 
   function normalizeMarch(m) {
     const spot = getSpotById(m.spotId);
-    const travelMs = routeTravelMs(m.spotId);
+    const speedMult = Number.isFinite(Number(m.speedMult)) && Number(m.speedMult) >= 1 ? Number(m.speedMult) : 1;
+    const travelMs = routeTravelMs(m.spotId, speedMult);
     const startedAt = Number(m.startedAt) || Date.now();
     const legacyEnd = Number(m.endsAt) || (startedAt + travelMs + 10000);
     let arriveAt = Number(m.arriveAt), actionEndsAt = Number(m.actionEndsAt), returnEndsAt = Number(m.returnEndsAt);
@@ -498,18 +678,30 @@
       const ratio = pPow / Math.max(1, ePow);
       won = ratio >= 0.82 || (ratio >= 0.56 && ((safeInt(m.combatSeed, startedAt, 1) % 1000) / 1000) < ratio * 0.9);
     }
+    const troops = (m.troops && typeof m.troops === 'object')
+      ? {
+          infantry: safeInt(m.troops.infantry, 0, 0),
+          archers: safeInt(m.troops.archers, 0, 0),
+          cavalry: safeInt(m.troops.cavalry, 0, 0)
+        }
+      : null;
+    const heroes = Array.isArray(m.heroes) ? m.heroes.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
     return Object.assign({}, m, {
       startedAt, arriveAt, actionEndsAt, returnEndsAt, endsAt: returnEndsAt,
       playerPower: pPow, enemyPower: ePow, combatSeed: safeInt(m.combatSeed, (startedAt % 999983) + 17, 1),
-      resolved: !!m.resolved, won
+      resolved: !!m.resolved, won, speedMult, troops, heroes,
+      energyCost: safeInt(m.energyCost, 0, 0, ENERGY_MAX),
+      carryCap: safeInt(m.carryCap, 0, 0)
     });
   }
 
   function defaultState() {
     return {
-      version: 5, marches: [], spotStocks: {}, exploreBonus: {}, respawns: {},
+      version: 6, marches: [], spotStocks: {}, exploreBonus: {}, respawns: {},
       pendingLoot: { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 },
-      stats: { gathers: 0, raidsWon: 0, explores: 0 }, lastExploreAt: 0
+      stats: { gathers: 0, raidsWon: 0, explores: 0 }, lastExploreAt: 0,
+      energy: ENERGY_MAX, energyUpdatedAt: Date.now(),
+      lastHeroes: ['alaric', 'lyra']
     };
   }
 
@@ -528,6 +720,12 @@
       base.exploreBonus = (loaded.exploreBonus && typeof loaded.exploreBonus === 'object') ? loaded.exploreBonus : {};
       base.respawns = (loaded.respawns && typeof loaded.respawns === 'object') ? loaded.respawns : {};
       base.lastExploreAt = safeInt(loaded.lastExploreAt, 0, 0);
+      base.energy = safeInt(loaded.energy, ENERGY_MAX, 0, ENERGY_MAX);
+      base.energyUpdatedAt = Number(loaded.energyUpdatedAt) || Date.now();
+      base.lastHeroes = Array.isArray(loaded.lastHeroes)
+        ? loaded.lastHeroes.map((h) => (h && getHeroById(h) ? h : null)).slice(0, 2)
+        : ['alaric', 'lyra'];
+      if (base.lastHeroes.length < 2) base.lastHeroes = [base.lastHeroes[0] || 'alaric', null];
       base.marches = Array.isArray(loaded.marches)
         ? loaded.marches.filter((m) => m && typeof m === 'object' && m.id && getSpotById(m.spotId) && (m.type === 'gather' || m.type === 'raid')).map(normalizeMarch)
         : [];
@@ -540,7 +738,9 @@
         }
       } catch (_) {}
     }
-    state = base; saveState();
+    state = base;
+    syncEnergy(Date.now());
+    saveState();
   }
 
   function saveState() {
@@ -613,60 +813,121 @@
   // =========================================================
   // AÇÕES DE EXPEDIÇÃO / INCURSÃO / EXPLORAÇÃO
   // =========================================================
-  function startGather(spotId, guards) {
+  function startGather(spotId, troopsOrGuards, heroIds) {
     const spot = getSpotById(spotId);
     if (!spot || spot.kind !== 'resource') return;
-    if (getSpotRespawnAt(spot.id) > Date.now()) { showToast('Este recurso ainda está se regenerando.', 'err'); return; }
+    const now = Date.now();
+    syncEnergy(now);
+    if (getSpotRespawnAt(spot.id) > now) { showToast('Este recurso ainda está se regenerando.', 'err'); return; }
     if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return; }
     if (findMarchForSpot(spot.id)) { showToast('Já existe um pelotão neste local.', 'err'); return; }
-    const avail = getAvailableGuards();
-    if (avail <= 0) { showToast('Sem guardas livres! Recrute no Quartel ou aguarde o retorno.', 'err'); return; }
 
-    const count = Math.max(1, Math.min(avail, safeInt(guards, avail, 1)));
-    const yieldAmt = computeGatherYield(spot, count);
-    const rawYield = Math.min(getSpotStock(spot), Math.round(yieldAmt / getLiveOpsMult('saque_dobro')));
-    const travelMs = routeTravelMs(spot.id);
-    const now = Date.now();
+    const energyCost = getEnergyCost(spot);
+    if (state.energy < energyCost) {
+      showToast('Energia insuficiente (' + state.energy + '/' + energyCost + '). Aguarde regenerar.', 'err');
+      return;
+    }
+
+    const free = getFreeTroopsByType();
+    let chosen;
+    if (troopsOrGuards && typeof troopsOrGuards === 'object') {
+      chosen = {
+        infantry: clamp(safeInt(troopsOrGuards.infantry, 0, 0), 0, free.infantry),
+        archers: clamp(safeInt(troopsOrGuards.archers, 0, 0), 0, free.archers),
+        cavalry: clamp(safeInt(troopsOrGuards.cavalry, 0, 0), 0, free.cavalry)
+      };
+    } else {
+      const avail = free.infantry + free.archers + free.cavalry;
+      let left = Math.max(1, Math.min(avail, safeInt(troopsOrGuards, avail, 1)));
+      const ci = Math.min(free.infantry, left); left -= ci;
+      const ca = Math.min(free.archers, left); left -= ca;
+      const cc = Math.min(free.cavalry, left);
+      chosen = { infantry: ci, archers: ca, cavalry: cc };
+    }
+    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const stats = computeMarchStats(chosen, cleanHeroes, spot);
+    if (stats.count <= 0) { showToast('Selecione ao menos 1 tropa para marchar!', 'err'); return; }
+
+    const liveMult = getLiveOpsMult('saque_dobro');
+    const yieldAmt = stats.gatherYield;
+    const rawYield = Math.min(getSpotStock(spot), Math.round(yieldAmt / liveMult));
+    const travelMs = stats.travelMs;
+    state.energy = Math.max(0, state.energy - energyCost);
+    state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
+    state.lastHeroes = [cleanHeroes[0] || null, cleanHeroes[1] || null];
+
     state.marches.push({
       id: 'g_' + now + '_' + (nextSeq++), type: 'gather', spotId: spot.id, spotName: spot.short,
-      icon: spot.icon, res: spot.res, guards: count, yieldAmount: yieldAmt, rawYield,
+      icon: spot.icon, res: spot.res, guards: stats.count, troops: chosen, heroes: cleanHeroes,
+      speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      yieldAmount: yieldAmt, rawYield,
       startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + spot.durationSec * 1000,
       returnEndsAt: now + travelMs + spot.durationSec * 1000 + travelMs, endsAt: now + travelMs * 2 + spot.durationSec * 1000,
       resolved: false, won: null
     });
     saveState(); closeModal(); SFX.horn();
     const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
-    showToast('Pelotão (' + count + 'g) marchando até ' + spot.short + ' (' + meta.icon + '+' + formatNum(yieldAmt) + ')', 'win');
+    const hTxt = stats.heroBonus.names.length ? (' • ' + stats.heroBonus.names.join(' & ')) : '';
+    showToast('Pelotão (' + stats.count + ' tropas' + hTxt + ') rumo a ' + spot.short + ' (' + meta.icon + '+' + formatNum(yieldAmt) + ')', 'win');
     syncHud(true); ensureLoop();
   }
 
-  function startRaid(spotId) {
+  function startRaid(spotId, troopsObj, heroIds) {
     const spot = getSpotById(spotId);
     if (!spot || spot.kind !== 'monster') return;
-    if (getSpotRespawnAt(spot.id) > Date.now()) { showToast('Inimigo derrotado recentemente. Aguarde retorno.', 'err'); return; }
+    const now = Date.now();
+    syncEnergy(now);
+    if (getSpotRespawnAt(spot.id) > now) { showToast('Inimigo derrotado recentemente. Aguarde retorno.', 'err'); return; }
     if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return; }
     if (findMarchForSpot(spot.id)) { showToast('Já há uma incursão neste alvo.', 'err'); return; }
-    const pPower = getPlayerAttackPower();
-    if (pPower <= 0) { showToast('Recrute tropas no Quartel antes de atacar!', 'err'); return; }
+
+    const energyCost = getEnergyCost(spot);
+    if (state.energy < energyCost) {
+      showToast('Energia insuficiente (' + state.energy + '/' + energyCost + '). Aguarde regenerar.', 'err');
+      return;
+    }
+
+    const free = getFreeTroopsByType();
+    let chosen;
+    if (troopsObj && typeof troopsObj === 'object') {
+      chosen = {
+        infantry: clamp(safeInt(troopsObj.infantry, 0, 0), 0, free.infantry),
+        archers: clamp(safeInt(troopsObj.archers, 0, 0), 0, free.archers),
+        cavalry: clamp(safeInt(troopsObj.cavalry, 0, 0), 0, free.cavalry)
+      };
+    } else {
+      chosen = { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
+    }
+    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const stats = computeMarchStats(chosen, cleanHeroes, spot);
+    if (stats.count <= 0 || stats.power <= 0) { showToast('Selecione ao menos 1 tropa antes de marchar!', 'err'); return; }
 
     const lv = getSpotLevel(spot);
     const enemyPow = Math.round(spot.power * (1 + (lv - spot.level) * 0.14));
     const mult = getLiveOpsMult('saque_dobro');
-    const combatSeed = (Date.now() % 999983) + nextSeq * 131;
-    const ratio = pPower / Math.max(1, enemyPow);
-    const won = ratio >= 0.82 || (ratio >= 0.56 && ((combatSeed % 1000) / 1000) < ratio * 0.9);
-    const travelMs = routeTravelMs(spot.id), fightMs = spot.combatMs || 6200, now = Date.now();
+    const loadBonus = 1 + (stats.heroBonus.loadMult - 1) * 0.5;
+    const combatSeed = (now % 999983) + nextSeq * 131;
+    const ratio = stats.power / Math.max(1, enemyPow);
+    const won = ratio >= 1.0 || (ratio >= 0.78 && ((combatSeed % 1000) / 1000) < Math.min(0.92, ratio * 0.85));
+    const travelMs = stats.travelMs, fightMs = spot.combatMs || 6200;
+
+    state.energy = Math.max(0, state.energy - energyCost);
+    state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
+    state.lastHeroes = [cleanHeroes[0] || null, cleanHeroes[1] || null];
+
     state.marches.push({
       id: 'r_' + now + '_' + (nextSeq++), type: 'raid', spotId: spot.id, spotName: spot.short, icon: spot.icon,
-      playerPower: pPower, enemyPower: enemyPow,
+      guards: stats.count, troops: chosen, heroes: cleanHeroes, speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      playerPower: stats.power, enemyPower: enemyPow,
       gold: Math.round(spot.gold * (1 + (lv - spot.level) * 0.22) * mult),
-      bonusRes: spot.bonusRes, bonusAmt: Math.round(spot.bonusAmt * (1 + (lv - spot.level) * 0.18) * mult),
+      bonusRes: spot.bonusRes, bonusAmt: Math.round(spot.bonusAmt * (1 + (lv - spot.level) * 0.18) * mult * loadBonus),
       combatSeed, startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + fightMs,
       returnEndsAt: now + travelMs * 2 + fightMs, endsAt: now + travelMs * 2 + fightMs,
       resolved: false, won
     });
     saveState(); closeModal(); SFX.horn();
-    showToast('Incursão enviada contra ' + spot.short + '! Acompanhe no mapa.', 'win');
+    const hTxt = stats.heroBonus.names.length ? (' (' + stats.heroBonus.names.join(' & ') + ')') : '';
+    showToast('Marcha' + hTxt + ' contra ' + spot.short + '! ⚡-' + energyCost, 'win');
     syncHud(true); ensureLoop();
   }
 
@@ -1065,21 +1326,49 @@
     } else {
       hudSyncAcc += dt;
       if (hudSyncAcc >= 0.45) {
-        hudSyncAcc = 0; syncHud(false);
-        if (activeModal && activeModal.kind === 'spot' && overlayEl && overlayEl.style.display === 'flex') {
-          const mm = findMarchForSpot(activeModal.spotId);
-          if (mm) {
-            const mi = getMarchMotion(mm, now);
-            const tEl = overlayEl.querySelector('#ts-we-mrem');
-            const fEl = overlayEl.querySelector('#ts-we-mfill');
-            const pEl = overlayEl.querySelector('#ts-we-mphase');
-            if (tEl) tEl.textContent = formatDuration(mi.remSec);
-            if (fEl) fEl.style.width = mi.progress.toFixed(1) + '%';
-            if (pEl) pEl.textContent = mi.phase === 'outbound' ? 'Marchando pelas estradas' : (mi.phase === 'acting' ? (mm.type === 'raid' ? 'Combate em andamento' : 'Coletando recursos') : (mi.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
-          } else {
-            const rsp = getSpotRespawnAt(activeModal.spotId);
-            const tEl = overlayEl.querySelector('#ts-we-mresp');
-            if (rsp > now && tEl) tEl.textContent = formatDuration((rsp - now) / 1000);
+        hudSyncAcc = 0;
+        const prevE = state.energy;
+        const curE = syncEnergy(now);
+        if (curE !== prevE) saveState();
+        syncHud(false);
+        if (activeModal && overlayEl && overlayEl.style.display === 'flex') {
+          const eEl = overlayEl.querySelector('#ts-we-m-energy');
+          const rgEl = overlayEl.querySelector('#ts-we-m-regen');
+          if (eEl) eEl.textContent = curE + '/' + ENERGY_MAX;
+          if (rgEl) {
+            const ns = getEnergyNextSec(now);
+            rgEl.textContent = curE >= ENERGY_MAX ? 'Cheia' : ('+1 em ' + ns + 's');
+          }
+          if (activeModal.kind === 'spot') {
+            const mm = findMarchForSpot(activeModal.spotId);
+            if (mm) {
+              const mi = getMarchMotion(mm, now);
+              const tEl = overlayEl.querySelector('#ts-we-mrem');
+              const fEl = overlayEl.querySelector('#ts-we-mfill');
+              const pEl = overlayEl.querySelector('#ts-we-mphase');
+              if (tEl) tEl.textContent = formatDuration(mi.remSec);
+              if (fEl) fEl.style.width = mi.progress.toFixed(1) + '%';
+              if (pEl) pEl.textContent = mi.phase === 'outbound' ? 'Marchando pelas estradas' : (mi.phase === 'acting' ? (mm.type === 'raid' ? 'Combate em andamento' : 'Coletando recursos') : (mi.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
+            } else {
+              const rsp = getSpotRespawnAt(activeModal.spotId);
+              const tEl = overlayEl.querySelector('#ts-we-mresp');
+              if (rsp > now && tEl) tEl.textContent = formatDuration((rsp - now) / 1000);
+              const sp = getSpotById(activeModal.spotId);
+              if (sp && activeModal.step === 'card') {
+                const pBtn = overlayEl.querySelector('#ts-we-prep-btn');
+                const cost = getEnergyCost(sp);
+                if (pBtn) {
+                  const canPrep = state.marches.length < MAX_MARCHES && getAvailableGuards() > 0 && curE >= cost;
+                  pBtn.disabled = !canPrep;
+                  if (state.marches.length >= MAX_MARCHES) pBtn.textContent = 'Limite de Marchas (2/2)';
+                  else if (getAvailableGuards() <= 0) pBtn.textContent = 'Sem Tropas Livres';
+                  else if (curE < cost) pBtn.textContent = 'Energia Insuficiente (' + curE + '/' + cost + ')';
+                  else pBtn.textContent = '⚔️ Preparar Marcha';
+                }
+              } else if (sp && activeModal.step === 'prep') {
+                refreshPrepReadouts(sp);
+              }
+            }
           }
         }
       }
@@ -1943,26 +2232,89 @@
       '#' + STAGE_ID + ' { position: absolute; inset: 0; z-index: 20; border-radius: inherit; overflow: hidden; background: #14221a; user-select: none; -webkit-user-select: none; }',
       '#' + CANVAS_ID + ' { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }',
       '#' + CANVAS_ID + ':active { cursor: grabbing; }',
-      '#' + HUD_ID + ' { position: absolute; top: 6px; left: 6px; right: 6px; z-index: 26; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 10px; background: rgba(10,16,28,0.88); backdrop-filter: blur(6px); border: 1px solid rgba(217,178,74,0.52); box-shadow: 0 4px 12px rgba(0,0,0,0.48); font: 700 10.5px/1.1 "Inter", system-ui, sans-serif; color: #f8e5a8; }',
-      '.ts-we-hud-left { display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap; }',
-      '.ts-we-hud-pill { color: #e2e8f0; font-variant-numeric: tabular-nums; }',
-      '.ts-we-hud-right { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }',
-      '.ts-we-hbtn { border: 1px solid rgba(254,240,138,0.68); border-radius: 8px; padding: 5px 8px; cursor: pointer; white-space: nowrap; font: 700 10px/1 "Inter", system-ui, sans-serif; color: #1b1304; background: linear-gradient(180deg,#fde047,#ca8a04); }',
+      '#' + HUD_ID + ' { position: absolute; top: 6px; left: 6px; right: 6px; z-index: 26; display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 5px 7px; border-radius: 10px; background: rgba(10,16,28,0.9); backdrop-filter: blur(6px); border: 1px solid rgba(217,178,74,0.55); box-shadow: 0 4px 12px rgba(0,0,0,0.48); font: 700 10px/1.1 "Inter", system-ui, sans-serif; color: #f8e5a8; }',
+      '.ts-we-hud-left { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }',
+      '.ts-we-hud-pill { color: #e2e8f0; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 2px; }',
+      '.ts-we-hud-pill.energy { color: #fde68a; }',
+      '.ts-we-hud-pill.energy.low { color: #fca5a5; }',
+      '.ts-we-hud-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }',
+      '.ts-we-hbtn { border: 1px solid rgba(254,240,138,0.68); border-radius: 8px; padding: 5px 7px; cursor: pointer; white-space: nowrap; font: 700 9.6px/1 "Inter", system-ui, sans-serif; color: #1b1304; background: linear-gradient(180deg,#fde047,#ca8a04); }',
       '.ts-we-hbtn:active { transform: scale(0.95); }',
       '.ts-we-hbtn.green { background: linear-gradient(180deg,#4ade80,#16a34a); border-color: #bbf7d0; color: #052e16; }',
       '#' + CONTROLS_ID + ' { position: absolute; top: 46px; right: 7px; z-index: 25; display: flex; flex-direction: column; gap: 5px; }',
       '.ts-we-cbtn { width: 32px; height: 32px; border-radius: 9px; padding: 0; cursor: pointer; display: grid; place-items: center; background: rgba(11,18,32,0.9); color: #fef3c7; border: 1px solid rgba(217,178,74,0.6); font: 700 15px/1 system-ui, sans-serif; box-shadow: 0 3px 10px rgba(0,0,0,0.55); }',
       '.ts-we-cbtn:active { transform: scale(0.92); }',
-      '#' + OVERLAY_ID + ' { position: fixed; inset: 0; z-index: 1000004; display: none; align-items: center; justify-content: center; padding: 14px; background: rgba(3,7,18,0.78); backdrop-filter: blur(4px); }',
-      '.ts-we-modal { width: 100%; max-width: 390px; max-height: calc(100dvh - 30px); overflow-y: auto; background: linear-gradient(180deg,#162033,#0d1422); border: 1.5px solid rgba(217,178,74,0.68); border-radius: 16px; color: #f1f5f9; box-shadow: 0 18px 46px rgba(0,0,0,0.8); font-family: "Inter", system-ui, sans-serif; }',
-      '.ts-we-mhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-bottom: 1px solid rgba(217,178,74,0.25); }',
-      '.ts-we-mhead h3 { margin: 0; font: 700 15px/1.2 "Cinzel", Georgia, serif; color: #fef3c7; }',
-      '.ts-we-close { width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 14px; cursor: pointer; }',
-      '.ts-we-mbody { padding: 13px 14px 15px; display: flex; flex-direction: column; gap: 11px; font-size: 12.5px; }',
-      '.ts-we-statbox { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }',
-      '.ts-we-stat { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }',
-      '.ts-we-stat span { font-size: 10px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.04em; }',
-      '.ts-we-stat strong { font-size: 14px; color: #fef3c7; }',
+      '#' + OVERLAY_ID + ' { position: fixed; inset: 0; z-index: 1000004; display: none; align-items: center; justify-content: center; padding: 12px; background: rgba(3,7,18,0.8); backdrop-filter: blur(4px); }',
+      '.ts-we-modal { width: 100%; max-width: 412px; max-height: calc(100dvh - 24px); overflow-y: auto; -webkit-overflow-scrolling: touch; background: linear-gradient(180deg,#162033,#0c1320); border: 1.5px solid rgba(217,178,74,0.72); border-radius: 16px; color: #f1f5f9; box-shadow: 0 18px 46px rgba(0,0,0,0.82); font-family: "Inter", system-ui, sans-serif; }',
+      '.ts-we-mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 13px; border-bottom: 1px solid rgba(217,178,74,0.26); position: sticky; top: 0; z-index: 2; background: rgba(20,29,46,0.96); backdrop-filter: blur(6px); }',
+      '.ts-we-mhead-l { display: flex; align-items: center; gap: 7px; min-width: 0; }',
+      '.ts-we-mhead h3 { margin: 0; font: 700 14.5px/1.2 "Cinzel", Georgia, serif; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.ts-we-back { border: 1px solid rgba(217,178,74,0.45); background: rgba(255,255,255,0.06); color: #fde68a; border-radius: 8px; padding: 4px 8px; font: 700 11px/1 system-ui, sans-serif; cursor: pointer; flex-shrink: 0; }',
+      '.ts-we-close { width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 14px; cursor: pointer; }',
+      '.ts-we-mbody { padding: 12px 13px 14px; display: flex; flex-direction: column; gap: 10px; font-size: 12px; }',
+      '.ts-we-statbox { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }',
+      '.ts-we-stat { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 7px 9px; display: flex; flex-direction: column; gap: 2px; }',
+      '.ts-we-stat span { font-size: 9.5px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.04em; }',
+      '.ts-we-stat strong { font-size: 13.5px; color: #fef3c7; font-variant-numeric: tabular-nums; }',
+      /* Cartão de Alvo (Step 1) */
+      '.ts-we-tcard { display: flex; align-items: center; gap: 11px; padding: 10px; border-radius: 12px; background: linear-gradient(135deg, rgba(217,178,74,0.12), rgba(15,23,42,0.72)); border: 1px solid rgba(217,178,74,0.34); }',
+      '.ts-we-tcard.raid { background: linear-gradient(135deg, rgba(239,68,68,0.14), rgba(15,23,42,0.76)); border-color: rgba(248,113,113,0.4); }',
+      '.ts-we-ticon { width: 48px; height: 48px; border-radius: 12px; display: grid; place-items: center; font-size: 25px; flex-shrink: 0; background: rgba(15,23,42,0.8); border: 1px solid rgba(217,178,74,0.42); }',
+      '.ts-we-tinfo { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }',
+      '.ts-we-tname { font: 700 13.5px/1.2 "Cinzel", Georgia, serif; color: #fef3c7; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }',
+      '.ts-we-lvpill { font: 800 9.5px/1 system-ui, sans-serif; padding: 2px 6px; border-radius: 999px; background: rgba(250,204,21,0.18); border: 1px solid rgba(250,204,21,0.5); color: #fde68a; }',
+      '.ts-we-lvpill.raid { background: rgba(239,68,68,0.2); border-color: rgba(248,113,113,0.55); color: #fecaca; }',
+      '.ts-we-tsub { font-size: 11px; color: #cbd5e1; }',
+      '.ts-we-energy-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: 10px; background: rgba(250,204,21,0.08); border: 1px solid rgba(250,204,21,0.28); font-size: 11.5px; }',
+      '.ts-we-energy-row strong { color: #fde047; font-variant-numeric: tabular-nums; }',
+      '.ts-we-energy-pill { font-size: 10.5px; color: #cbd5e1; font-variant-numeric: tabular-nums; }',
+      '.ts-we-loot-box { display: flex; flex-direction: column; gap: 6px; }',
+      '.ts-we-sec-lbl { font: 800 10px/1 system-ui, sans-serif; color: #cbd5e1; text-transform: uppercase; letter-spacing: 0.06em; display: flex; justify-content: space-between; align-items: center; }',
+      '.ts-we-loot-row { display: flex; flex-wrap: wrap; gap: 6px; }',
+      '.ts-we-chip { display: inline-flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: 999px; background: rgba(255,255,255,0.07); border: 1px solid rgba(217,178,74,0.34); font: 700 11.5px/1 system-ui, sans-serif; color: #fef3c7; font-variant-numeric: tabular-nums; }',
+      '.ts-we-chip.live { background: rgba(34,197,94,0.16); border-color: rgba(74,222,128,0.5); color: #bbf7d0; font-size: 10.5px; }',
+      /* Seleção de Heróis (Step 2) */
+      '.ts-we-hslots { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }',
+      '.ts-we-hslot { display: flex; align-items: center; gap: 8px; padding: 8px 9px; border-radius: 11px; text-align: left; cursor: pointer; background: rgba(255,255,255,0.05); border: 1.5px solid rgba(217,178,74,0.32); color: #f1f5f9; width: 100%; }',
+      '.ts-we-hslot.active { border-color: #facc15; background: rgba(250,204,21,0.14); }',
+      '.ts-we-hslot.empty { border-style: dashed; opacity: 0.85; }',
+      '.ts-we-hava { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; font-size: 17px; background: rgba(15,23,42,0.85); border: 1px solid rgba(255,255,255,0.18); flex-shrink: 0; }',
+      '.ts-we-htxt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }',
+      '.ts-we-hrole { font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8; }',
+      '.ts-we-hname { font: 700 11.5px/1.15 system-ui, sans-serif; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.ts-we-hbon { font: 700 9.8px/1.1 system-ui, sans-serif; color: #86efac; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.ts-we-hpicker { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; border-radius: 11px; background: rgba(9,14,26,0.9); border: 1px solid rgba(217,178,74,0.38); }',
+      '.ts-we-hopt { display: flex; align-items: center; gap: 6px; padding: 6px 7px; border-radius: 9px; cursor: pointer; text-align: left; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: #e2e8f0; }',
+      '.ts-we-hopt.selected { border-color: #facc15; background: rgba(250,204,21,0.18); }',
+      '.ts-we-hopt.in-other { border-color: rgba(96,165,250,0.45); }',
+      '.ts-we-hopt-meta { min-width: 0; display: flex; flex-direction: column; gap: 1px; }',
+      '.ts-we-hopt-meta strong { font-size: 11px; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.ts-we-hopt-meta span { font-size: 9.5px; color: #86efac; }',
+      '.ts-we-hopt.clear { grid-column: 1 / -1; justify-content: center; color: #fca5a5; border-color: rgba(248,113,113,0.32); font: 700 10.5px/1 system-ui, sans-serif; padding: 7px; }',
+      /* Presets e Sliders de Tropas */
+      '.ts-we-presets { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }',
+      '.ts-we-pbtn { padding: 7px 6px; border-radius: 8px; cursor: pointer; background: rgba(255,255,255,0.06); border: 1px solid rgba(217,178,74,0.42); color: #fde68a; font: 700 10.8px/1 system-ui, sans-serif; }',
+      '.ts-we-pbtn.active { background: rgba(250,204,21,0.22); border-color: #facc15; color: #fef9c3; }',
+      '.ts-we-pbtn:active { transform: scale(0.96); }',
+      '.ts-we-tlist { display: flex; flex-direction: column; gap: 7px; }',
+      '.ts-we-trow { padding: 7px 9px; border-radius: 10px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.09); display: flex; flex-direction: column; gap: 4px; }',
+      '.ts-we-trow-head { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; }',
+      '.ts-we-trow-head strong { font-variant-numeric: tabular-nums; color: #fef3c7; }',
+      '.ts-we-tctrl { display: flex; align-items: center; gap: 6px; }',
+      '.ts-we-tctrl input[type="range"] { flex: 1; accent-color: #eab308; min-width: 0; }',
+      '.ts-we-step { width: 26px; height: 24px; border-radius: 6px; border: 1px solid rgba(217,178,74,0.38); background: rgba(255,255,255,0.07); color: #fde68a; font: 800 13px/1 system-ui, sans-serif; cursor: pointer; padding: 0; flex-shrink: 0; }',
+      '.ts-we-step:disabled { opacity: 0.35; cursor: not-allowed; }',
+      /* Indicador Tático e Métricas */
+      '.ts-we-tactical { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; font: 800 12px/1.15 system-ui, sans-serif; border: 1.5px solid transparent; }',
+      '.ts-we-tactical.win { background: rgba(22,163,74,0.2); border-color: #4ade80; color: #bbf7d0; }',
+      '.ts-we-tactical.even { background: rgba(202,138,4,0.22); border-color: #facc15; color: #fef08a; }',
+      '.ts-we-tactical.lose { background: rgba(185,28,28,0.24); border-color: #f87171; color: #fecaca; }',
+      '.ts-we-tactical.gather { background: rgba(59,130,246,0.16); border-color: rgba(147,197,253,0.55); color: #dbeafe; }',
+      '.ts-we-tactical span:last-child { font-size: 11px; font-variant-numeric: tabular-nums; opacity: 0.95; }',
+      '.ts-we-metrics { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }',
+      '.ts-we-metric { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); border-radius: 9px; padding: 6px 5px; text-align: center; display: flex; flex-direction: column; gap: 2px; }',
+      '.ts-we-metric span { font-size: 9px; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.03em; }',
+      '.ts-we-metric strong { font-size: 11.5px; color: #fef3c7; font-variant-numeric: tabular-nums; white-space: nowrap; }',
       '.ts-we-slider-row { display: flex; flex-direction: column; gap: 6px; }',
       '.ts-we-slider-row input[type="range"] { width: 100%; accent-color: #eab308; }',
       '.ts-we-qbtns { display: flex; gap: 6px; }',
@@ -1971,13 +2323,13 @@
       '.ts-we-btn.red { background: linear-gradient(180deg,#ef4444,#991b1b); border-color: #fca5a5; color: #fff; }',
       '.ts-we-btn.green { background: linear-gradient(180deg,#4ade80,#15803d); border-color: #bbf7d0; color: #052e16; }',
       '.ts-we-btn:disabled { opacity: 0.45; cursor: not-allowed; }',
-      '.ts-we-note { color: #cbd5e1; font-size: 11.5px; line-height: 1.4; margin: 0; }',
+      '.ts-we-note { color: #cbd5e1; font-size: 11.2px; line-height: 1.38; margin: 0; }',
       '.ts-we-note.good { color: #86efac; } .ts-we-note.bad { color: #fca5a5; }',
       '.ts-we-mbar { height: 7px; background: rgba(255,255,255,0.12); border-radius: 999px; overflow: hidden; }',
       '.ts-we-mfill { height: 100%; background: linear-gradient(90deg,#facc15,#4ade80); } .ts-we-mfill.raid { background: linear-gradient(90deg,#f97316,#ef4444); }',
       '#' + TOAST_ID + ' { position: fixed; top: 14px; left: 50%; transform: translateX(-50%) translateY(-16px); z-index: 1000016; opacity: 0; pointer-events: none; padding: 8px 14px; border-radius: 999px; max-width: calc(100vw - 24px); font: 700 11.5px/1.2 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.95); border: 1px solid rgba(217,178,74,0.68); box-shadow: 0 8px 24px rgba(0,0,0,0.6); transition: opacity 0.2s, transform 0.2s; }',
       '#' + TOAST_ID + '.show { opacity: 1; transform: translateX(-50%) translateY(0); } #' + TOAST_ID + '.win { border-color: #86efac; color: #dcfce7; } #' + TOAST_ID + '.err { border-color: #f87171; color: #fee2e2; }',
-      '@media (max-width: 390px) { #' + HUD_ID + ' { padding: 4px 6px; font-size: 9.8px; gap: 4px; } .ts-we-hud-left { gap: 5px; } .ts-we-hbtn { padding: 4px 6px; font-size: 9.5px; } body.' + WORLD_BODY_CLS + ' #tdso-fab, body.' + WORLD_BODY_CLS + ' #ts-lo-btn, body.' + WORLD_BODY_CLS + ' #ts-al-btn, body.' + WORLD_BODY_CLS + ' #ts-rg-btn { font-size: 9px !important; padding: 0 2px !important; } }'
+      '@media (max-width: 410px) { #' + HUD_ID + ' { padding: 4px 5px; font-size: 9.2px; gap: 3px; } .ts-we-hud-left { gap: 4px; } .ts-we-hbtn { padding: 4px 5px; font-size: 9px; } body.' + WORLD_BODY_CLS + ' #tdso-fab, body.' + WORLD_BODY_CLS + ' #ts-lo-btn, body.' + WORLD_BODY_CLS + ' #ts-al-btn, body.' + WORLD_BODY_CLS + ' #ts-rg-btn { font-size: 9px !important; padding: 0 2px !important; } .ts-we-hslots { gap: 5px; } .ts-we-hslot { padding: 6px 7px; } .ts-we-metrics { gap: 4px; } .ts-we-metric strong { font-size: 10.6px; } }'
     ].join('\n');
     document.head.appendChild(style);
   }
@@ -1995,15 +2347,20 @@
 
   function syncHud(force) {
     if (!hudEl) return;
+    const energy = syncEnergy(Date.now());
     const avail = getAvailableGuards(), pending = totalPendingLoot();
-    const sig = avail + '|' + state.marches.length + '|' + pending;
+    const sig = avail + '|' + energy + '|' + state.marches.length + '|' + pending;
     if (!force && sig === lastHudSig) return;
     lastHudSig = sig;
+    const eLow = energy < 15 ? ' low' : '';
     hudEl.innerHTML =
-      '<div class="ts-we-hud-left"><span class="ts-we-hud-pill">🛡️ Guardas: <strong>' + formatNum(avail) + '</strong></span>' +
-      '<span class="ts-we-hud-pill">🚩 Marchas: <strong>' + state.marches.length + '/' + MAX_MARCHES + '</strong></span></div>' +
+      '<div class="ts-we-hud-left">' +
+      '<span class="ts-we-hud-pill" title="Tropas livres">🛡️<strong>' + formatNum(avail) + '</strong></span>' +
+      '<span class="ts-we-hud-pill energy' + eLow + '" title="Energia do Comandante">⚡<strong>' + energy + '/' + ENERGY_MAX + '</strong></span>' +
+      '<span class="ts-we-hud-pill" title="Marchas ativas">🚩<strong>' + state.marches.length + '/' + MAX_MARCHES + '</strong></span>' +
+      '</div>' +
       '<div class="ts-we-hud-right">' + (pending > 0 ? '<button type="button" class="ts-we-hbtn green" id="ts-we-btn-apply">Aplicar</button>' : '') +
-      '<button type="button" class="ts-we-hbtn" id="ts-we-btn-explore">Explorar Região</button></div>';
+      '<button type="button" class="ts-we-hbtn" id="ts-we-btn-explore">Explorar</button></div>';
     const exp = hudEl.querySelector('#ts-we-btn-explore');
     if (exp) exp.addEventListener('click', () => { unlockAudio(); exploreRegion(); });
     const ap = hudEl.querySelector('#ts-we-btn-apply');
@@ -2096,27 +2453,193 @@
     resizeCanvas(); syncHud(true); return true;
   }
 
+  function getSpotEnemyPower(spot) {
+    if (!spot || spot.kind !== 'monster') return 0;
+    const lv = getSpotLevel(spot);
+    return Math.round(spot.power * (1 + (lv - spot.level) * 0.14));
+  }
+
+  function clampDraftToFree() {
+    const free = getFreeTroopsByType();
+    draft.troops.infantry = clamp(safeInt(draft.troops.infantry, 0, 0), 0, free.infantry);
+    draft.troops.archers = clamp(safeInt(draft.troops.archers, 0, 0), 0, free.archers);
+    draft.troops.cavalry = clamp(safeInt(draft.troops.cavalry, 0, 0), 0, free.cavalry);
+    return free;
+  }
+
+  function applyTroopPreset(mode) {
+    const free = getFreeTroopsByType();
+    const avail = free.infantry + free.archers + free.cavalry;
+    if (mode === 'clear' || avail <= 0) {
+      draft.troops = { infantry: 0, archers: 0, cavalry: 0 };
+      draft.preset = 'clear';
+      return;
+    }
+    if (mode === 'max') {
+      draft.troops = { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
+      draft.preset = 'max';
+      return;
+    }
+    // Equilibrada: ~75% das tropas livres distribuídas igualmente entre as 3 classes
+    const target = avail <= 3 ? avail : Math.max(1, Math.round(avail * 0.75));
+    const pick = { infantry: 0, archers: 0, cavalry: 0 };
+    const order = ['infantry', 'archers', 'cavalry'];
+    let rem = target;
+    let guard = 0;
+    while (rem > 0 && guard < 20) {
+      guard++;
+      let progressed = false;
+      for (let i = 0; i < order.length && rem > 0; i++) {
+        const k = order[i];
+        if (pick[k] < free[k]) {
+          pick[k]++;
+          rem--;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+    }
+    draft.troops = pick;
+    draft.preset = 'balanced';
+  }
+
+  function initDraftHeroes() {
+    const saved = Array.isArray(state.lastHeroes) ? state.lastHeroes : ['alaric', 'lyra'];
+    const h0 = saved[0] && getHeroById(saved[0]) ? saved[0] : null;
+    const h1 = saved[1] && getHeroById(saved[1]) && saved[1] !== h0 ? saved[1] : null;
+    draft.heroes = [h0, h1];
+    draft.pickerSlot = -1;
+  }
+
+  function assignDraftHero(slotIdx, heroId) {
+    if (slotIdx !== 0 && slotIdx !== 1) return;
+    if (!heroId) {
+      draft.heroes[slotIdx] = null;
+    } else if (getHeroById(heroId)) {
+      const other = slotIdx === 0 ? 1 : 0;
+      if (draft.heroes[other] === heroId) {
+        draft.heroes[other] = draft.heroes[slotIdx] || null;
+      }
+      draft.heroes[slotIdx] = heroId;
+    }
+    draft.pickerSlot = -1;
+  }
+
+  function refreshPrepReadouts(spot) {
+    if (!overlayEl || !spot) return;
+    const now = Date.now();
+    const energy = syncEnergy(now);
+    const energyCost = getEnergyCost(spot);
+    const free = clampDraftToFree();
+    const stats = computeMarchStats(draft.troops, draft.heroes, spot);
+
+    TROOP_META.forEach((tm) => {
+      const cur = draft.troops[tm.id];
+      const maxT = free[tm.id];
+      const valEl = overlayEl.querySelector('#ts-we-tval-' + tm.id);
+      const rngEl = overlayEl.querySelector('#ts-we-trange-' + tm.id);
+      const decEl = overlayEl.querySelector('#ts-we-tdec-' + tm.id);
+      const incEl = overlayEl.querySelector('#ts-we-tinc-' + tm.id);
+      if (valEl) valEl.textContent = formatNum(cur) + ' / ' + formatNum(maxT);
+      if (rngEl) {
+        rngEl.max = String(Math.max(0, maxT));
+        rngEl.value = String(cur);
+        rngEl.disabled = maxT <= 0;
+      }
+      if (decEl) decEl.disabled = cur <= 0;
+      if (incEl) incEl.disabled = cur >= maxT;
+    });
+
+    const pBtns = overlayEl.querySelectorAll('.ts-we-pbtn');
+    pBtns.forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-preset') === draft.preset);
+    });
+
+    const tacEl = overlayEl.querySelector('#ts-we-tactical');
+    if (tacEl) {
+      if (spot.kind === 'monster') {
+        const ePow = getSpotEnemyPower(spot);
+        if (stats.count <= 0) {
+          tacEl.className = 'ts-we-tactical lose';
+          tacEl.innerHTML = '<span>⚪ Selecione tropas</span><span>0 vs ' + formatNum(ePow) + '</span>';
+        } else {
+          const b = getTacticalBadge(stats.power, ePow);
+          tacEl.className = 'ts-we-tactical ' + b.cls;
+          tacEl.innerHTML = '<span>' + b.icon + ' ' + esc(b.label) + '</span><span>' + formatNum(stats.power) + ' vs ' + formatNum(ePow) + '</span>';
+        }
+      } else {
+        const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
+        const stock = getSpotStock(spot);
+        const pct = stock > 0 ? Math.min(100, Math.round((Math.min(stock, stats.carryCap) / stock) * 100)) : 0;
+        const liveMult = getLiveOpsMult('saque_dobro');
+        tacEl.className = 'ts-we-tactical ' + (stats.count > 0 ? (pct >= 80 ? 'win' : 'gather') : 'lose');
+        tacEl.innerHTML = '<span>' + meta.icon + ' Coleta Est.: +' + formatNum(stats.gatherYield) + (liveMult > 1 ? ' (' + liveMult + 'x)' : '') + '</span><span>' + pct + '% do nó</span>';
+      }
+    }
+
+    const metPow = overlayEl.querySelector('#ts-we-met-power');
+    const metTrv = overlayEl.querySelector('#ts-we-met-travel');
+    const metCar = overlayEl.querySelector('#ts-we-met-carry');
+    if (metPow) metPow.textContent = '⚔️ ' + formatNum(stats.power);
+    if (metTrv) metTrv.textContent = '⏱️ ' + formatClockHMS(stats.travelMs / 1000);
+    if (metCar) metCar.textContent = '🎒 ' + formatNum(stats.carryCap);
+
+    const eEl = overlayEl.querySelector('#ts-we-m-energy');
+    if (eEl) eEl.textContent = energy + '/' + ENERGY_MAX;
+    const rgEl = overlayEl.querySelector('#ts-we-m-regen');
+    if (rgEl) {
+      const ns = getEnergyNextSec(now);
+      rgEl.textContent = energy >= ENERGY_MAX ? 'Cheia' : ('+1 em ' + ns + 's');
+    }
+
+    const marchBtn = overlayEl.querySelector('#ts-we-march-btn');
+    if (marchBtn) {
+      const fullMarches = state.marches.length >= MAX_MARCHES;
+      const noEnergy = energy < energyCost;
+      const noTroops = stats.count <= 0;
+      marchBtn.disabled = fullMarches || noEnergy || noTroops;
+      if (fullMarches) marchBtn.textContent = 'Limite de Marchas (2/2)';
+      else if (noEnergy) marchBtn.textContent = 'Energia Insuficiente (' + energy + '/' + energyCost + ')';
+      else if (noTroops) marchBtn.textContent = 'Selecione ao menos 1 tropa';
+      else marchBtn.textContent = (spot.kind === 'monster' ? '⚔️ Marchar (⚡-' : '🚩 Marchar (⚡-') + energyCost + ')';
+    }
+  }
+
   function openSpotModal(spotId) {
     const spot = getSpotById(spotId); if (!spot) return;
-    activeModal = { kind: 'spot', spotId: spot.id };
-    const avail = getAvailableGuards();
-    selectedGuards = Math.max(1, Math.min(avail || 1, Math.ceil((avail || 1) * 0.5)));
+    syncEnergy(Date.now());
+    initDraftHeroes();
+    applyTroopPreset('balanced');
+    activeModal = { kind: 'spot', spotId: spot.id, step: 'card' };
     renderModal(); if (overlayEl) overlayEl.style.display = 'flex';
   }
-  function openCastleModal() { activeModal = { kind: 'castle' }; renderModal(); if (overlayEl) overlayEl.style.display = 'flex'; }
+  function openCastleModal() {
+    syncEnergy(Date.now());
+    activeModal = { kind: 'castle' };
+    renderModal(); if (overlayEl) overlayEl.style.display = 'flex';
+  }
   function closeModal() { activeModal = null; if (overlayEl) overlayEl.style.display = 'none'; }
 
   function renderModal() {
     if (!overlayEl || !activeModal) return;
+    const now = Date.now();
+    const energy = syncEnergy(now);
+    const nextRegenSec = getEnergyNextSec(now);
+    const regenLabel = energy >= ENERGY_MAX ? 'Cheia' : ('+1 em ' + nextRegenSec + 's');
+
     if (activeModal.kind === 'castle') {
       const pending = totalPendingLoot(), summary = formatLootSummary(state.pendingLoot);
+      const free = getFreeTroopsByType();
       overlayEl.innerHTML =
         '<div class="ts-we-modal"><div class="ts-we-mhead"><h3>🏰 Seu Castelo</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
         '<div class="ts-we-mbody"><div class="ts-we-statbox">' +
-        '<div class="ts-we-stat"><span>Guardas Livres</span><strong>' + formatNum(getAvailableGuards()) + ' / ' + formatNum(getTotalTroops()) + '</strong></div>' +
+        '<div class="ts-we-stat"><span>Tropas Livres</span><strong>' + formatNum(getAvailableGuards()) + ' / ' + formatNum(getTotalTroops()) + '</strong></div>' +
+        '<div class="ts-we-stat"><span>Energia</span><strong>⚡ <span id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</span></strong></div>' +
         '<div class="ts-we-stat"><span>Poder de Ataque</span><strong>' + formatNum(getPlayerAttackPower()) + '</strong></div>' +
+        '<div class="ts-we-stat"><span>Regeneração</span><strong id="ts-we-m-regen">' + esc(regenLabel) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Coletas Feitas</span><strong>' + formatNum(state.stats.gathers) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Vitórias</span><strong>' + formatNum(state.stats.raidsWon) + '</strong></div></div>' +
+        '<p class="ts-we-note">Disponível: 🛡️ ' + formatNum(free.infantry) + ' Inf • 🏹 ' + formatNum(free.archers) + ' Arq • 🐎 ' + formatNum(free.cavalry) + ' Cav</p>' +
         (pending > 0 ? '<p class="ts-we-note good">Saque pendente: <strong>' + esc(summary) + '</strong></p><button type="button" class="ts-we-btn green" id="ts-we-mapply">Aplicar Saque no Reino</button>' : '<p class="ts-we-note">Arraste o mapa para explorar, faça pinça para zoom e toque nos nós para coletar ou atacar.</p>') +
         '<button type="button" class="ts-we-btn" id="ts-we-mcenter">Centralizar Câmera</button></div></div>';
       overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
@@ -2127,15 +2650,17 @@
     }
 
     const spot = getSpotById(activeModal.spotId); if (!spot) return;
-    const now = Date.now(), lv = getSpotLevel(spot), march = findMarchForSpot(spot.id), respawnAt = getSpotRespawnAt(spot.id), multSaque = getLiveOpsMult('saque_dobro');
+    const lv = getSpotLevel(spot), march = findMarchForSpot(spot.id), respawnAt = getSpotRespawnAt(spot.id), multSaque = getLiveOpsMult('saque_dobro');
     if (march) {
       const info = getMarchMotion(march, now), isReady = march.type === 'gather' && info.phase === 'ready';
       const label = info.phase === 'outbound' ? 'Marchando pelas estradas' : (info.phase === 'acting' ? (march.type === 'raid' ? 'Combate em andamento' : 'Coletando recursos') : (info.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
+      const hNames = getHeroBonusSummary(march.heroes).names;
       overlayEl.innerHTML =
         '<div class="ts-we-modal"><div class="ts-we-mhead"><h3>' + esc(spot.icon + ' ' + spot.name) + '</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
         '<div class="ts-we-mbody"><div class="ts-we-statbox">' +
         '<div class="ts-we-stat"><span>Fase Atual</span><strong id="ts-we-mphase">' + esc(label) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Restante</span><strong id="ts-we-mrem">' + formatDuration(info.remSec) + '</strong></div></div>' +
+        (hNames.length ? '<p class="ts-we-note">Comandantes: <strong>' + esc(hNames.join(' & ')) + '</strong> • ' + formatNum(march.guards) + ' tropas</p>' : '') +
         '<div class="ts-we-mbar"><div id="ts-we-mfill" class="ts-we-mfill ' + (march.type === 'raid' ? 'raid' : '') + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
         (isReady ? '<button type="button" class="ts-we-btn green" id="ts-we-mcol">Recolher Saque</button>' : '<button type="button" class="ts-we-btn" id="ts-we-mclose2">Acompanhar no Mapa</button>') + '</div></div>';
       overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
@@ -2152,50 +2677,211 @@
       overlayEl.querySelector('#ts-we-mclose2').addEventListener('click', closeModal);
       return;
     }
-    if (spot.kind === 'resource') {
-      const stock = getSpotStock(spot), avail = getAvailableGuards(), maxG = Math.max(1, avail);
-      selectedGuards = clamp(selectedGuards, 1, maxG);
-      const estYield = avail > 0 ? computeGatherYield(spot, selectedGuards) : 0, travelSec = Math.round(routeTravelMs(spot.id) / 1000);
-      const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
+
+    const energyCost = getEnergyCost(spot);
+    const avail = getAvailableGuards();
+    const isRaid = spot.kind === 'monster';
+
+    // STEP 1: CARTÃO DE ALVO
+    if (activeModal.step !== 'prep') {
+      const baseTravelStr = formatClockHMS(routeTravelMs(spot.id, 1) / 1000);
+      let statBoxes = '';
+      let lootChips = '';
+      if (isRaid) {
+        const ePow = getSpotEnemyPower(spot);
+        const pPow = getPlayerAttackPower();
+        const goldR = Math.round(spot.gold * (1 + (lv - spot.level) * 0.22) * multSaque);
+        const bonusR = Math.round(spot.bonusAmt * (1 + (lv - spot.level) * 0.18) * multSaque);
+        const bMeta = RES_LABELS[spot.bonusRes] || RES_LABELS.wood;
+        statBoxes =
+          '<div class="ts-we-stat"><span>Poder Recomendado</span><strong style="color:#fca5a5;">⚔️ ' + formatNum(ePow) + '</strong></div>' +
+          '<div class="ts-we-stat"><span>Seu Poder Base</span><strong style="color:#86efac;">🛡️ ' + formatNum(pPow) + '</strong></div>';
+        lootChips =
+          '<span class="ts-we-chip">🪙 +' + formatNum(goldR) + ' Ouro</span>' +
+          '<span class="ts-we-chip">' + bMeta.icon + ' +' + formatNum(bonusR) + ' ' + bMeta.name + '</span>' +
+          (multSaque > 1 ? '<span class="ts-we-chip live">LiveOps ' + multSaque + 'x</span>' : '');
+      } else {
+        const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
+        const stock = getSpotStock(spot);
+        statBoxes =
+          '<div class="ts-we-stat"><span>Estoque no Nó</span><strong>' + meta.icon + ' ' + formatNum(stock) + '</strong></div>' +
+          '<div class="ts-we-stat"><span>Tempo de Coleta</span><strong>' + spot.durationSec + 's</strong></div>';
+        lootChips =
+          '<span class="ts-we-chip">' + meta.icon + ' até +' + formatNum(Math.round(stock * multSaque)) + ' ' + meta.name + '</span>' +
+          (multSaque > 1 ? '<span class="ts-we-chip live">LiveOps ' + multSaque + 'x</span>' : '');
+      }
+
+      const fullMarches = state.marches.length >= MAX_MARCHES;
+      const noTroops = avail <= 0;
+      const noEnergy = energy < energyCost;
+      const canPrep = !fullMarches && !noTroops && !noEnergy;
+      const prepText = fullMarches
+        ? 'Limite de Marchas (2/2)'
+        : (noTroops ? 'Sem Tropas Livres' : (noEnergy ? 'Energia Insuficiente (' + energy + '/' + energyCost + ')' : '⚔️ Preparar Marcha'));
+
       overlayEl.innerHTML =
-        '<div class="ts-we-modal"><div class="ts-we-mhead"><h3>' + esc(spot.icon + ' ' + spot.name + ' • Nv.' + lv) + '</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
-        '<div class="ts-we-mbody"><div class="ts-we-statbox">' +
-        '<div class="ts-we-stat"><span>Estoque</span><strong>' + meta.icon + ' ' + formatNum(stock) + '</strong></div>' +
-        '<div class="ts-we-stat"><span>Coleta</span><strong>' + spot.durationSec + 's (+' + (travelSec * 2) + 's rota)</strong></div></div>' +
-        '<div class="ts-we-slider-row"><div style="display:flex;justify-content:space-between;font-size:12px;"><span>Guardas enviados</span><strong id="ts-we-glbl">' + selectedGuards + ' / ' + avail + '</strong></div>' +
-        '<input type="range" id="ts-we-grange" min="1" max="' + maxG + '" value="' + selectedGuards + '" ' + (avail <= 0 ? 'disabled' : '') + ' />' +
-        '<div class="ts-we-qbtns"><button type="button" class="ts-we-qbtn" data-q="0.25">25%</button><button type="button" class="ts-we-qbtn" data-q="0.5">50%</button><button type="button" class="ts-we-qbtn" data-q="1">100%</button></div></div>' +
-        '<p class="ts-we-note good">Carga estimada: <strong id="ts-we-yest">' + meta.icon + ' +' + formatNum(estYield) + ' ' + meta.name + '</strong>' + (multSaque > 1 ? ' (LiveOps ' + multSaque + 'x)' : '') + '</p>' +
-        '<button type="button" class="ts-we-btn" id="ts-we-send" ' + (avail <= 0 || state.marches.length >= MAX_MARCHES ? 'disabled' : '') + '>Enviar Guardas</button></div></div>';
+        '<div class="ts-we-modal">' +
+        '<div class="ts-we-mhead"><h3>' + esc(spot.icon + ' ' + spot.short) + '</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
+        '<div class="ts-we-mbody">' +
+        '<div class="ts-we-tcard ' + (isRaid ? 'raid' : '') + '">' +
+        '<div class="ts-we-ticon">' + spot.icon + '</div>' +
+        '<div class="ts-we-tinfo">' +
+        '<div class="ts-we-tname">' + esc(spot.name) + ' <span class="ts-we-lvpill ' + (isRaid ? 'raid' : '') + '">Nv. ' + lv + '</span></div>' +
+        '<div class="ts-we-tsub">' + (isRaid ? (spot.isBoss ? 'Chefe de Incursão • Combate Épico' : 'Incursão PvE • Vitória rende Ouro e recursos') : 'Nó de Coleta • Envie tropas com bônus de carga') + ' • Viagem ~' + baseTravelStr + '</div>' +
+        '</div></div>' +
+        '<div class="ts-we-statbox">' + statBoxes + '</div>' +
+        '<div class="ts-we-loot-box"><div class="ts-we-sec-lbl"><span>Saque Possível</span><span>' + (isRaid ? 'Ao vencer' : 'Por viagem') + '</span></div>' +
+        '<div class="ts-we-loot-row">' + lootChips + '</div></div>' +
+        '<div class="ts-we-energy-row"><span>Custo de Energia: <strong>⚡ -' + energyCost + '</strong></span>' +
+        '<span class="ts-we-energy-pill">Você: <strong id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</strong> (<span id="ts-we-m-regen">' + esc(regenLabel) + '</span>)</span></div>' +
+        '<button type="button" class="ts-we-btn ' + (isRaid ? 'red' : '') + '" id="ts-we-prep-btn" ' + (canPrep ? '' : 'disabled') + '>' + esc(prepText) + '</button>' +
+        '</div></div>';
+
       overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
-      const range = overlayEl.querySelector('#ts-we-grange'), glbl = overlayEl.querySelector('#ts-we-glbl'), yest = overlayEl.querySelector('#ts-we-yest');
-      const upd = (val) => {
-        selectedGuards = clamp(safeInt(val, 1, 1), 1, maxG);
-        if (range) range.value = String(selectedGuards);
-        if (glbl) glbl.textContent = selectedGuards + ' / ' + avail;
-        if (yest) yest.textContent = meta.icon + ' +' + formatNum(avail > 0 ? computeGatherYield(spot, selectedGuards) : 0) + ' ' + meta.name;
-      };
-      if (range) range.addEventListener('input', () => upd(range.value));
-      overlayEl.querySelectorAll('.ts-we-qbtn').forEach((b) => b.addEventListener('click', () => upd(Math.max(1, Math.round(avail * (Number(b.getAttribute('data-q')) || 0.5))))));
-      const sendBtn = overlayEl.querySelector('#ts-we-send'); if (sendBtn) sendBtn.addEventListener('click', () => startGather(spot.id, selectedGuards));
+      const pBtn = overlayEl.querySelector('#ts-we-prep-btn');
+      if (pBtn) pBtn.addEventListener('click', () => {
+        activeModal.step = 'prep';
+        renderModal();
+      });
       return;
     }
 
-    const pPow = getPlayerAttackPower(), ePow = Math.round(spot.power * (1 + (lv - spot.level) * 0.14));
-    const goldR = Math.round(spot.gold * (1 + (lv - spot.level) * 0.22) * multSaque);
-    const bonusR = Math.round(spot.bonusAmt * (1 + (lv - spot.level) * 0.18) * multSaque);
-    const bMeta = RES_LABELS[spot.bonusRes] || RES_LABELS.wood, fav = pPow >= ePow * 0.82;
+    // STEP 2: TELA DE SELEÇÃO DE MARCHA (HERÓIS + TROPAS + INDICADOR TÁTICO)
+    const free = clampDraftToFree();
+    const hSlotHtml = (idx) => {
+      const hid = draft.heroes[idx];
+      const h = hid ? getHeroById(hid) : null;
+      const roleLbl = idx === 0 ? 'Principal' : 'Secundário';
+      const activeCls = draft.pickerSlot === idx ? ' active' : '';
+      if (!h) {
+        return '<button type="button" class="ts-we-hslot empty' + activeCls + '" data-hslot="' + idx + '">' +
+          '<div class="ts-we-hava">➕</div><div class="ts-we-htxt"><span class="ts-we-hrole">' + roleLbl + '</span>' +
+          '<span class="ts-we-hname">Escolher Herói</span><span class="ts-we-hbon" style="color:#94a3b8;">Toque p/ selecionar</span></div></button>';
+      }
+      return '<button type="button" class="ts-we-hslot' + activeCls + '" data-hslot="' + idx + '">' +
+        '<div class="ts-we-hava" style="border-color:' + h.color + '88;">' + h.icon + '</div>' +
+        '<div class="ts-we-htxt"><span class="ts-we-hrole">' + roleLbl + '</span>' +
+        '<span class="ts-we-hname">' + esc(h.name) + '</span>' +
+        '<span class="ts-we-hbon">' + esc(h.shortBonus) + '</span></div></button>';
+    };
+
+    let pickerHtml = '';
+    if (draft.pickerSlot === 0 || draft.pickerSlot === 1) {
+      const curSlot = draft.pickerSlot;
+      const otherSlot = curSlot === 0 ? 1 : 0;
+      const opts = HEROES.map((h) => {
+        const isSel = draft.heroes[curSlot] === h.id;
+        const inOther = draft.heroes[otherSlot] === h.id;
+        return '<button type="button" class="ts-we-hopt' + (isSel ? ' selected' : '') + (inOther ? ' in-other' : '') + '" data-pick-hero="' + h.id + '">' +
+          '<span style="font-size:18px;flex-shrink:0;">' + h.icon + '</span>' +
+          '<span class="ts-we-hopt-meta"><strong>' + esc(h.name) + (inOther ? ' ⇄' : '') + '</strong><span>' + esc(h.shortBonus) + '</span></span></button>';
+      }).join('');
+      const rmBtn = draft.heroes[curSlot]
+        ? '<button type="button" class="ts-we-hopt clear" data-pick-hero="">Remover do slot ' + (curSlot === 0 ? 'Principal' : 'Secundário') + '</button>'
+        : '';
+      pickerHtml = '<div class="ts-we-hpicker">' + opts + rmBtn + '</div>';
+    }
+
+    const troopRowsHtml = TROOP_META.map((tm) => {
+      const maxT = free[tm.id];
+      const cur = draft.troops[tm.id];
+      return '<div class="ts-we-trow">' +
+        '<div class="ts-we-trow-head"><span>' + tm.icon + ' <span style="color:' + tm.color + ';font-weight:700;">' + tm.name + '</span></span>' +
+        '<strong id="ts-we-tval-' + tm.id + '">' + formatNum(cur) + ' / ' + formatNum(maxT) + '</strong></div>' +
+        '<div class="ts-we-tctrl">' +
+        '<button type="button" class="ts-we-step" id="ts-we-tdec-' + tm.id + '" data-step-t="' + tm.id + '" data-delta="-1"' + (cur <= 0 ? ' disabled' : '') + '>−</button>' +
+        '<input type="range" id="ts-we-trange-' + tm.id + '" data-range-t="' + tm.id + '" min="0" max="' + Math.max(0, maxT) + '" value="' + cur + '"' + (maxT <= 0 ? ' disabled' : '') + ' />' +
+        '<button type="button" class="ts-we-step" id="ts-we-tinc-' + tm.id + '" data-step-t="' + tm.id + '" data-delta="1"' + (cur >= maxT ? ' disabled' : '') + '>+</button>' +
+        '</div></div>';
+    }).join('');
+
+    const stats = computeMarchStats(draft.troops, draft.heroes, spot);
+    const ePow = isRaid ? getSpotEnemyPower(spot) : 0;
+
     overlayEl.innerHTML =
-      '<div class="ts-we-modal"><div class="ts-we-mhead"><h3>' + esc(spot.icon + ' ' + spot.name + ' • Nv.' + lv) + '</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
-      '<div class="ts-we-mbody"><div class="ts-we-statbox">' +
-      '<div class="ts-we-stat"><span>Poder Inimigo</span><strong style="color:#fca5a5;">⚔️ ' + formatNum(ePow) + '</strong></div>' +
-      '<div class="ts-we-stat"><span>Seu Ataque</span><strong style="color:#86efac;">🛡️ ' + formatNum(pPow) + '</strong></div>' +
-      '<div class="ts-we-stat"><span>Ouro</span><strong style="color:#fde047;">🪙 +' + formatNum(goldR) + '</strong></div>' +
-      '<div class="ts-we-stat"><span>Bônus</span><strong>' + bMeta.icon + ' +' + formatNum(bonusR) + '</strong></div></div>' +
-      '<p class="ts-we-note ' + (fav ? 'good' : 'bad') + '">' + (fav ? 'Vantagem tática! Batalha cinematográfica de ~' + ((spot.combatMs || 6200) / 1000).toFixed(1) + 's com flechas e áudio no Canvas.' : 'Alvo perigoso! Reforce suas tropas no Quartel.') + '</p>' +
-      '<button type="button" class="ts-we-btn red" id="ts-we-attack" ' + (pPow <= 0 || state.marches.length >= MAX_MARCHES ? 'disabled' : '') + '>Iniciar Incursão</button></div></div>';
+      '<div class="ts-we-modal">' +
+      '<div class="ts-we-mhead"><div class="ts-we-mhead-l"><button type="button" class="ts-we-back" id="ts-we-back">← Alvo</button>' +
+      '<h3>' + esc(spot.icon + ' ' + spot.short + ' • Nv.' + lv) + '</h3></div>' +
+      '<button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
+      '<div class="ts-we-mbody">' +
+      '<div class="ts-we-sec-lbl"><span>Comandantes (até 2)</span><span>⚡ <span id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</span></span></div>' +
+      '<div class="ts-we-hslots">' + hSlotHtml(0) + hSlotHtml(1) + '</div>' +
+      pickerHtml +
+      '<div class="ts-we-sec-lbl"><span>Composição de Tropas</span><span id="ts-we-m-regen">' + esc(regenLabel) + '</span></div>' +
+      '<div class="ts-we-presets">' +
+      '<button type="button" class="ts-we-pbtn" data-preset="balanced">Equilibrada</button>' +
+      '<button type="button" class="ts-we-pbtn" data-preset="max">Máximo</button>' +
+      '<button type="button" class="ts-we-pbtn" data-preset="clear">Limpar</button></div>' +
+      '<div class="ts-we-tlist">' + troopRowsHtml + '</div>' +
+      '<div id="ts-we-tactical" class="ts-we-tactical"></div>' +
+      '<div class="ts-we-metrics">' +
+      '<div class="ts-we-metric"><span>Poder Marcha</span><strong id="ts-we-met-power">⚔️ ' + formatNum(stats.power) + '</strong></div>' +
+      '<div class="ts-we-metric"><span>Viagem (Ida)</span><strong id="ts-we-met-travel">⏱️ ' + formatClockHMS(stats.travelMs / 1000) + '</strong></div>' +
+      '<div class="ts-we-metric"><span>Carga Máx.</span><strong id="ts-we-met-carry">🎒 ' + formatNum(stats.carryCap) + '</strong></div>' +
+      '</div>' +
+      (isRaid ? '<p class="ts-we-note">Inimigo: <strong>⚔️ ' + formatNum(ePow) + '</strong> • Energia: <strong>⚡ -' + energyCost + '</strong> (Bram aumenta também o bônus de saque).</p>' : '<p class="ts-we-note">Coleta: <strong>' + spot.durationSec + 's</strong> no local • Energia: <strong>⚡ -' + energyCost + '</strong> (Kael acelera ida/volta).</p>') +
+      '<button type="button" class="ts-we-btn ' + (isRaid ? 'red' : 'green') + '" id="ts-we-march-btn">Marchar</button>' +
+      '</div></div>';
+
     overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
-    const atkBtn = overlayEl.querySelector('#ts-we-attack'); if (atkBtn) atkBtn.addEventListener('click', () => startRaid(spot.id));
+    overlayEl.querySelector('#ts-we-back').addEventListener('click', () => {
+      draft.pickerSlot = -1;
+      activeModal.step = 'card';
+      renderModal();
+    });
+
+    overlayEl.querySelectorAll('[data-hslot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const s = Number(btn.getAttribute('data-hslot'));
+        draft.pickerSlot = draft.pickerSlot === s ? -1 : s;
+        renderModal();
+      });
+    });
+
+    overlayEl.querySelectorAll('[data-pick-hero]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        assignDraftHero(draft.pickerSlot, btn.getAttribute('data-pick-hero') || null);
+        renderModal();
+      });
+    });
+
+    overlayEl.querySelectorAll('.ts-we-pbtn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applyTroopPreset(btn.getAttribute('data-preset') || 'balanced');
+        refreshPrepReadouts(spot);
+      });
+    });
+
+    overlayEl.querySelectorAll('[data-range-t]').forEach((inp) => {
+      inp.addEventListener('input', () => {
+        const k = inp.getAttribute('data-range-t');
+        const freeNow = getFreeTroopsByType();
+        draft.troops[k] = clamp(safeInt(inp.value, 0, 0), 0, freeNow[k]);
+        draft.preset = 'custom';
+        refreshPrepReadouts(spot);
+      });
+    });
+
+    overlayEl.querySelectorAll('[data-step-t]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const k = btn.getAttribute('data-step-t');
+        const delta = Number(btn.getAttribute('data-delta')) || 0;
+        const freeNow = getFreeTroopsByType();
+        draft.troops[k] = clamp((draft.troops[k] || 0) + delta, 0, freeNow[k]);
+        draft.preset = 'custom';
+        refreshPrepReadouts(spot);
+      });
+    });
+
+    const mBtn = overlayEl.querySelector('#ts-we-march-btn');
+    if (mBtn) {
+      mBtn.addEventListener('click', () => {
+        if (isRaid) startRaid(spot.id, draft.troops, draft.heroes);
+        else startGather(spot.id, draft.troops, draft.heroes);
+      });
+    }
+
+    refreshPrepReadouts(spot);
   }
 
   function handleWorldOpen() {
@@ -2243,9 +2929,13 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, open: handleWorldOpen, getState: () => state, closeModal,
+    __v5: true, __v6: true, open: handleWorldOpen, getState: () => state, closeModal,
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),
-    exploreRegion, sfx: SFX
+    exploreRegion, sfx: SFX,
+    getEnergy: () => syncEnergy(Date.now()),
+    getHeroes: () => HEROES.slice(),
+    getFreeTroops: () => getFreeTroopsByType(),
+    openSpot: openSpotModal
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });

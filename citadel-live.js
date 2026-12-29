@@ -230,7 +230,10 @@
       food: 0, wood: 0, stone: 0, iron: 0, gold: 0,
       ...(save.resources || {})
     };
-    const troops = {
+    const sysTroops = (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getEffectiveTroops === 'function')
+      ? window.TDS_CITADEL_SYS.getEffectiveTroops()
+      : null;
+    const troops = sysTroops || {
       infantry: 0, archers: 0, cavalry: 0,
       ...(save.troops || {})
     };
@@ -239,7 +242,9 @@
     const clanMult = CLAN_PROD_MULT[save.clanId] || 1.0;
     const prodMult = castleMult * (1 + (Number(techs.economy) || 0) * 0.1) * clanMult;
     const totalTroops = (Number(troops.infantry) || 0) + (Number(troops.archers) || 0) + (Number(troops.cavalry) || 0);
-    const marchCap = (Number(levels.fortaleza) || 1) * 20;
+    const marchCap = (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getMarchCap === 'function')
+      ? window.TDS_CITADEL_SYS.getMarchCap()
+      : (Number(levels.fortaleza) || 1) * 20;
     return { save, levels, resources, troops, prodMult, totalTroops, marchCap };
   }
 
@@ -1116,9 +1121,17 @@
     if (!bubblesEl) return;
     const now = Date.now();
 
-    // 1. Quartel
+    // 1. Quartel (delegado aos 3 Quartéis Especializados quando citadel-systems.js estiver ativo)
     if (quartelAnchor) {
-      const job = state.training;
+      if (window.TDS_CITADEL_SYS && window.TDS_CITADEL_SYS.managedBarracks) {
+        if (force || lastQuartelMode !== 'managed') {
+          lastQuartelMode = 'managed';
+          quartelAnchor.innerHTML = '';
+          quartelAnchor.style.display = 'none';
+        }
+      } else {
+        quartelAnchor.style.display = '';
+        const job = state.training;
       if (!job) {
         if (force || lastQuartelMode !== 'idle') {
           lastQuartelMode = 'idle';
@@ -1162,6 +1175,7 @@
           if (tEl) tEl.textContent = formatClock(job.endsAt - now);
           if (fEl) fEl.style.width = pct.toFixed(1) + '%';
         }
+      }
       }
     }
 
@@ -1212,6 +1226,10 @@
   }
 
   function openModal() {
+    if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.openBarracks === 'function') {
+      window.TDS_CITADEL_SYS.openBarracks('infantry');
+      return;
+    }
     ensureModal();
     modalOpen = true;
     overlayEl.style.display = 'flex';
@@ -1601,6 +1619,7 @@
     }
 
     window.addEventListener('resize', () => { if (isCitadelActive()) syncCanvasSize(); });
+    window.addEventListener('tds-citadel-sys-ready', () => { syncBubbles(true); });
     document.addEventListener('visibilitychange', syncVisibility);
     document.addEventListener('click', (e) => {
       if (e.target && e.target.closest && e.target.closest('.nav-btn')) {
@@ -1612,7 +1631,9 @@
   }
 
   window.TDS_CITADEL_LIVE = {
-    version: '1.0.0',
+    version: '3.0.0',
+    __v2: true,
+    __v3: true,
     openBarracks: openModal,
     closeBarracks: closeModal,
     syncBubbles: () => syncBubbles(true),

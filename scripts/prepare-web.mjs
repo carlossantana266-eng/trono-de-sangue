@@ -15,6 +15,7 @@ const entries = [
   'cronicas-pack.js',
   'salvage-system.js',
   'salvage-combat.js',
+  'liveops-events.js',
   'online-client.js',
   'manifest.json',
   'sw.js',

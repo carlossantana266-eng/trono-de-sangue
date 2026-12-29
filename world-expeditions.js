@@ -1,18 +1,22 @@
-/* Trono de Sangue — Motor 2D HTML5 Canvas com Medalhão Compacto + Camada de Rótulos v16 (world-expeditions.js)
+/* Trono de Sangue — Motor 2D HTML5 Canvas v17: Coleta Oculta, Saque Unificado & HUD Limpo (world-expeditions.js)
  * 100% isolado: não altera speedups.js, loja-extra.js, game.js, extras.js, ui-hud-layout.js, ranking-global.js ou citadel-live.js.
  *
- * Novidades v16:
- * - Medalhão de marcha compacto em screen-space puro (1/z, sem escala dupla): retratos circulares 22px
- *   com fundo escuro neutro (#0f172a) e borda fina colorida (1.5px), texto curto (~10px, ex.: "Alaric & Lyra • I10/A5")
- *   com quebra automática em 2 linhas curtas acima de ~145px de largura e posicionado logo acima da carruagem.
- * - Ordem de camadas refinada: rótulos de castelos, acampamentos, feras, recursos, invasor e status ("Indo 00:XX")
- *   renderizados acima dos sprites de tropas em marcha e dos medalhões, evitando tampar nomes como "[UMBR] Duque Morvath Nv.4".
- * - Mantém intactas toda a escala unificada v15, integração com Aceleradores, sprites 15+3 e chaves de localStorage.
+ * Novidades v17:
+ * - Oculta toda a coluna de marcha (carruagem, heróis, esquadrões, carroça, halo e medalhão + trilha tracejada)
+ *   durante a fase de coleta (m.type === 'gather' && info.phase === 'acting'), mantendo o rastreador e "Coleta 00:XX".
+ *   Ao retornar ("Retornando" / "Voltando 00:XX"), a coluna completa volta imediatamente pela estrada.
+ * - "Seu Castelo" sempre livre e legível: saque pendente exibido apenas em selo discreto acima das torres ("🎁 +XXX")
+ *   e ação "Aplicar" unificada no HUD superior, sincronizada no mesmo instante em que o saque entra.
+ *   Textos flutuantes "+XXX" lançados acima das torres (nunca cobrindo "Seu Castelo").
+ * - Toast de retorno movido para dentro da área superior do viewport do mapa (abaixo do #ts-we-hud), sem cortar
+ *   "Terras Fronteiriças"; card "Marchas X/2" recolhível/expansível ("1/2 • 00:15 ▾").
+ * - Folga screen-space aprimorada nos rótulos próximos às bordas, HUD superior e botões fixos (+/-/casa/espadas/lupa).
+ * - Preserva integralmente o medalhão compacto (22px, 2 linhas) e ordem de camadas dos rótulos do PR #2 (v16).
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v16) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v17) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -316,7 +320,7 @@
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
   let viewW = 360, viewH = 500, dpr = 1;
-  let activeModal = null, nextSeq = 1, lastHudSig = '', lastInvAlertSig = '', lastTrackerSig = '', lastArrowSig = '', lastSearchSig = '';
+  let activeModal = null, nextSeq = 1, lastHudSig = '', lastHudPending = -1, lastInvAlertSig = '', lastTrackerSig = '', lastArrowSig = '', lastSearchSig = '', trackerCollapsed = false;
   let searchOpen = false, searchTab = 'beasts', searchHighlight = null;
   let explorePulse = 0, hasCenteredInitial = false;
   let draft = { troops: { infantry: 0, archers: 0, cavalry: 0 }, heroes: ['alaric', 'lyra'], pickerSlot: -1, preset: 'balanced' };
@@ -1027,7 +1031,10 @@
   function addPendingLoot(res, amount) {
     if (!RES_LABELS[res]) return;
     const amt = safeInt(amount, 0, 0, MAX_PENDING);
-    if (amt > 0) state.pendingLoot[res] = Math.min(MAX_PENDING, safeInt(state.pendingLoot[res], 0, 0) + amt);
+    if (amt > 0) {
+      state.pendingLoot[res] = Math.min(MAX_PENDING, safeInt(state.pendingLoot[res], 0, 0) + amt);
+      if (hudEl) syncHud(true);
+    }
   }
 
   function commitPendingLootToKingdom() {
@@ -1202,6 +1209,18 @@
       return { phase: 'returning', x: s.x, y: s.y, tx, ty, angle: ang, dir: tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.returnEndsAt - now) / 1000), carrying: carries, dist: targetDist + t * targetDist, poly, spot };
     }
     return { phase: 'ready', x: CASTLE_POS.x, y: CASTLE_POS.y - 46, tx: 1, ty: 0, angle: 0, dir: 1, progress: 100, remSec: 0, carrying: false, dist: targetDist * 2, poly, spot };
+  }
+
+  // Mesma condição real que ativa "Coletando" no tracker e "Coleta 00:XX" no mapa
+  const isGatheringInside = (m, info) => !!(m && info && m.type === 'gather' && info.phase === 'acting');
+  function getCastleTowerTopY() {
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const uScale = getWorldEntityScale(z) / z;
+    return CASTLE_POS.y - 58 * uScale;
+  }
+  function getCastleFloatY() {
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    return getCastleTowerTopY() - 36 / z;
   }
 
   // =========================================================
@@ -1487,7 +1506,7 @@
     const meta = RES_LABELS[m.res] || RES_LABELS.gold;
     SFX.coins();
     spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
-    spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 78, meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.25);
+    spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.18);
     showToast('Saque entregue: ' + meta.icon + '+' + formatNum(m.yieldAmount) + '! Toque em Aplicar.', 'win');
     syncHud(true);
   }
@@ -1706,7 +1725,7 @@
             spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 38, 26);
             spawnRing(CASTLE_POS.x, CASTLE_POS.y - 24, '#fde047', 120, 0.56);
             spawnRingSparks(CASTLE_POS.x, CASTLE_POS.y - 36, '#fde047', 22);
-            spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 88, '🏰 MURALHA RESISTIU! +' + formatNum(inv.rewardGold) + ' Ouro', '#86efac', 1.28);
+            spawnFloat(CASTLE_POS.x, getCastleFloatY(), '🏰 MURALHA RESISTIU! +' + formatNum(inv.rewardGold) + ' Ouro', '#86efac', 1.2);
             showToast('Defesa vitoriosa! ' + formatLootSummary({ gold: inv.rewardGold, [inv.rewardRes]: inv.rewardAmt }) + defCasMsg, defCas && defCas.totalOverflow > 0 ? 'err' : 'win');
           } else {
             // Perda simbólica/controlada apenas sobre recursos pendentes (nunca toca no save principal)
@@ -1718,7 +1737,7 @@
             });
             triggerShake(8.5, 0.34); SFX.steel(false);
             spawnRing(CASTLE_POS.x, CASTLE_POS.y - 24, '#ef4444', 110, 0.45);
-            spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 84, '⚠️ MURALHA VIOLADA!', '#fca5a5', 1.3);
+            spawnFloat(CASTLE_POS.x, getCastleFloatY(), '⚠️ MURALHA VIOLADA!', '#fca5a5', 1.22);
             showToast((lostAny ? 'Derrota na defesa! 12% do saque pendente foi levado.' : 'Derrota na defesa! Reforce a Muralha e as tropas.') + defCasMsg, 'err');
           }
           state.invasion = null;
@@ -1926,7 +1945,7 @@
           if (m.type === 'raid') state.stats.raidsWon = safeInt(state.stats.raidsWon, 0, 0) + 1;
           SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 38, 18);
           const lStr = formatLootSummary({ gold: m.gold, [m.bonusRes]: m.bonusAmt });
-          spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 80, lStr, '#fde047', 1.24);
+          spawnFloat(CASTLE_POS.x, getCastleFloatY(), lStr, '#fde047', 1.18);
           showToast((m.type === 'intercept' ? 'Carruagem retornou da defesa! ' : 'Pelotão retornou com o saque! ') + lStr, 'win');
         }
         cleanupMarchRuntime(m.id); continue;
@@ -1940,7 +1959,7 @@
           state.botState[spot.id].helpedCount = safeInt(state.botState[spot.id].helpedCount, 0, 0) + 1;
         }
         SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
-        spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 78, '🪙 +' + formatNum(m.gold) + ' Aliança', '#fde047', 1.24);
+        spawnFloat(CASTLE_POS.x, getCastleFloatY(), '🪙 +' + formatNum(m.gold) + ' Aliança', '#fde047', 1.18);
         showToast('Reforço concluído! Recompensa aliada: 🪙+' + formatNum(m.gold), 'win');
         cleanupMarchRuntime(m.id); continue;
       }
@@ -1955,7 +1974,7 @@
         }
         const meta = RES_LABELS[m.res] || RES_LABELS.gold;
         SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
-        spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 78, meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.24);
+        spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.18);
         showToast('Retorno! ' + meta.icon + '+' + formatNum(m.yieldAmount) + ' pronto para Aplicar.', 'win');
         cleanupMarchRuntime(m.id); continue;
       }
@@ -2635,7 +2654,7 @@
   function drawActiveTrails(c, now) {
     for (let i = 0; i < state.marches.length; i++) {
       const m = state.marches[i], info = getMarchMotion(m, now);
-      if (info.phase === 'ready') continue;
+      if (info.phase === 'ready' || isGatheringInside(m, info)) continue;
       const poly = info.poly;
       c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = 5;
       c.setLineDash([12, 10]); c.lineDashOffset = info.phase === 'returning' ? simTime * 44 : -simTime * 44;
@@ -2891,6 +2910,7 @@
 
   function drawLabelPill(c, x, y, text, border, bg, textColor, small, noClamp) {
     c.save();
+    const z = Math.max(0.34, cam.zoom || 0.50);
     const inv = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     c.font = '700 ' + (small ? 11.5 : 12.5) + 'px "Inter", system-ui, sans-serif';
     const pw = Math.ceil(c.measureText(text).width) + 16;
@@ -2900,14 +2920,26 @@
     if (!noClamp) {
       const halfWorldW = (pw * inv) * 0.5;
       const halfWorldH = (ph * inv) * 0.5;
-      drawX = clamp(drawX, halfWorldW + 10, WORLD_W - halfWorldW - 10);
-      drawY = clamp(drawY, halfWorldH + 10, WORLD_H - halfWorldH - 10);
-      // Mantém rótulos próximos à borda visível inteiros (evita cortar [LUA] Lady Lyra Nv.2 na abertura)
-      const visHalfW = (viewW * 0.5) / Math.max(0.34, cam.zoom);
+      const padWX = Math.max(14, 12 / z);
+      const padWY = Math.max(14, 12 / z);
+      drawX = clamp(drawX, halfWorldW + padWX, WORLD_W - halfWorldW - padWX);
+      drawY = clamp(drawY, halfWorldH + padWY, WORLD_H - halfWorldH - padWY);
+      // Mantém rótulos visíveis inteiros com folga das bordas, do HUD superior e dos controles fixos (+/-/casa/espadas/lupa)
+      const visHalfW = (viewW * 0.5) / z;
+      const visHalfH = (viewH * 0.5) / z;
       const visLeft = cam.x - visHalfW;
       const visRight = cam.x + visHalfW;
-      if (visRight - visLeft > pw * inv + 24 && x >= visLeft - 48 && x <= visRight + 48) {
-        drawX = clamp(drawX, visLeft + halfWorldW + 8, visRight - halfWorldW - 8);
+      const visTop = cam.y - visHalfH;
+      const visBottom = cam.y + visHalfH;
+      if (visRight - visLeft > pw * inv + 24 && x >= visLeft - halfWorldW * 0.65 && x <= visRight + halfWorldW * 0.65 && y >= visTop - 16 / z && y <= visBottom + 16 / z) {
+        const rightCtrlPad = (y <= visTop + 215 / z || y >= visBottom - 62 / z) ? (48 / z) : (10 / z);
+        const minX = visLeft + halfWorldW + 10 / z;
+        const maxX = Math.max(minX, visRight - halfWorldW - rightCtrlPad);
+        drawX = clamp(drawX, minX, maxX);
+        const topHudPad = (stageEl && stageEl.classList && stageEl.classList.contains('ts-we-inv-on') ? 76 : 44) / z;
+        if (y >= visTop - 8 / z && y < visTop + topHudPad + halfWorldH) {
+          drawY = clamp(drawY, visTop + topHudPad + halfWorldH, visBottom - halfWorldH - 12 / z);
+        }
       }
     }
     c.translate(drawX, drawY);
@@ -3009,7 +3041,11 @@
     }
     c.restore();
 
-    queueOrDrawLabel(c, x, y + (sp ? 29 : 25) * uScale, pending > 0 ? '🎁 Aplicar Saque!' : '🏰 Seu Castelo', pending > 0 ? '#86efac' : '#facc15', pending > 0 ? 'rgba(20,83,45,0.95)' : 'rgba(12,18,32,0.94)', pending > 0 ? '#fff' : '#fef3c7', false);
+    if (hudEl && lastHudPending !== pending) syncHud(true);
+    queueOrDrawLabel(c, x, y + (sp ? 29 : 25) * uScale, '🏰 Seu Castelo', '#facc15', 'rgba(12,18,32,0.94)', '#fef3c7', false);
+    if (pending > 0) {
+      queueOrDrawLabel(c, x, getCastleTowerTopY() - 16 / z, '🎁 +' + formatNum(pending), '#86efac', 'rgba(20,83,45,0.92)', '#dcfce7', true);
+    }
   }
 
   function drawResourceSpot(c, spot, march, info, now) {
@@ -3915,7 +3951,7 @@
       drawInvader(ctx, now);
       for (let i = 0; i < state.marches.length; i++) {
         const m = state.marches[i], info = getMarchMotion(m, now);
-        if (info.phase !== 'ready') drawSquad(ctx, m, info);
+        if (info.phase !== 'ready' && !isGatheringInside(m, info)) drawSquad(ctx, m, info);
       }
       // Camada dos medalhões compactos (acima dos sprites das tropas em marcha)
       const medItems = medallionQueue;
@@ -4045,7 +4081,7 @@
       '.ts-we-hbtn { border: 1px solid rgba(254,240,138,0.68); border-radius: 8px; padding: 5px 7px; cursor: pointer; white-space: nowrap; font: 700 9.6px/1 "Inter", system-ui, sans-serif; color: #1b1304; background: linear-gradient(180deg,#fde047,#ca8a04); }',
       '.ts-we-hbtn:active { transform: scale(0.95); }',
       '.ts-we-hbtn.green { background: linear-gradient(180deg,#4ade80,#16a34a); border-color: #bbf7d0; color: #052e16; }',
-      '#' + CONTROLS_ID + ' { position: absolute; top: 46px; right: 7px; z-index: 25; display: flex; flex-direction: column; gap: 5px; }',
+      '#' + CONTROLS_ID + ' { position: absolute; top: 46px; right: 7px; z-index: 27; display: flex; flex-direction: column; gap: 5px; pointer-events: auto; }',
       '#' + INV_ALERT_ID + ' { position: absolute; top: 41px; left: 7px; right: 7px; z-index: 28; display: none; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 9px; background: linear-gradient(90deg, rgba(127,29,29,0.95), rgba(69,10,10,0.95)); border: 1.5px solid #f87171; color: #fee2e2; font: 800 10px/1.15 "Inter", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(239,68,68,0.45); animation: tsWeInvPulse 1.4s ease-in-out infinite; }',
       '@keyframes tsWeInvPulse { 0%,100% { border-color: #f87171; } 50% { border-color: #fde047; } }',
       '.ts-we-inv-txt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }',
@@ -4054,8 +4090,11 @@
       '#' + STAGE_ID + '.ts-we-inv-on #' + TRACKER_ID + ' { top: 76px; }',
       '#' + STAGE_ID + '.ts-we-inv-on #' + CONTROLS_ID + ' { top: 78px; }',
       '.ts-we-cbtn.warn { background: rgba(127,29,29,0.92); border-color: #f87171; color: #fef08a; font-size: 13px; }',
-      '#' + TRACKER_ID + ' { position: absolute; top: 44px; left: 7px; z-index: 25; width: 152px; max-width: calc(55% - 18px); display: none; flex-direction: column; gap: 4px; pointer-events: none; font-family: "Inter", system-ui, sans-serif; }',
-      '.ts-we-tr-head { align-self: flex-start; padding: 3px 8px; border-radius: 999px; background: rgba(10,16,28,0.88); border: 1px solid rgba(217,178,74,0.58); color: #fde68a; font: 800 9.6px/1 system-ui, sans-serif; letter-spacing: 0.02em; box-shadow: 0 3px 8px rgba(0,0,0,0.45); }',
+      '#' + TRACKER_ID + ' { position: absolute; top: 44px; left: 7px; z-index: 26; width: 152px; max-width: calc(55% - 18px); display: none; flex-direction: column; gap: 4px; pointer-events: none; font-family: "Inter", system-ui, sans-serif; }',
+      '#' + TRACKER_ID + '.collapsed { width: auto; max-width: calc(68% - 14px); }',
+      '.ts-we-tr-head { pointer-events: auto; cursor: pointer; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: rgba(10,16,28,0.92); border: 1px solid rgba(217,178,74,0.68); color: #fde68a; font: 800 9.6px/1 system-ui, sans-serif; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; box-shadow: 0 3px 8px rgba(0,0,0,0.48); white-space: nowrap; }',
+      '.ts-we-tr-head:active { transform: scale(0.96); }',
+      '.ts-we-tr-head.compact { padding: 5px 10px; border-color: rgba(250,204,21,0.82); color: #fef3c7; }',
       '.ts-we-tr-item { pointer-events: auto; width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 5px 7px; border-radius: 9px; text-align: left; cursor: pointer; background: rgba(10,16,28,0.9); backdrop-filter: blur(5px); border: 1px solid rgba(217,178,74,0.52); color: #f8fafc; box-shadow: 0 4px 12px rgba(0,0,0,0.52); }',
       '.ts-we-tr-item:active { transform: scale(0.96); }',
       '.ts-we-tr-item.raid { border-color: rgba(248,113,113,0.68); }',
@@ -4075,7 +4114,7 @@
       '.ts-we-ha-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(250,204,21,0.22); color: #fde047; font-size: 10px; line-height: 1; transition: transform 0.08s linear; }',
       '.ts-we-cbtn { width: 32px; height: 32px; border-radius: 9px; padding: 0; cursor: pointer; display: grid; place-items: center; background: rgba(11,18,32,0.9); color: #fef3c7; border: 1px solid rgba(217,178,74,0.6); font: 700 15px/1 system-ui, sans-serif; box-shadow: 0 3px 10px rgba(0,0,0,0.55); }',
       '.ts-we-cbtn:active { transform: scale(0.92); }',
-      '#' + SEARCH_BTN_ID + ' { position: absolute; right: 8px; bottom: 10px; z-index: 26; width: 38px; height: 38px; border-radius: 50%; padding: 0; cursor: pointer; display: grid; place-items: center; background: linear-gradient(145deg, rgba(28,39,62,0.95), rgba(10,16,28,0.96)); border: 1.5px solid rgba(217,178,74,0.82); color: #fef3c7; font-size: 17px; line-height: 1; box-shadow: 0 5px 16px rgba(0,0,0,0.62); }',
+      '#' + SEARCH_BTN_ID + ' { position: absolute; right: 8px; bottom: 10px; z-index: 27; width: 38px; height: 38px; border-radius: 50%; padding: 0; cursor: pointer; display: grid; place-items: center; pointer-events: auto; background: linear-gradient(145deg, rgba(28,39,62,0.95), rgba(10,16,28,0.96)); border: 1.5px solid rgba(217,178,74,0.82); color: #fef3c7; font-size: 17px; line-height: 1; box-shadow: 0 5px 16px rgba(0,0,0,0.62); }',
       '#' + SEARCH_BTN_ID + ':active { transform: scale(0.92); }',
       '#' + SEARCH_BTN_ID + '.open { border-color: #fde047; box-shadow: 0 0 0 3px rgba(250,204,21,0.28), 0 5px 16px rgba(0,0,0,0.68); }',
       '#' + SEARCH_PANEL_ID + ' { position: absolute; right: 8px; bottom: 56px; z-index: 30; width: min(334px, calc(100% - 16px)); max-height: min(326px, calc(100% - 140px)); display: none; flex-direction: column; overflow: hidden; border-radius: 14px; background: linear-gradient(180deg, rgba(19,29,48,0.97), rgba(10,16,28,0.98)); backdrop-filter: blur(8px); border: 1.5px solid rgba(217,178,74,0.78); box-shadow: 0 14px 36px rgba(0,0,0,0.78); color: #f1f5f9; font-family: "Inter", system-ui, sans-serif; }',
@@ -4183,7 +4222,9 @@
       '.ts-we-note.good { color: #86efac; } .ts-we-note.bad { color: #fca5a5; }',
       '.ts-we-mbar { height: 7px; background: rgba(255,255,255,0.12); border-radius: 999px; overflow: hidden; }',
       '.ts-we-mfill { height: 100%; background: linear-gradient(90deg,#facc15,#4ade80); } .ts-we-mfill.raid { background: linear-gradient(90deg,#f97316,#ef4444); }',
-      '#' + TOAST_ID + ' { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 96px); left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 1000016; opacity: 0; pointer-events: none; padding: 7px 13px; border-radius: 999px; max-width: calc(100vw - 24px); text-align: center; font: 700 11px/1.25 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.95); border: 1px solid rgba(217,178,74,0.68); box-shadow: 0 8px 24px rgba(0,0,0,0.6); transition: opacity 0.2s, transform 0.2s; }',
+      '#' + TOAST_ID + ' { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 12px); left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 1000016; opacity: 0; pointer-events: none; padding: 6px 12px; border-radius: 999px; max-width: calc(100vw - 24px); text-align: center; font: 700 10.6px/1.25 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.95); border: 1px solid rgba(217,178,74,0.68); box-shadow: 0 8px 24px rgba(0,0,0,0.6); transition: opacity 0.2s, transform 0.2s; }',
+      '#' + STAGE_ID + ' > #' + TOAST_ID + ' { position: absolute; top: 44px; z-index: 31; width: max-content; max-width: calc(100% - 16px); padding: 5px 11px; font-size: 10.2px; }',
+      '#' + STAGE_ID + '.ts-we-inv-on > #' + TOAST_ID + ' { top: 76px; }',
       '#' + TOAST_ID + '.show { opacity: 1; transform: translateX(-50%) translateY(0); } #' + TOAST_ID + '.win { border-color: #86efac; color: #dcfce7; } #' + TOAST_ID + '.err { border-color: #f87171; color: #fee2e2; }',
       '@media (max-width: 410px) { #' + HUD_ID + ' { padding: 4px 5px; font-size: 9.2px; gap: 3px; } .ts-we-hud-left { gap: 4px; } .ts-we-hbtn { padding: 4px 5px; font-size: 9px; } body.' + WORLD_BODY_CLS + ' #tdso-fab, body.' + WORLD_BODY_CLS + ' #ts-lo-btn, body.' + WORLD_BODY_CLS + ' #ts-al-btn, body.' + WORLD_BODY_CLS + ' #ts-rg-btn { font-size: 9px !important; padding: 0 2px !important; } .ts-we-hslots { gap: 5px; } .ts-we-hslot { padding: 6px 7px; } .ts-we-metrics { gap: 4px; } .ts-we-metric strong { font-size: 10.6px; } }'
     ].join('\n');
@@ -4194,15 +4235,22 @@
     if (!toastEl) {
       toastEl = document.createElement('div'); toastEl.id = TOAST_ID;
       toastEl.setAttribute('role', 'status'); toastEl.setAttribute('aria-live', 'polite');
-      document.body.appendChild(toastEl);
     }
-    try {
-      const topHud = document.querySelector('.hud-top');
-      if (topHud && typeof topHud.getBoundingClientRect === 'function') {
-        const r = topHud.getBoundingClientRect();
-        if (r && r.bottom > 20) toastEl.style.top = Math.round(r.bottom + 6) + 'px';
-      }
-    } catch (_) {}
+    const modalOpen = !!(overlayEl && overlayEl.style.display === 'flex');
+    const desiredParent = (!modalOpen && stageEl && isWorldTabActive()) ? stageEl : document.body;
+    if (toastEl.parentNode !== desiredParent) {
+      desiredParent.appendChild(toastEl);
+    }
+    toastEl.style.top = '';
+    if (desiredParent === document.body && !modalOpen) {
+      try {
+        const topHud = document.querySelector('.hud-top');
+        if (topHud && typeof topHud.getBoundingClientRect === 'function') {
+          const r = topHud.getBoundingClientRect();
+          if (r && r.bottom > 20) toastEl.style.top = Math.round(r.bottom + 6) + 'px';
+        }
+      } catch (_) {}
+    }
     toastEl.textContent = String(msg || '');
     toastEl.className = 'show' + (tone === 'err' ? ' err' : (tone === 'win' ? ' win' : ''));
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { if (toastEl) toastEl.className = ''; }, 2800);
@@ -4215,6 +4263,7 @@
     const sig = avail + '|' + energy + '|' + state.marches.length + '|' + pending;
     if (!force && sig === lastHudSig) return;
     lastHudSig = sig;
+    lastHudPending = pending;
     const eLow = energy < 15 ? ' low' : '';
     hudEl.innerHTML =
       '<div class="ts-we-hud-left">' +
@@ -4222,7 +4271,7 @@
       '<span class="ts-we-hud-pill energy' + eLow + '" title="Energia do Comandante">⚡<strong>' + energy + '/' + ENERGY_MAX + '</strong></span>' +
       '<span class="ts-we-hud-pill" title="Marchas ativas">🚩<strong>' + state.marches.length + '/' + MAX_MARCHES + '</strong></span>' +
       '</div>' +
-      '<div class="ts-we-hud-right">' + (pending > 0 ? '<button type="button" class="ts-we-hbtn green" id="ts-we-btn-apply">Aplicar</button>' : '') +
+      '<div class="ts-we-hud-right">' + (pending > 0 ? '<button type="button" class="ts-we-hbtn green" id="ts-we-btn-apply" title="Aplicar saque pendente ao Reino">🎁 Aplicar +' + formatNum(pending) + '</button>' : '') +
       '<button type="button" class="ts-we-hbtn" id="ts-we-btn-explore">Explorar</button></div>';
     const exp = hudEl.querySelector('#ts-we-btn-explore');
     if (exp) exp.addEventListener('click', () => { unlockAudio(); exploreRegion(); });
@@ -4289,32 +4338,55 @@
       if (lastTrackerSig !== '0') {
         lastTrackerSig = '0';
         trackerEl.style.display = 'none';
+        trackerEl.classList.remove('collapsed');
         trackerEl.innerHTML = '';
       }
       return;
     }
     const infos = list.map((m) => ({ m, info: getMarchMotion(m, t), spot: getSpotById(m.spotId) }));
-    const sig = list.length + '|' + infos.map((x) => x.m.id + ':' + x.info.phase).join(',');
+    let soonestRemSec = infos[0].info.remSec;
+    for (let i = 1; i < infos.length; i++) {
+      if (infos[i].info.remSec < soonestRemSec) soonestRemSec = infos[i].info.remSec;
+    }
+    const sig = list.length + '|' + (trackerCollapsed ? 'C' : 'E') + '|' + infos.map((x) => x.m.id + ':' + x.info.phase).join(',');
     if (force || sig !== lastTrackerSig) {
       lastTrackerSig = sig;
       trackerEl.style.display = 'flex';
-      const rows = infos.map(({ m, info, spot }) => {
-        const st = getMarchStatusLabel(m, info.phase);
-        const cls = info.phase === 'returning' ? ' ret' : (m.type === 'raid' ? ' raid' : '');
-        const ic = (spot && spot.icon) || m.icon || '🚩';
-        const nm = (spot && spot.short) || m.spotName || 'Alvo';
-        return '<div class="ts-we-tr-item' + cls + '" data-track-id="' + esc(m.id) + '" role="button" tabindex="0">' +
-          '<div class="ts-we-tr-row"><span class="ts-we-tr-name">' + ic + ' ' + esc(nm) + '</span>' +
-          '<span class="ts-we-tr-status">' + esc(st) + '</span></div>' +
-          '<div class="ts-we-tr-row"><span class="ts-we-tr-time" data-tr-time="' + esc(m.id) + '">' + formatClockHMS(info.remSec) + '</span>' +
-          '<span style="display:inline-flex;align-items:center;gap:3px;">' +
-            '<button type="button" data-track-sp="' + esc(m.id) + '" style="font-size:8.4px;font-weight:800;color:#1a1203;background:linear-gradient(180deg,#facc15,#ca8a04);border:1px solid #fef08a;border-radius:999px;padding:1.5px 5px;cursor:pointer;line-height:1.1;">⚡Acel</button>' +
-            '<span style="font-size:8.4px;font-weight:800;color:#fde68a;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.42);border-radius:999px;padding:1.5px 5px;line-height:1.1;">Ir ↗</span>' +
-          '</span></div>' +
-          '<div class="ts-we-tr-bar"><div class="ts-we-tr-fill" data-tr-fill="' + esc(m.id) + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
-          '</div>';
-      }).join('');
-      trackerEl.innerHTML = '<div class="ts-we-tr-head">Marchas ' + list.length + '/' + MAX_MARCHES + '</div>' + rows;
+      trackerEl.classList.toggle('collapsed', trackerCollapsed);
+      if (trackerCollapsed) {
+        trackerEl.innerHTML =
+          '<button type="button" class="ts-we-tr-head compact" data-tr-toggle="1" aria-expanded="false" aria-label="Expandir marchas">' +
+          list.length + '/' + MAX_MARCHES + ' • <span data-tr-head-time="1">' + formatDuration(soonestRemSec) + '</span> ▾</button>';
+      } else {
+        const rows = infos.map(({ m, info, spot }) => {
+          const st = getMarchStatusLabel(m, info.phase);
+          const cls = info.phase === 'returning' ? ' ret' : (m.type === 'raid' ? ' raid' : '');
+          const ic = (spot && spot.icon) || m.icon || '🚩';
+          const nm = (spot && spot.short) || m.spotName || 'Alvo';
+          return '<div class="ts-we-tr-item' + cls + '" data-track-id="' + esc(m.id) + '" role="button" tabindex="0">' +
+            '<div class="ts-we-tr-row"><span class="ts-we-tr-name">' + ic + ' ' + esc(nm) + '</span>' +
+            '<span class="ts-we-tr-status">' + esc(st) + '</span></div>' +
+            '<div class="ts-we-tr-row"><span class="ts-we-tr-time" data-tr-time="' + esc(m.id) + '">' + formatClockHMS(info.remSec) + '</span>' +
+            '<span style="display:inline-flex;align-items:center;gap:3px;">' +
+              '<button type="button" data-track-sp="' + esc(m.id) + '" style="font-size:8.4px;font-weight:800;color:#1a1203;background:linear-gradient(180deg,#facc15,#ca8a04);border:1px solid #fef08a;border-radius:999px;padding:1.5px 5px;cursor:pointer;line-height:1.1;">⚡Acel</button>' +
+              '<span style="font-size:8.4px;font-weight:800;color:#fde68a;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.42);border-radius:999px;padding:1.5px 5px;line-height:1.1;">Ir ↗</span>' +
+            '</span></div>' +
+            '<div class="ts-we-tr-bar"><div class="ts-we-tr-fill" data-tr-fill="' + esc(m.id) + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
+            '</div>';
+        }).join('');
+        trackerEl.innerHTML =
+          '<button type="button" class="ts-we-tr-head" data-tr-toggle="1" aria-expanded="true" aria-label="Recolher marchas">Marchas ' +
+          list.length + '/' + MAX_MARCHES + ' ▴</button>' + rows;
+      }
+      const togBtn = trackerEl.querySelector('[data-tr-toggle]');
+      if (togBtn) {
+        togBtn.addEventListener('click', (e) => {
+          if (e && e.stopPropagation) e.stopPropagation();
+          unlockAudio();
+          trackerCollapsed = !trackerCollapsed;
+          syncTracker(Date.now(), true);
+        });
+      }
       trackerEl.querySelectorAll('[data-track-sp]').forEach((spBtn) => {
         spBtn.addEventListener('click', (e) => {
           if (e && e.stopPropagation) e.stopPropagation();
@@ -4336,6 +4408,11 @@
           }
         });
       });
+      return;
+    }
+    if (trackerCollapsed) {
+      const hTime = trackerEl.querySelector('[data-tr-head-time]');
+      if (hTime) hTime.textContent = formatDuration(soonestRemSec);
       return;
     }
     infos.forEach(({ m, info }) => {
@@ -5288,7 +5365,9 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true,
+    isGatheringInside,
+    setTrackerCollapsed: (v) => { trackerCollapsed = !!v; syncTracker(Date.now(), true); },
     spritesStatus,
     worldSize: { w: WORLD_W, h: WORLD_H },
     bridge: { x1: BRIDGE_X1, x2: BRIDGE_X2, cx: BRIDGE_CX, y: BRIDGE_Y },

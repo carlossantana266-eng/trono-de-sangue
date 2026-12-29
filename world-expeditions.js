@@ -1,20 +1,18 @@
-/* Trono de Sangue — Motor 2D HTML5 Canvas com Escala Unificada + Aceleradores v15 (world-expeditions.js)
- * 100% isolado: não altera extras.js, ui-hud-layout.js, ranking-global.js ou citadel-live.js.
+/* Trono de Sangue — Motor 2D HTML5 Canvas com Medalhão Compacto + Camada de Rótulos v16 (world-expeditions.js)
+ * 100% isolado: não altera speedups.js, loja-extra.js, game.js, extras.js, ui-hud-layout.js, ranking-global.js ou citadel-live.js.
  *
- * Novidades v15:
- * - Curva única de escala compartilhada (getWorldEntityScale) para castelos (74-82px), Dragão chefe (72px),
- *   acampamentos/recursos (54-58px), feras comuns (44-49px), Carruagem Faraó/Heróis (41-45px) e tropas/carroça
- *   (30-34px) no zoom padrão de celular (360-412px), com sombras, halos, hitboxes e rótulos sincronizados.
- * - Integração completa com speedups.js (window.TDS_SPEEDUPS): botão compacto "⚡Acel" ao lado de "Ir ↗" em
- *   cada marcha ativa, getMarchInfo/speedupMarch antecipando chegada/retorno com segurança e drops naturais de
- *   aceleradores curtos nas vitórias contra feras, acampamentos e bots.
- * - Mantém intactos: medalhão duplo de heróis (~32px), halos coloridos, espelhamento horizontal, zoom suave em
- *   "Ir ↗", toast abaixo de .hud-top, patrulhas fora dos castelos, bordas livres e lupa no canto inferior direito.
+ * Novidades v16:
+ * - Medalhão de marcha compacto em screen-space puro (1/z, sem escala dupla): retratos circulares 22px
+ *   com fundo escuro neutro (#0f172a) e borda fina colorida (1.5px), texto curto (~10px, ex.: "Alaric & Lyra • I10/A5")
+ *   com quebra automática em 2 linhas curtas acima de ~145px de largura e posicionado logo acima da carruagem.
+ * - Ordem de camadas refinada: rótulos de castelos, acampamentos, feras, recursos, invasor e status ("Indo 00:XX")
+ *   renderizados acima dos sprites de tropas em marcha e dos medalhões, evitando tampar nomes como "[UMBR] Duque Morvath Nv.4".
+ * - Mantém intactas toda a escala unificada v15, integração com Aceleradores, sprites 15+3 e chaves de localStorage.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v15) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v16) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -2799,12 +2797,12 @@
     const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     const statusGap = Math.ceil(23 * invPill);
     if (onCd) {
-      drawLabelPill(c, x, lblY, (isAlly ? '🤝 ' : '🛡️ ') + formatDuration(cdLeft / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
+      queueOrDrawLabel(c, x, lblY, (isAlly ? '🤝 ' : '🛡️ ') + formatDuration(cdLeft / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
     } else {
-      drawLabelPill(c, x, lblY, '[' + bot.tag + '] ' + bot.short + ' Nv.' + lv, border, bg, txt, true);
+      queueOrDrawLabel(c, x, lblY, '[' + bot.tag + '] ' + bot.short + ' Nv.' + lv, border, bg, txt, true);
       if (march && info) {
         const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? (march.type === 'aid' ? 'Reforço' : 'Cerco') : 'Voltando');
-        drawLabelPill(c, x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', bg, '#fef08a', true);
+        queueOrDrawLabel(c, x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', bg, '#fef08a', true);
       }
     }
   }
@@ -2868,8 +2866,27 @@
       const hpRatio = clamp((inv.fightEndsAt - now) / INVASION_FIGHT_MS, 0, 1);
       drawBar(c, 0, -36, 56, 7.5, hpRatio, '#ef4444');
     }
-    drawLabelPill(c, 0, 26, '⚠️ ' + (im.phase === 'marching' ? formatDuration(im.remSec) : (im.phase === 'fighting' ? 'Combate!' : 'Portão!')), '#ef4444', 'rgba(69,10,10,0.94)', '#fecaca', true, true);
+    queueOrDrawLabel(c, im.x, im.y + 26, '⚠️ ' + (im.phase === 'marching' ? formatDuration(im.remSec) : (im.phase === 'fighting' ? 'Combate!' : 'Portão!')), '#ef4444', 'rgba(69,10,10,0.94)', '#fecaca', true, true);
     c.restore();
+  }
+
+  let labelQueue = null;
+  let medallionQueue = null;
+
+  function queueOrDrawLabel(c, x, y, text, border, bg, textColor, small, noClamp) {
+    if (labelQueue) {
+      labelQueue.push({ kind: 'pill', x, y, text, border, bg, textColor, small, noClamp });
+      return;
+    }
+    drawLabelPill(c, x, y, text, border, bg, textColor, small, noClamp);
+  }
+
+  function queueOrDrawBar(c, x, y, w, h, ratio, fill, trailRatio) {
+    if (labelQueue) {
+      labelQueue.push({ kind: 'bar', x, y, w, h, ratio, fill, trailRatio });
+      return;
+    }
+    drawBar(c, x, y, w, h, ratio, fill, trailRatio);
   }
 
   function drawLabelPill(c, x, y, text, border, bg, textColor, small, noClamp) {
@@ -2992,7 +3009,7 @@
     }
     c.restore();
 
-    drawLabelPill(c, x, y + (sp ? 29 : 25) * uScale, pending > 0 ? '🎁 Aplicar Saque!' : '🏰 Seu Castelo', pending > 0 ? '#86efac' : '#facc15', pending > 0 ? 'rgba(20,83,45,0.95)' : 'rgba(12,18,32,0.94)', pending > 0 ? '#fff' : '#fef3c7', false);
+    queueOrDrawLabel(c, x, y + (sp ? 29 : 25) * uScale, pending > 0 ? '🎁 Aplicar Saque!' : '🏰 Seu Castelo', pending > 0 ? '#86efac' : '#facc15', pending > 0 ? 'rgba(20,83,45,0.95)' : 'rgba(12,18,32,0.94)', pending > 0 ? '#fff' : '#fef3c7', false);
   }
 
   function drawResourceSpot(c, spot, march, info, now) {
@@ -3075,13 +3092,13 @@
     const lblY = y + (sp ? 22 : 19) * uScale;
     const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     const statusGap = Math.ceil(23 * invPill);
-    if (onCd) drawLabelPill(c, x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
+    if (onCd) queueOrDrawLabel(c, x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
     else {
-      drawLabelPill(c, x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, '#d9b24a', 'rgba(10,15,28,0.92)', '#fef3c7', true);
+      queueOrDrawLabel(c, x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, '#d9b24a', 'rgba(10,15,28,0.92)', '#fef3c7', true);
       if (march && info) {
         const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Coleta' : 'Voltando');
-        drawLabelPill(c, x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(28,22,8,0.95)', '#fef08a', true);
-        drawBar(c, x, lblY + Math.ceil(14 * invPill), 78, 6, info.progress / 100, info.phase === 'returning' ? '#4ade80' : '#facc15');
+        queueOrDrawLabel(c, x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(28,22,8,0.95)', '#fef08a', true);
+        queueOrDrawBar(c, x, lblY + Math.ceil(14 * invPill), 78, 6, info.progress / 100, info.phase === 'returning' ? '#4ade80' : '#facc15');
       }
     }
   }
@@ -3264,12 +3281,12 @@
     const pillTxt = spot.isBeast && !spot.isBoss ? '#fef3c7' : '#fee2e2';
     const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     const statusGap = Math.ceil(23 * invPill);
-    if (onCd) drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(20,14,18,0.88)', '#cbd5e1', true);
+    if (onCd) queueOrDrawLabel(c, spot.x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(20,14,18,0.88)', '#cbd5e1', true);
     else {
-      drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, pillBorder, pillBg, pillTxt, true);
+      queueOrDrawLabel(c, spot.x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, pillBorder, pillBg, pillTxt, true);
       if (march && info) {
         const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Caçando' : 'Voltando');
-        drawLabelPill(c, spot.x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(42,12,16,0.95)', '#fef08a', true);
+        queueOrDrawLabel(c, spot.x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(42,12,16,0.95)', '#fef08a', true);
       }
     }
   }
@@ -3433,31 +3450,66 @@
     showToast(hName + ' • ' + (spot ? spot.short : 'Marcha') + ' (' + phLabel + ' ' + formatDuration(info.remSec) + ') • ' + detail, 'ok');
   }
 
+  function shortHeroName(ho) {
+    if (!ho || !ho.name) return '';
+    return String(ho.name).replace(/^(Sir|Lady|Lorde|Lord|Bar[ãa]o|Duque|General)\s+/i, '').trim() || ho.name;
+  }
+
+  function fitBadgeText(c, txt, maxW) {
+    const s = String(txt || '');
+    if (c.measureText(s).width <= maxW) return s;
+    let out = s;
+    while (out.length > 2 && c.measureText(out + '…').width > maxW) {
+      out = out.slice(0, -1).trimEnd();
+    }
+    return out + '…';
+  }
+
   function drawHeroMarchBadge(c, x, y, spec, walking) {
     const heroes = (spec.heroObjs && spec.heroObjs.length) ? spec.heroObjs : [];
     const primaryCol = heroes[0] ? heroes[0].color : '#facc15';
     const secondaryCol = heroes[1] ? heroes[1].color : null;
-    const lineTxt = heroes.length ? (spec.namesLabel + ' • ' + spec.summary) : ('Marcha • ' + spec.summary);
+    const shortNames = heroes.length >= 2
+      ? (shortHeroName(heroes[0]) + ' & ' + shortHeroName(heroes[1]))
+      : (heroes[0] ? shortHeroName(heroes[0]) : 'Marcha');
+    const summary = spec.summary || '';
+    const singleLine = summary ? (shortNames + ' • ' + summary) : shortNames;
     const z = Math.max(0.34, cam.zoom || 0.50);
-    // Escala real screen-space (~32px de diâmetro no zoom padrão 0.50; suave até ~37px ao dar zoom com Ir)
-    const bScale = clamp(1 / z, 0.72, 2.35) * clamp(Math.pow(z / 0.50, 0.12), 0.94, 1.15);
-    const r = 16; // 32px de diâmetro CSS!
+    // Escala 1:1 pura em screen-space (remove escala dupla de zoom/getWorldEntityScale)
+    const bScale = 1 / z;
+    const r = 11; // 22px de diâmetro CSS (compacto: faixa 20–24px)
     const avatarCount = heroes.length >= 2 ? 2 : 1;
-    const gapAv = 3;
+    const gapAv = 2;
     const avatarsW = avatarCount * (r * 2) + (avatarCount - 1) * gapAv;
+    const padL = 3, padR = 7, gapTxt = 5;
+    const MAX_PILL_W = 145;
+    const maxTextW = Math.max(44, MAX_PILL_W - (padL + avatarsW + gapTxt + padR));
 
     c.save();
-    c.translate(x, y + (walking ? Math.sin(simTime * 4.2) * (1.2 / z) : 0));
+    c.translate(x, y + (walking ? Math.sin(simTime * 4.2) * (0.9 / z) : 0));
     c.scale(bScale, bScale);
-    c.font = '700 10.5px "Inter", system-ui, sans-serif';
-    const txtW = c.measureText(lineTxt).width;
-    const padL = 3, padR = 11, gapTxt = 7;
-    const pw = Math.ceil(padL + avatarsW + gapTxt + txtW + padR);
-    const ph = 38;
+    c.font = '700 10px "Inter", system-ui, sans-serif';
+    const singleW = c.measureText(singleLine).width;
+    let lines;
+    if (!summary || padL + avatarsW + gapTxt + singleW + padR <= MAX_PILL_W) {
+      lines = [fitBadgeText(c, singleLine, maxTextW)];
+    } else {
+      lines = [
+        fitBadgeText(c, shortNames, maxTextW),
+        fitBadgeText(c, summary, maxTextW)
+      ];
+    }
+    let textW = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const lw = c.measureText(lines[i]).width;
+      if (lw > textW) textW = lw;
+    }
+    const pw = Math.min(MAX_PILL_W, Math.ceil(padL + avatarsW + gapTxt + textW + padR));
+    const ph = lines.length > 1 ? 29 : 26;
     const left = -pw * 0.5;
 
-    // Pílula escura nítida com borda na cor do(s) herói(s)
-    c.fillStyle = 'rgba(9,14,26,0.94)';
+    // Pílula escura compacta com borda fina na cor do(s) herói(s)
+    c.fillStyle = 'rgba(9,14,26,0.92)';
     if (secondaryCol && typeof c.createLinearGradient === 'function') {
       const g = c.createLinearGradient(left, 0, left + pw, 0);
       g.addColorStop(0, primaryCol);
@@ -3467,12 +3519,13 @@
     } else {
       c.strokeStyle = primaryCol;
     }
-    c.lineWidth = 2.0;
+    c.lineWidth = 1.4;
     rr(c, left, -ph * 0.5, pw, ph, ph * 0.5);
     c.fill();
     c.stroke();
 
-    // Retrato(s) circular(es) recortado(s) do busto/rosto de sprites-herois.png (~32px diâmetro)
+    // Retratos circulares compactos (~22px) com mesmo fundo escuro neutro e borda fina colorida
+    const innerR = r - 0.75;
     for (let i = 0; i < avatarCount; i++) {
       const ho = heroes[i] || null;
       const col = ho ? ho.color : primaryCol;
@@ -3480,36 +3533,43 @@
       const px = left + padL + r + i * (r * 2 + gapAv);
       c.save();
       c.beginPath();
-      c.arc(px, 0, r - 1.2, 0, Math.PI * 2);
+      c.arc(px, 0, innerR, 0, Math.PI * 2);
       c.clip();
       c.fillStyle = '#0f172a';
       c.fillRect(px - r, -r, r * 2, r * 2);
       if (portrait) {
-        c.drawImage(portrait, px - r + 0.8, -r + 0.8, (r - 0.8) * 2, (r - 0.8) * 2);
+        c.drawImage(portrait, px - innerR, -innerR, innerR * 2, innerR * 2);
       } else {
-        c.font = '15px system-ui, sans-serif';
+        c.font = '11px system-ui, sans-serif';
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         c.fillText(ho ? ho.icon : '⚔️', px, 0.5);
       }
       c.restore();
       c.strokeStyle = col;
-      c.lineWidth = 2.0;
+      c.lineWidth = 1.5;
       c.beginPath();
-      c.arc(px, 0, r - 1.2, 0, Math.PI * 2);
+      c.arc(px, 0, innerR, 0, Math.PI * 2);
       c.stroke();
     }
 
-    // Nomes curtos + composição de tropas (ex.: Sir Alaric & Lyra • I9/A5)
+    // Texto curto e legível (10px), quebrando em 2 linhas curtas acima de ~145px
     const tx = left + padL + avatarsW + gapTxt;
     c.textAlign = 'left';
     c.textBaseline = 'middle';
-    c.fillStyle = '#f8fafc';
-    c.font = '700 10.5px "Inter", system-ui, sans-serif';
-    c.fillText(lineTxt, tx, 0.5);
+    c.font = '700 10px "Inter", system-ui, sans-serif';
+    if (lines.length === 1) {
+      c.fillStyle = '#f8fafc';
+      c.fillText(lines[0], tx, 0.5);
+    } else {
+      c.fillStyle = '#f8fafc';
+      c.fillText(lines[0], tx, -5.5);
+      c.fillStyle = '#cbd5e1';
+      c.fillText(lines[1], tx, 5.8);
+    }
     c.restore();
 
-    return { halfWWorld: (pw * 0.5) * bScale, halfHWorld: (ph * 0.5) * bScale };
+    return { halfWWorld: (pw * 0.5) * bScale, halfHWorld: (ph * 0.5) * bScale, pw, ph, lines };
   }
 
   function drawVectorChariotFallback(c, m, info, gallopCycle, wheelAngle, cabBounce, sheen, walking, fighting, hitF) {
@@ -3641,29 +3701,46 @@
 
     c.restore();
 
-    // Barra de HP em combate + Medalhão de retrato duplo/simples acima da coluna (fora do flip horizontal!)
+    // Barra de HP em combate fica junto da coluna; medalhão compacto (fora do flip) vai logo acima da carruagem
     if (fighting && rt) {
       drawBar(c, 0, -44 * uScale, Math.max(64, 62 * uScale), Math.max(6.5, 6 * uScale), rt.playerHp, rt.playerHp > 0.45 ? '#22c55e' : '#f59e0b', rt.playerTrail);
     }
-    const badgeY = (fighting && rt ? -69 : -54) * uScale;
-    const badgeBox = drawHeroMarchBadge(c, 0, badgeY, spec, walking);
-    const sideX = (badgeBox && badgeBox.halfWWorld ? badgeBox.halfWWorld : 56 * uScale) + 12 * uScale;
-
-    if (info.carrying && info.phase === 'returning') {
-      const lIcon = m.type === 'raid' || m.type === 'intercept' ? '🧰' : ((RES_LABELS[m.res] && RES_LABELS[m.res].icon) || '📦');
-      const lBob = Math.sin(simTime * 8) * (2.2 / z);
-      circ(c, -sideX, badgeY + lBob, 9.5 / z * 0.95, 'rgba(20,14,6,0.92)', '#fde047', 1.5);
-      c.font = Math.round(12 / z * 0.95) + 'px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(lIcon, -sideX, badgeY + 0.5 + lBob);
-    }
     if (working) {
-      const wBob = Math.sin(simTime * 7) * (2 / z);
       glow(c, 0, 0, 32 * uScale, 'rgba(250,204,21,0.18)', 'rgba(250,204,21,0)');
-      circ(c, sideX, badgeY + wBob, 8.8 / z * 0.95, 'rgba(24,20,8,0.9)', '#fde047', 1.3);
-      c.font = Math.round(11 / z * 0.95) + 'px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText('⛏️', sideX, badgeY + 0.5 + wBob);
+    }
+    const badgeY = (fighting && rt) ? (-44 * uScale - 21 / z) : (-28 * uScale - 17 / z);
+    const carryIcon = (info.carrying && info.phase === 'returning')
+      ? (m.type === 'raid' || m.type === 'intercept' ? '🧰' : ((RES_LABELS[m.res] && RES_LABELS[m.res].icon) || '📦'))
+      : null;
+    const medEntry = { x, y: y + badgeY, spec, walking, carryIcon, working, z };
+    if (medallionQueue) {
+      medallionQueue.push(medEntry);
+    } else {
+      drawMarchMedallionEntry(c, medEntry);
     }
     c.restore();
+  }
+
+  function drawMarchMedallionEntry(c, entry) {
+    const z = entry.z || Math.max(0.34, cam.zoom || 0.50);
+    const badgeBox = drawHeroMarchBadge(c, entry.x, entry.y, entry.spec, entry.walking);
+    const sideX = (badgeBox && badgeBox.halfWWorld ? badgeBox.halfWWorld : 48 / z) + 10 / z;
+    if (entry.carryIcon) {
+      const lBob = Math.sin(simTime * 8) * (1.8 / z);
+      circ(c, entry.x - sideX, entry.y + lBob, 7.5 / z, 'rgba(20,14,6,0.92)', '#fde047', 1.3);
+      c.font = (10 / z).toFixed(2) + 'px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(entry.carryIcon, entry.x - sideX, entry.y + 0.5 / z + lBob);
+    }
+    if (entry.working) {
+      const wBob = Math.sin(simTime * 7) * (1.6 / z);
+      circ(c, entry.x + sideX, entry.y + wBob, 7.5 / z, 'rgba(24,20,8,0.92)', '#fde047', 1.3);
+      c.font = (10 / z).toFixed(2) + 'px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText('⛏️', entry.x + sideX, entry.y + 0.5 / z + wBob);
+    }
   }
 
   function drawVfxAndAtmosphere(c) {
@@ -3821,21 +3898,43 @@
     for (let i = 0; i < SPOTS.length; i++) {
       if (SPOTS[i].kind === 'bot') drawBotPatrol(ctx, SPOTS[i], now);
     }
-    drawCastle(ctx);
-    for (let i = 0; i < SPOTS.length; i++) {
-      const s = SPOTS[i];
-      let m = findMarchForSpot(s.id);
-      if (m && m.type === 'intercept') m = null;
-      const info = m ? getMarchMotion(m, now) : null;
-      if (s.kind === 'resource') drawResourceSpot(ctx, s, m, info, now);
-      else if (s.kind === 'bot') drawBotCastle(ctx, s, m, info, now);
-      else drawEnemySpot(ctx, s, m, info, now);
-    }
-    drawSearchHighlight(ctx, now);
-    drawInvader(ctx, now);
-    for (let i = 0; i < state.marches.length; i++) {
-      const m = state.marches[i], info = getMarchMotion(m, now);
-      if (info.phase !== 'ready') drawSquad(ctx, m, info);
+    labelQueue = [];
+    medallionQueue = [];
+    try {
+      drawCastle(ctx);
+      for (let i = 0; i < SPOTS.length; i++) {
+        const s = SPOTS[i];
+        let m = findMarchForSpot(s.id);
+        if (m && m.type === 'intercept') m = null;
+        const info = m ? getMarchMotion(m, now) : null;
+        if (s.kind === 'resource') drawResourceSpot(ctx, s, m, info, now);
+        else if (s.kind === 'bot') drawBotCastle(ctx, s, m, info, now);
+        else drawEnemySpot(ctx, s, m, info, now);
+      }
+      drawSearchHighlight(ctx, now);
+      drawInvader(ctx, now);
+      for (let i = 0; i < state.marches.length; i++) {
+        const m = state.marches[i], info = getMarchMotion(m, now);
+        if (info.phase !== 'ready') drawSquad(ctx, m, info);
+      }
+      // Camada dos medalhões compactos (acima dos sprites das tropas em marcha)
+      const medItems = medallionQueue;
+      medallionQueue = null;
+      for (let i = 0; i < medItems.length; i++) {
+        drawMarchMedallionEntry(ctx, medItems[i]);
+      }
+      // Camada superior de rótulos (castelos, acampamentos, feras, recursos, invasor e "Indo 00:XX")
+      // fica acima tanto dos sprites das tropas quanto dos medalhões de marcha
+      const lblItems = labelQueue;
+      labelQueue = null;
+      for (let i = 0; i < lblItems.length; i++) {
+        const it = lblItems[i];
+        if (it.kind === 'bar') drawBar(ctx, it.x, it.y, it.w, it.h, it.ratio, it.fill, it.trailRatio);
+        else drawLabelPill(ctx, it.x, it.y, it.text, it.border, it.bg, it.textColor, it.small, it.noClamp);
+      }
+    } finally {
+      labelQueue = null;
+      medallionQueue = null;
     }
     drawVfxAndAtmosphere(ctx);
     ctx.restore();
@@ -5189,7 +5288,7 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true,
     spritesStatus,
     worldSize: { w: WORLD_W, h: WORLD_H },
     bridge: { x1: BRIDGE_X1, x2: BRIDGE_X2, cx: BRIDGE_CX, y: BRIDGE_Y },

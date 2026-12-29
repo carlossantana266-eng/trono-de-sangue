@@ -1,28 +1,28 @@
-/* Trono de Sangue — Motor 2D HTML5 Canvas v17: Coleta Oculta, Saque Unificado & HUD Limpo (world-expeditions.js)
- * 100% isolado: não altera speedups.js, loja-extra.js, game.js, extras.js, ui-hud-layout.js, ranking-global.js ou citadel-live.js.
+/* Trono de Sangue — Motor 2D HTML5 Canvas v18: Efeitos Vivos de Coleta, Carroça Cheia, Explosão de Saque & Dia/Noite (world-expeditions.js)
+ * 100% isolado: não altera assets/world/, speedups.js, loja-extra.js, game.js, extras.js, ui-hud-layout.js, ranking-global.js ou citadel-live.js.
  *
- * Novidades v17:
- * - Oculta toda a coluna de marcha (carruagem, heróis, esquadrões, carroça, halo e medalhão + trilha tracejada)
- *   durante a fase de coleta (m.type === 'gather' && info.phase === 'acting'), mantendo o rastreador e "Coleta 00:XX".
- *   Ao retornar ("Retornando" / "Voltando 00:XX"), a coluna completa volta imediatamente pela estrada.
- * - "Seu Castelo" sempre livre e legível: saque pendente exibido apenas em selo discreto acima das torres ("🎁 +XXX")
- *   e ação "Aplicar" unificada no HUD superior, sincronizada no mesmo instante em que o saque entra.
- *   Textos flutuantes "+XXX" lançados acima das torres (nunca cobrindo "Seu Castelo").
- * - Toast de retorno movido para dentro da área superior do viewport do mapa (abaixo do #ts-we-hud), sem cortar
- *   "Terras Fronteiriças"; card "Marchas X/2" recolhível/expansível ("1/2 • 00:15 ▾").
- * - Folga screen-space aprimorada nos rótulos próximos às bordas, HUD superior e botões fixos (+/-/casa/espadas/lupa).
- * - Preserva integralmente o medalhão compacto (22px, 2 linhas) e ordem de camadas dos rótulos do PR #2 (v16).
+ * Novidades v18:
+ * - Efeitos leves de trabalho no recurso durante "Coletando" (tropas ocultas): Campo (pás/brisa dourada e trigo),
+ *   Floresta (balanço sutil de folhagem e lascas), Montanha (faíscas/poeira de picareta) e Mina (fumaça leve).
+ * - Carroça de suprimentos visivelmente carregada na volta ("Retornando" / "Voltando 00:XX") conforme o recurso
+ *   (sacas de trigo, toras, pedras, minério ou ouro em saque).
+ * - Explosão de saque em arco até os contadores de recursos no topo (.hud-top) ao clicar em "Aplicar" + som curto
+ *   de colheita (SFX.harvest via Web Audio API, respeitando o botão de mudo #btn-sound).
+ * - Sinal visual de respawn sobre recursos esgotados (🌱/⏳ + anel suave) e ciclo dia/noite sutil (Amanhecer /
+ *   Dia / Entardecer / Noite suave) com brilhos quentes de tochas/janelas nos castelos/acampamentos e botão Auto/Dia.
+ * - Preserva integralmente os PRs #1, #2 e #3 (medalhão 22px, ordem de camadas, coleta oculta, saque unificado e tracker recolhível).
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v17) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v18) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
   const LEGACY_KEY = 'trono_mundo_exp_v1';
   const EXTRAS_KEY = 'trono_extras_v1';
   const REOPEN_FLAG = 'ts_we_reopen_world';
+  const DAYMODE_KEY = 'ts_we_daymode_v1'; // sessionStorage apenas (não toca no localStorage)
 
   const STYLE_ID = 'ts-we-styles';
   const STAGE_ID = 'ts-we-stage';
@@ -321,6 +321,8 @@
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
   let viewW = 360, viewH = 500, dpr = 1;
   let activeModal = null, nextSeq = 1, lastHudSig = '', lastHudPending = -1, lastInvAlertSig = '', lastTrackerSig = '', lastArrowSig = '', lastSearchSig = '', trackerCollapsed = false;
+  let dayNightMode = 'auto', debugHour = null;
+  try { if (sessionStorage.getItem(DAYMODE_KEY) === 'day') dayNightMode = 'day'; } catch (_) {}
   let searchOpen = false, searchTab = 'beasts', searchHighlight = null;
   let explorePulse = 0, hasCenteredInitial = false;
   let draft = { troops: { infantry: 0, archers: 0, cavalry: 0 }, heroes: ['alaric', 'lyra'], pickerSlot: -1, preset: 'balanced' };
@@ -556,6 +558,26 @@
         g.gain.exponentialRampToValueAtTime(0.0001, st + 0.24);
         osc.connect(g); g.connect(ac.destination);
         osc.start(st); osc.stop(st + 0.26);
+      });
+    },
+    // Som curto de colheita ao aplicar saque no Reino (respeita o botão de mudo #btn-sound)
+    harvest() {
+      if (!canPlayWorldAudio()) return;
+      const ac = getAudioCtx(); if (!ac) return;
+      const t = ac.currentTime;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach((f, i) => {
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = i === notes.length - 1 ? 'sine' : 'triangle';
+        const st = t + i * 0.05;
+        osc.frequency.setValueAtTime(f, st);
+        osc.frequency.exponentialRampToValueAtTime(f * 1.02, st + 0.14);
+        g.gain.setValueAtTime(0.0001, st);
+        g.gain.linearRampToValueAtTime(i === notes.length - 1 ? 0.055 : 0.068, st + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, st + 0.22);
+        osc.connect(g); g.connect(ac.destination);
+        osc.start(st); osc.stop(st + 0.24);
       });
     }
   };
@@ -1037,27 +1059,120 @@
     }
   }
 
+  function launchLootArcBurst(lootSnap) {
+    try {
+      if (!lootSnap || !document.body) return;
+      const keys = ['food', 'wood', 'stone', 'iron', 'gold'].filter((k) => safeInt(lootSnap[k], 0, 0) > 0);
+      if (!keys.length) return;
+
+      let sx = window.innerWidth * 0.5, sy = window.innerHeight * 0.35;
+      const apBtn = document.getElementById('ts-we-btn-apply');
+      const apRect = apBtn && apBtn.getBoundingClientRect ? apBtn.getBoundingClientRect() : null;
+      if (apRect && apRect.width > 4 && apRect.height > 4) {
+        sx = apRect.left + apRect.width * 0.5;
+        sy = apRect.top + apRect.height * 0.5;
+      } else if (canvasEl && canvasEl.getBoundingClientRect) {
+        const cr = canvasEl.getBoundingClientRect();
+        sx = cr.left + (CASTLE_POS.x - cam.x) * cam.zoom + viewW * 0.5;
+        sy = cr.top + (CASTLE_POS.y - cam.y) * cam.zoom + viewH * 0.5;
+      }
+
+      const layer = document.createElement('div');
+      layer.className = 'ts-we-arc-layer';
+      document.body.appendChild(layer);
+
+      let maxDur = 0;
+      const perKey = Math.min(6, Math.max(3, Math.floor(18 / keys.length)));
+      keys.forEach((k, kIdx) => {
+        const meta = RES_LABELS[k] || RES_LABELS.gold;
+        const target = document.querySelector('.res-pill[data-res="' + k + '"]') || document.querySelector('.hud-top');
+        const tr = target && target.getBoundingClientRect ? target.getBoundingClientRect() : null;
+        const ex = tr ? (tr.left + tr.width * 0.5) : (window.innerWidth * 0.5);
+        const ey = tr ? (tr.top + tr.height * 0.5) : 40;
+
+        for (let i = 0; i < perKey; i++) {
+          const dot = document.createElement('span');
+          dot.className = 'ts-we-arc-dot';
+          dot.textContent = meta.icon;
+          dot.style.left = '0px';
+          dot.style.top = '0px';
+          dot.style.borderColor = meta.color;
+          layer.appendChild(dot);
+
+          const startAt = performance.now() + (kIdx * 55) + (i * 52);
+          const dur = 500 + (i % 3) * 65;
+          maxDur = Math.max(maxDur, (kIdx * 55) + (i * 52) + dur + 120);
+          const arcLift = 48 + Math.random() * 58;
+          const cx = (sx + ex) * 0.5 + (Math.random() - 0.5) * 90;
+          const cy = Math.min(sy, ey) - arcLift;
+          const sxJ = sx + (Math.random() - 0.5) * 24;
+          const syJ = sy + (Math.random() - 0.5) * 14;
+          let pulsed = false;
+
+          const tick = (nowTs) => {
+            if (nowTs < startAt) {
+              dot.style.opacity = '0';
+              requestAnimationFrame(tick);
+              return;
+            }
+            const t = clamp((nowTs - startAt) / dur, 0, 1);
+            const e = 1 - Math.pow(1 - t, 3);
+            const inv = 1 - e;
+            const px = inv * inv * sxJ + 2 * inv * e * cx + e * e * ex;
+            const py = inv * inv * syJ + 2 * inv * e * cy + e * e * ey;
+            const sc = t < 0.2 ? lerp(0.55, 1.15, t / 0.2) : lerp(1.15, 0.72, (t - 0.2) / 0.8);
+            dot.style.opacity = t > 0.86 ? String(Math.max(0, (1 - t) / 0.14)) : '1';
+            dot.style.transform = 'translate3d(' + px.toFixed(1) + 'px,' + py.toFixed(1) + 'px,0) translate(-50%,-50%) scale(' + sc.toFixed(2) + ')';
+            if (t < 1) {
+              requestAnimationFrame(tick);
+            } else {
+              if (!pulsed && target && target.classList) {
+                pulsed = true;
+                target.classList.remove('ts-we-res-pulse');
+                void target.offsetWidth;
+                target.classList.add('ts-we-res-pulse');
+                setTimeout(() => target.classList.remove('ts-we-res-pulse'), 320);
+              }
+              if (dot.parentNode) dot.parentNode.removeChild(dot);
+            }
+          };
+          requestAnimationFrame(tick);
+        }
+      });
+      setTimeout(() => { if (layer.parentNode) layer.parentNode.removeChild(layer); }, Math.max(950, maxDur));
+    } catch (_) {}
+  }
+
   function commitPendingLootToKingdom() {
     const p = state.pendingLoot;
     if (totalPendingLoot() <= 0) return { ok: false, reason: 'empty' };
     const save = readGameSave();
     if (!save || !save.resources || typeof save.resources !== 'object') return { ok: false, reason: 'no_save' };
     try {
+      const lootSnap = {
+        food: safeInt(p.food, 0, 0),
+        wood: safeInt(p.wood, 0, 0),
+        stone: safeInt(p.stone, 0, 0),
+        iron: safeInt(p.iron, 0, 0),
+        gold: safeInt(p.gold, 0, 0)
+      };
       ['food', 'wood', 'stone', 'iron', 'gold'].forEach((k) => {
-        const add = safeInt(p[k], 0, 0);
+        const add = lootSnap[k];
         if (add > 0) save.resources[k] = Math.max(0, safeInt(save.resources[k], 0, 0) + add);
       });
       if (save.stats && typeof save.stats === 'object') save.stats.collects = safeInt(save.stats.collects, 0, 0) + 1;
       origSetItem.call(localStorage, SAVE_KEY, JSON.stringify(save));
+      SFX.harvest();
+      launchLootArcBurst(lootSnap);
       state.pendingLoot = { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 };
       saveState();
-      SFX.coins();
+      if (hudEl) syncHud(true);
       try { sessionStorage.setItem(REOPEN_FLAG, '1'); } catch (_) {}
       Storage.prototype.setItem = function (k, v) {
         if (this === localStorage && k === SAVE_KEY) return;
         return origSetItem.call(this, k, v);
       };
-      setTimeout(() => { location.reload(); }, 650);
+      setTimeout(() => { location.reload(); }, 1050);
       return { ok: true };
     } catch (_) { return { ok: false, reason: 'error' }; }
   }
@@ -1855,10 +1970,20 @@
       } else if (info.phase === 'acting') {
         if (m.type === 'gather') {
           workAcc[m.id] = (workAcc[m.id] || 0) + dt;
-          if (workAcc[m.id] >= 0.65) {
+          if (m.res === 'food' && workAcc[m.id] >= 0.42) {
             workAcc[m.id] = 0;
-            const meta = RES_LABELS[m.res] || RES_LABELS.gold;
-            spawnParticle(spot.x + (Math.random() - 0.5) * 20, spot.y - 12, (Math.random() - 0.5) * 32, -36 - Math.random() * 24, 3.1, meta.color, 0.58, 46);
+            spawnParticle(spot.x + (Math.random() - 0.5) * 32, spot.y - 6 + Math.random() * 14, 18 + Math.random() * 20, -24 - Math.random() * 16, 2.7 + Math.random() * 1.4, Math.random() > 0.4 ? '#fde047' : '#f59e0b', 0.72, 26);
+          } else if (m.res === 'wood' && workAcc[m.id] >= 0.48) {
+            workAcc[m.id] = 0;
+            spawnParticle(spot.x + (Math.random() - 0.5) * 24, spot.y - 4, (Math.random() - 0.5) * 44, -30 - Math.random() * 18, 2.8 + Math.random() * 1.2, Math.random() > 0.35 ? '#d97706' : '#fde68a', 0.58, 72);
+          } else if (m.res === 'stone' && workAcc[m.id] >= 0.46) {
+            workAcc[m.id] = 0;
+            spawnParticle(spot.x + (Math.random() - 0.5) * 20, spot.y - 6, (Math.random() - 0.5) * 42, -32 - Math.random() * 18, 2.4, Math.random() > 0.45 ? '#fef08a' : '#f8fafc', 0.44, 60);
+            spawnSmoke(spot.x + (Math.random() - 0.5) * 18, spot.y + 2, (Math.random() - 0.5) * 10, -14 - Math.random() * 8, 4.2, 'rgba(203,213,225,0.34)', 0.9, 10);
+          } else if (m.res === 'iron' && workAcc[m.id] >= 0.44) {
+            workAcc[m.id] = 0;
+            spawnSmoke(spot.x + 8 + (Math.random() - 0.5) * 8, spot.y - 14, 6 + Math.random() * 8, -22 - Math.random() * 12, 4.8, 'rgba(203,213,225,0.38)', 1.35, 13);
+            if (Math.random() < 0.45) spawnParticle(spot.x - 10 + (Math.random() - 0.5) * 10, spot.y - 2, (Math.random() - 0.5) * 24, -26 - Math.random() * 12, 2.0, '#fde047', 0.4, 38);
           }
         } else if (m.type === 'aid') {
           workAcc[m.id] = (workAcc[m.id] || 0) + dt;
@@ -2932,7 +3057,7 @@
       const visTop = cam.y - visHalfH;
       const visBottom = cam.y + visHalfH;
       if (visRight - visLeft > pw * inv + 24 && x >= visLeft - halfWorldW * 0.65 && x <= visRight + halfWorldW * 0.65 && y >= visTop - 16 / z && y <= visBottom + 16 / z) {
-        const rightCtrlPad = (y <= visTop + 215 / z || y >= visBottom - 62 / z) ? (48 / z) : (10 / z);
+        const rightCtrlPad = (y <= visTop + 254 / z || y >= visBottom - 62 / z) ? (48 / z) : (10 / z);
         const minX = visLeft + halfWorldW + 10 / z;
         const maxX = Math.max(minX, visRight - halfWorldW - rightCtrlPad);
         drawX = clamp(drawX, minX, maxX);
@@ -3058,20 +3183,101 @@
     const targetH = spot.id === 'res_stone' ? 56 : 54;
     const drawH = targetH * uScale;
 
+    const gathering = isGatheringInside(march, info);
     c.save(); if (onCd) c.globalAlpha = 0.56;
-    if (march && info && info.phase !== 'ready') {
+    if (onCd) {
+      const rp = 0.45 + Math.sin(simTime * 3.2) * 0.2;
+      c.save();
+      c.strokeStyle = (spot.id === 'res_food' || spot.id === 'res_wood') ? ('rgba(74,222,128,' + rp.toFixed(2) + ')') : ('rgba(148,163,184,' + rp.toFixed(2) + ')');
+      c.lineWidth = 2;
+      c.setLineDash([5, 5]);
+      c.lineDashOffset = -simTime * 14;
+      c.beginPath();
+      c.ellipse(x, y + 10 * uScale, 25 * uScale, 10.5 * uScale, 0, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    } else if (march && info && info.phase !== 'ready') {
       drawActivePulseRing(c, x, y + 10 * uScale, 28 * uScale, 12 * uScale, '#fde047');
     }
     castShadow(c, x + 2.5 * uScale, y + 9 * uScale, (sp ? 28 : 24) * uScale, (sp ? 11 : 10) * uScale, 0.30);
 
     if (sp) {
-      drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true });
+      const treeSway = (gathering && spot.id === 'res_wood') ? Math.sin(simTime * 7.8) * 0.026 : 0;
+      drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: treeSway });
       if (spot.id === 'res_iron' && !onCd) {
-        const lg = 0.52 + Math.sin(simTime * 7.2) * 0.16;
-        glow(c, x - 11 * uScale, y - 5 * uScale, 10 * uScale, 'rgba(250,204,21,' + lg.toFixed(2) + ')', 'rgba(250,204,21,0)');
+        const lg = gathering ? (0.72 + Math.sin(simTime * 11.5) * 0.2) : (0.52 + Math.sin(simTime * 7.2) * 0.16);
+        glow(c, x - 11 * uScale, y - 5 * uScale, (gathering ? 16 : 10) * uScale, 'rgba(250,204,21,' + lg.toFixed(2) + ')', 'rgba(250,204,21,0)');
       } else if (spot.id === 'res_food' && !onCd) {
-        const wg = 0.14 + Math.sin(simTime * 2.5) * 0.05;
-        glow(c, x + 8 * uScale, y + 2 * uScale, 22 * uScale, 'rgba(250,204,21,' + wg.toFixed(2) + ')', 'rgba(250,204,21,0)');
+        const wg = gathering ? (0.28 + Math.sin(simTime * 6.5) * 0.08) : (0.14 + Math.sin(simTime * 2.5) * 0.05);
+        glow(c, x + 8 * uScale, y + 2 * uScale, (gathering ? 28 : 22) * uScale, 'rgba(250,204,21,' + wg.toFixed(2) + ')', 'rgba(250,204,21,0)');
+      }
+      // Efeitos leves de trabalho enquanto as tropas coletam dentro do recurso
+      if (gathering) {
+        if (spot.id === 'res_food') {
+          // Pás do moinho girando acelerado + brisa dourada varrendo o trigal
+          c.save();
+          c.translate(x + 2 * uScale, y - 19 * uScale);
+          c.rotate(simTime * 5.8);
+          for (let b = 0; b < 4; b++) {
+            c.rotate(Math.PI / 2);
+            c.strokeStyle = 'rgba(254,243,199,0.85)';
+            c.lineWidth = Math.max(1.4, 1.5 * uScale);
+            c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -14 * uScale); c.stroke();
+            c.fillStyle = 'rgba(253,224,71,0.55)';
+            c.fillRect(0.8 * uScale, -13 * uScale, 3.6 * uScale, 8.5 * uScale);
+          }
+          c.restore();
+          c.save();
+          c.strokeStyle = 'rgba(254,240,138,0.62)';
+          c.lineWidth = Math.max(1.3, 1.4 * uScale);
+          c.lineCap = 'round';
+          for (let w = 0; w < 2; w++) {
+            const ph = (simTime * 1.9 + w * 0.5) % 1;
+            const bx = x + (-20 + ph * 34) * uScale;
+            const by = y + (4 + w * 7) * uScale;
+            c.globalAlpha = Math.sin(ph * Math.PI) * 0.7;
+            c.beginPath();
+            c.moveTo(bx - 8 * uScale, by);
+            c.quadraticCurveTo(bx, by - 4 * uScale, bx + 8 * uScale, by + 1 * uScale);
+            c.stroke();
+          }
+          c.restore();
+        } else if (spot.id === 'res_wood') {
+          // Balanço sutil de folhagem esmeralda no topo da floresta
+          c.save();
+          c.strokeStyle = 'rgba(134,239,172,0.55)';
+          c.lineWidth = Math.max(1.2, 1.2 * uScale);
+          const rustle = Math.sin(simTime * 8.2) * 3.5 * uScale;
+          c.beginPath();
+          c.arc(x - 10 * uScale + rustle, y - 16 * uScale, 8 * uScale, -1.2, -0.1);
+          c.stroke();
+          c.beginPath();
+          c.arc(x + 11 * uScale - rustle * 0.7, y - 11 * uScale, 7 * uScale, -1.4, -0.2);
+          c.stroke();
+          c.restore();
+        } else if (spot.id === 'res_stone') {
+          // Pequenas faíscas rápidas de picareta batendo na pedreira
+          const beat = (simTime * 4.4) % 1;
+          if (beat < 0.38) {
+            const a = 1 - beat / 0.38;
+            const px = x + (Math.floor(simTime * 2.2) % 2 === 0 ? -8 : 7) * uScale;
+            const py = y - 5 * uScale;
+            c.save();
+            c.globalAlpha = a * 0.92;
+            c.strokeStyle = '#fef08a';
+            c.lineWidth = Math.max(1.4, 1.6 * uScale);
+            for (let k = 0; k < 4; k++) {
+              const ang = k * (Math.PI / 2) + 0.45;
+              const r0 = (2 + beat * 4) * uScale;
+              const r1 = (6 + beat * 11) * uScale;
+              c.beginPath();
+              c.moveTo(px + Math.cos(ang) * r0, py + Math.sin(ang) * r0);
+              c.lineTo(px + Math.cos(ang) * r1, py + Math.sin(ang) * r1);
+              c.stroke();
+            }
+            c.restore();
+          }
+        }
       }
     } else if (spot.id === 'res_wood') {
       c.fillStyle = '#92400e'; c.strokeStyle = '#291507'; c.lineWidth = 2;
@@ -3087,7 +3293,7 @@
     } else if (spot.id === 'res_food') {
       c.fillStyle = '#ca8a04'; c.strokeStyle = '#713f12'; c.lineWidth = 2;
       rr(c, x - 46, y - 15, 92, 36, 9); c.fill(); c.stroke();
-      const windShift = Math.sin(simTime * 2.4) * 3;
+      const windShift = Math.sin(simTime * (gathering ? 6.2 : 2.4)) * (gathering ? 5 : 3);
       c.strokeStyle = '#fde047'; c.lineWidth = 2.4;
       for (let row = 0; row < 4; row++) {
         c.beginPath(); c.moveTo(x - 38 + windShift, y - 7 + row * 8); c.lineTo(x + 38 + windShift, y - 7 + row * 8); c.stroke();
@@ -3096,7 +3302,7 @@
       polyPath(c, [[x - 13, y - 5], [x - 8, y - 36], [x, y - 36], [x, y - 5]], '#f5f5f4', '#44403c', 1.8);
       polyPath(c, [[x, y - 36], [x + 8, y - 36], [x + 13, y - 5], [x, y - 5]], '#d6d3d1', '#44403c', 1.8);
       circ(c, x, y - 36, 6, '#92400e', '#451a03', 1.5);
-      c.save(); c.translate(x, y - 29); c.rotate(simTime * 1.15);
+      c.save(); c.translate(x, y - 29); c.rotate(simTime * (gathering ? 5.2 : 1.15));
       c.strokeStyle = '#fef3c7'; c.lineWidth = 3;
       for (let k = 0; k < 4; k++) {
         c.rotate(Math.PI / 2); c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -26); c.stroke();
@@ -3128,8 +3334,10 @@
     const lblY = y + (sp ? 22 : 19) * uScale;
     const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     const statusGap = Math.ceil(23 * invPill);
-    if (onCd) queueOrDrawLabel(c, x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
-    else {
+    if (onCd) {
+      const cdIco = (spot.id === 'res_food' || spot.id === 'res_wood') ? '🌱' : '⏳';
+      queueOrDrawLabel(c, x, lblY, cdIco + ' ' + spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), cdIco === '🌱' ? '#86efac' : '#94a3b8', 'rgba(15,23,42,0.9)', '#e2e8f0', true);
+    } else {
       queueOrDrawLabel(c, x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, '#d9b24a', 'rgba(10,15,28,0.92)', '#fef3c7', true);
       if (march && info) {
         const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Coleta' : 'Voltando');
@@ -3732,6 +3940,49 @@
           const fallbackCol = sl.kind === 'cavalry' ? '#facc15' : (sl.kind === 'archers' ? '#4ade80' : (sl.kind === 'supply_wagon' ? '#d97706' : '#60a5fa'));
           circ(c, sx, sy - 6 + bob, 11, fallbackCol, '#0f172a', 1.5);
         }
+        // Carroça visivelmente cheia na volta conforme o tipo de recurso/saque
+        if (sl.kind === 'supply_wagon' && info.phase === 'returning' && info.carrying) {
+          const cRes = m.type === 'gather' ? m.res : 'gold';
+          c.save();
+          c.translate(sx - 2, sy - 8 + bob);
+          c.rotate(tilt);
+          if (cRes === 'food') {
+            // Sacas douradas de trigo
+            [[-5.5, 0, '#d97706'], [1.5, -1, '#eab308'], [-2, -4.5, '#facc15']].forEach(([ox, oy, col]) => {
+              ell(c, ox, oy, 4.6, 3.6, col, -0.15);
+              c.strokeStyle = '#713f12'; c.lineWidth = 0.9; c.stroke();
+            });
+            c.strokeStyle = '#fef08a'; c.lineWidth = 1.1;
+            c.beginPath(); c.moveTo(-2, -8); c.lineTo(1, -11.5); c.moveTo(0, -7.5); c.lineTo(3.5, -10.5); c.stroke();
+          } else if (cRes === 'wood') {
+            // Toras amarradas com pontas claras
+            [[-5.5, -1], [-1, -1], [-3.2, -5.2]].forEach(([ox, oy]) => {
+              c.fillStyle = '#92400e'; c.strokeStyle = '#451a03'; c.lineWidth = 0.9;
+              rr(c, ox - 4.8, oy - 2.3, 9.6, 4.6, 2); c.fill(); c.stroke();
+              ell(c, ox + 4.4, oy, 1.3, 2.0, '#fde68a');
+            });
+          } else if (cRes === 'stone') {
+            // Blocos de pedra lapidada
+            [[-6, -3.5, 6.2, 4.6, '#94a3b8'], [0.4, -3.5, 6.2, 4.6, '#cbd5e1'], [-2.8, -7.8, 6.4, 4.5, '#e2e8f0']].forEach(([rx, ry, rw, rh, col]) => {
+              c.fillStyle = col; c.strokeStyle = '#334155'; c.lineWidth = 0.9;
+              rr(c, rx, ry, rw, rh, 1.1); c.fill(); c.stroke();
+            });
+          } else if (cRes === 'iron') {
+            // Pilha de minério escuro com veios prateados/dourados
+            polyPath(c, [[-7, 1], [-5, -6], [0, -8], [5.5, -5.5], [7, 1]], '#475569', '#0f172a', 1.0);
+            circ(c, -2, -3.5, 1.5, '#cbd5e1');
+            circ(c, 2.2, -4, 1.4, '#fde047');
+            circ(c, 0, -1, 1.3, '#94a3b8');
+          } else {
+            // Baú/barras de ouro em saque de combate/aliança
+            c.fillStyle = '#ca8a04'; c.strokeStyle = '#451a03'; c.lineWidth = 1.0;
+            rr(c, -6, -5.5, 12, 7.2, 1.8); c.fill(); c.stroke();
+            c.fillStyle = '#fde047';
+            c.fillRect(-4.5, -4, 3.6, 2.2); c.fillRect(0.8, -4.5, 3.6, 2.4);
+            glow(c, 0, -3.5, 9, 'rgba(253,224,71,0.55)', 'rgba(253,224,71,0)');
+          }
+          c.restore();
+        }
       }
     }
 
@@ -3911,9 +4162,77 @@
     c.restore();
   }
 
+  function getDayNightPhase(now) {
+    if (dayNightMode === 'day') return { phase: 'day', hour: 12, tint: null, tintAlpha: 0, warmAmt: 0 };
+    let h;
+    if (typeof debugHour === 'number' && Number.isFinite(debugHour)) {
+      h = ((debugHour % 24) + 24) % 24;
+    } else {
+      const d = new Date(Number.isFinite(now) ? now : Date.now());
+      h = d.getHours() + d.getMinutes() / 60;
+    }
+    if (h >= 8 && h < 17) {
+      return { phase: 'day', hour: h, tint: null, tintAlpha: 0, warmAmt: 0 };
+    }
+    if (h >= 17 && h < 20) {
+      const t = (h - 17) / 3;
+      const r = Math.round(lerp(245, 22, t));
+      const g = Math.round(lerp(132, 32, t));
+      const b = Math.round(lerp(56, 72, t));
+      const a = lerp(0.08, 0.24, t);
+      return { phase: 'dusk', hour: h, tint: 'rgba(' + r + ',' + g + ',' + b + ',' + a.toFixed(3) + ')', tintAlpha: a, warmAmt: lerp(0.18, 0.95, t) };
+    }
+    if (h >= 5 && h < 8) {
+      const t = (h - 5) / 3;
+      const r = Math.round(lerp(24, 255, t));
+      const g = Math.round(lerp(34, 185, t));
+      const b = Math.round(lerp(72, 125, t));
+      const a = lerp(0.22, 0.0, t);
+      return { phase: 'dawn', hour: h, tint: a > 0.01 ? 'rgba(' + r + ',' + g + ',' + b + ',' + a.toFixed(3) + ')' : null, tintAlpha: a, warmAmt: lerp(0.85, 0, t) };
+    }
+    // Noite suave (mantém leitura confortável no celular)
+    return { phase: 'night', hour: h, tint: 'rgba(16,26,64,0.26)', tintAlpha: 0.26, warmAmt: 1.0 };
+  }
+
+  function drawNightLights(c, warmAmt, now) {
+    if (!warmAmt || warmAmt <= 0.04) return;
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const uScale = getWorldEntityScale(z) / z;
+    const flk = (seed) => (0.86 + Math.sin(simTime * 7.4 + seed) * 0.14);
+    const light = (lx, ly, r, col, alpha) => {
+      const a = clamp(alpha * warmAmt, 0, 0.85);
+      glow(c, lx, ly, r * uScale, 'rgba(' + col + ',' + a.toFixed(2) + ')', 'rgba(' + col + ',0)');
+    };
+
+    // Seu Castelo: tochas do portão + janelas douradas das torres
+    light(CASTLE_POS.x, CASTLE_POS.y - 4 * uScale, 30, '251,191,36', 0.42 * flk(0.3));
+    light(CASTLE_POS.x - 16 * uScale, CASTLE_POS.y - 18 * uScale, 16, '253,224,71', 0.46 * flk(1.2));
+    light(CASTLE_POS.x + 15 * uScale, CASTLE_POS.y - 19 * uScale, 16, '253,224,71', 0.46 * flk(2.5));
+    light(CASTLE_POS.x, CASTLE_POS.y - 38 * uScale, 14, '251,146,60', 0.36 * flk(3.1));
+
+    for (let i = 0; i < SPOTS.length; i++) {
+      const s = SPOTS[i];
+      if (s.kind === 'bot') {
+        const isAlly = s.relation === 'ally';
+        const col = isAlly ? '253,224,71' : '251,146,60';
+        light(s.x, s.y - 5 * uScale, 26, col, 0.38 * flk(s.x * 0.03));
+        light(s.x - 17 * uScale, s.y - 14 * uScale, 13, col, 0.42 * flk(s.y * 0.05));
+        light(s.x + 17 * uScale, s.y - 13 * uScale, 13, col, 0.42 * flk(s.x * 0.07));
+      } else if (s.kind === 'monster' && !s.isBeast && getSpotRespawnAt(s.id) <= now) {
+        // Fogueiras e braseiros dos acampamentos hostis
+        light(s.x, s.y - 3 * uScale, 28, '251,146,60', 0.46 * flk(s.x * 0.09));
+        light(s.x + 12 * uScale, s.y - 12 * uScale, 14, '253,224,71', 0.32 * flk(s.y * 0.04));
+      } else if (s.isBoss && getSpotRespawnAt(s.id) <= now) {
+        // Brilho quente da lava no covil do Dragão
+        light(s.x, s.y + 2 * uScale, 52, '249,115,22', 0.34 * flk(2.0));
+      }
+    }
+  }
+
   function renderCanvas() {
     if (!ctx || !canvasEl) return;
     const now = Date.now();
+    const dn = getDayNightPhase(now);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#14221a'; ctx.fillRect(0, 0, viewW, viewH);
 
@@ -3952,6 +4271,17 @@
       for (let i = 0; i < state.marches.length; i++) {
         const m = state.marches[i], info = getMarchMotion(m, now);
         if (info.phase !== 'ready' && !isGatheringInside(m, info)) drawSquad(ctx, m, info);
+      }
+      // Filtro sutil de ciclo dia/noite sobre o terreno e entidades (mantém medalhões e rótulos 100% nítidos!)
+      if (dn.tint) {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = dn.tint;
+        ctx.fillRect(0, 0, viewW, viewH);
+        ctx.restore();
+      }
+      if (dn.warmAmt > 0.04) {
+        drawNightLights(ctx, dn.warmAmt, now);
       }
       // Camada dos medalhões compactos (acima dos sprites das tropas em marcha)
       const medItems = medallionQueue;
@@ -4090,6 +4420,13 @@
       '#' + STAGE_ID + '.ts-we-inv-on #' + TRACKER_ID + ' { top: 76px; }',
       '#' + STAGE_ID + '.ts-we-inv-on #' + CONTROLS_ID + ' { top: 78px; }',
       '.ts-we-cbtn.warn { background: rgba(127,29,29,0.92); border-color: #f87171; color: #fef08a; font-size: 13px; }',
+      '.ts-we-cbtn.daybtn { font-size: 8px; line-height: 1; font-weight: 800; letter-spacing: -0.02em; flex-direction: column; gap: 1px; color: #fde68a; border-color: rgba(250,204,21,0.7); }',
+      '.ts-we-cbtn.daybtn .d-ico { font-size: 12px; line-height: 1; }',
+      '.ts-we-cbtn.daybtn.is-day { background: rgba(30,41,59,0.92); border-color: #fde047; color: #fef08a; }',
+      '.ts-we-arc-layer { position: fixed; inset: 0; pointer-events: none; z-index: 1000020; overflow: hidden; }',
+      '.ts-we-arc-dot { position: fixed; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; line-height: 1; background: rgba(10,15,28,0.9); border: 1.5px solid #facc15; box-shadow: 0 3px 10px rgba(0,0,0,0.55); will-change: transform, opacity; }',
+      '@keyframes tsWeResPulse { 0% { transform: scale(1); box-shadow: 0 0 0 0 rgba(250,204,21,0.0); } 45% { transform: scale(1.18); box-shadow: 0 0 12px 2px rgba(250,204,21,0.65); } 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(250,204,21,0.0); } }',
+      '.ts-we-res-pulse { animation: tsWeResPulse 0.3s ease-out !important; }',
       '#' + TRACKER_ID + ' { position: absolute; top: 44px; left: 7px; z-index: 26; width: 152px; max-width: calc(55% - 18px); display: none; flex-direction: column; gap: 4px; pointer-events: none; font-family: "Inter", system-ui, sans-serif; }',
       '#' + TRACKER_ID + '.collapsed { width: auto; max-width: calc(68% - 14px); }',
       '.ts-we-tr-head { pointer-events: auto; cursor: pointer; align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; background: rgba(10,16,28,0.92); border: 1px solid rgba(217,178,74,0.68); color: #fde68a; font: 800 9.6px/1 system-ui, sans-serif; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; box-shadow: 0 3px 8px rgba(0,0,0,0.48); white-space: nowrap; }',
@@ -4692,7 +5029,8 @@
         '<button type="button" class="ts-we-cbtn" id="ts-we-zoom-in" aria-label="Aproximar zoom">+</button>' +
         '<button type="button" class="ts-we-cbtn" id="ts-we-zoom-out" aria-label="Afastar zoom">−</button>' +
         '<button type="button" class="ts-we-cbtn" id="ts-we-center" aria-label="Centralizar no Castelo" title="Centralizar no Castelo">⌂</button>' +
-        '<button type="button" class="ts-we-cbtn warn" id="ts-we-provoke" aria-label="Provocar Invasão" title="Provocar Invasão">⚔️</button>';
+        '<button type="button" class="ts-we-cbtn warn" id="ts-we-provoke" aria-label="Provocar Invasão" title="Provocar Invasão">⚔️</button>' +
+        '<button type="button" class="ts-we-cbtn daybtn" id="ts-we-daymode" style="display:flex;align-items:center;justify-content:center;" aria-label="Alternar ciclo Dia/Noite" title="Ciclo Dia/Noite"><span class="d-ico">🌗</span><span>Auto</span></button>';
       searchBtnEl = document.createElement('button'); searchBtnEl.type = 'button'; searchBtnEl.id = SEARCH_BTN_ID;
       searchBtnEl.setAttribute('aria-label', 'Busca Tática no Mapa');
       searchBtnEl.setAttribute('title', 'Busca Tática');
@@ -4707,6 +5045,25 @@
       controlsEl.querySelector('#ts-we-zoom-out').addEventListener('click', () => zoomBy(0.8));
       controlsEl.querySelector('#ts-we-center').addEventListener('click', () => centerOnCastle(true));
       controlsEl.querySelector('#ts-we-provoke').addEventListener('click', () => { unlockAudio(); triggerInvasion(true); });
+      const dmBtn = controlsEl.querySelector('#ts-we-daymode');
+      const paintDayBtn = () => {
+        if (!dmBtn) return;
+        const isDay = dayNightMode === 'day';
+        dmBtn.classList.toggle('is-day', isDay);
+        dmBtn.innerHTML = isDay ? '<span class="d-ico">☀️</span><span>Dia</span>' : '<span class="d-ico">🌗</span><span>Auto</span>';
+        dmBtn.title = isDay ? 'Sempre claro (toque para Auto)' : 'Ciclo Dia/Noite automático (toque para Dia)';
+      };
+      paintDayBtn();
+      if (dmBtn) {
+        dmBtn.addEventListener('click', () => {
+          unlockAudio();
+          dayNightMode = dayNightMode === 'day' ? 'auto' : 'day';
+          try { sessionStorage.setItem(DAYMODE_KEY, dayNightMode); } catch (_) {}
+          paintDayBtn();
+          renderCanvas();
+          showToast(dayNightMode === 'day' ? '☀️ Mapa sempre claro.' : '🌗 Ciclo Dia/Noite automático.', 'ok');
+        });
+      }
     } else {
       canvasEl = document.getElementById(CANVAS_ID); hudEl = document.getElementById(HUD_ID);
       invAlertEl = document.getElementById(INV_ALERT_ID);
@@ -5365,7 +5722,22 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true, __v18: true,
+    getDayNightPhase: () => getDayNightPhase(Date.now()),
+    setDayNightMode: (mode) => {
+      dayNightMode = mode === 'day' ? 'day' : 'auto';
+      try { sessionStorage.setItem(DAYMODE_KEY, dayNightMode); } catch (_) {}
+      const dmBtn = document.getElementById('ts-we-daymode');
+      if (dmBtn) {
+        const isDay = dayNightMode === 'day';
+        dmBtn.classList.toggle('is-day', isDay);
+        dmBtn.innerHTML = isDay ? '<span class="d-ico">☀️</span><span>Dia</span>' : '<span class="d-ico">🌗</span><span>Auto</span>';
+      }
+      renderCanvas();
+      return getDayNightPhase(Date.now());
+    },
+    setDebugHour: (h) => { debugHour = (typeof h === 'number' && Number.isFinite(h)) ? h : null; renderCanvas(); return getDayNightPhase(Date.now()); },
+    launchLootArcBurst,
     isGatheringInside,
     setTrackerCollapsed: (v) => { trackerCollapsed = !!v; syncTracker(Date.now(), true); },
     spritesStatus,

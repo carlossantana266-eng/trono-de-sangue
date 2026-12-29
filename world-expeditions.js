@@ -1,19 +1,20 @@
-/* Trono de Sangue — Motor 2D/2.5D HTML5 Canvas v7 (world-expeditions.js)
+/* Trono de Sangue — Motor 2D/2.5D HTML5 Canvas v8 (world-expeditions.js)
  * 100% isolado: não altera game.js, extras.js, index.html ou outros scripts.
  *
- * Novidades v7:
- * 1) Rastreador de Marchas flutuante no canto superior esquerdo (toque centraliza na marcha)
- *    + Seta de Retorno ao Castelo na borda do mapa com distância (ex: "Castelo • 34km").
- * 2) Novos alvos de caça conectados às estradas: Saqueadores Nv.3, Horda de Saqueadores Nv.5,
- *    Lobo Alfa Nv.2, Escorpião Gigante Nv.4 e Leão de Sangue Nv.6 (integrados à Seleção de Marcha v6).
- * 3) Carruagem de Guerra Estilo Faraó (Biga Egípcia) animada com 2 cavalos em galope, rodas raiadas
- *    girando conforme o deslocamento, guerreiro com capa/estandarte e rotação fluida pelas estradas.
- * - Mantém intactos Seleção de Marcha v6, Energia, Heróis, sliders de tropas, Web Audio API e localStorage.
+ * Novidades v8:
+ * 1) Invasões de Saqueadores e Feras contra o Castelo do jogador (ondas periódicas de 3–5 min
+ *    de jogo ativo na aba Mundo + botão "Provocar Invasão"): linha vermelha pulsante, alerta no topo
+ *    com botão "Ver", interceptação pela Carruagem do Faraó ou defesa automática com bônus da Muralha.
+ * 2) Bots de Reinos Vivos (5 Castelos IA — 2 Aliados azul/dourado e 3 Rivais vermelho/roxo) conectados
+ *    às estradas, enviando patrulhas autônomas leves, atacáveis via Seleção de Marcha v6 ou reforçáveis
+ *    (Aliados) com recompensa em Ouro; estado/cooldown salvos no localStorage (trono_mundo_exp_v2).
+ * - Mantém 100% intactos: Seleção de Marcha v6, Rastreador, Seta do Castelo, Feras/Saqueadores e
+ *   Carruagem de Guerra estilo Faraó v7, Web Audio API e proteção de save.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v7) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v8) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -25,6 +26,7 @@
   const STAGE_ID = 'ts-we-stage';
   const CANVAS_ID = 'ts-we-canvas';
   const HUD_ID = 'ts-we-hud';
+  const INV_ALERT_ID = 'ts-we-inv-alert';
   const TRACKER_ID = 'ts-we-tracker';
   const ARROW_ID = 'ts-we-home-arrow';
   const CONTROLS_ID = 'ts-we-controls';
@@ -46,6 +48,10 @@
   const WALK_SPEED_PX_S = 168;
   const ENERGY_MAX = 100;
   const ENERGY_REGEN_MS = 18000; // +1 energia a cada 18s (salvo no localStorage)
+  const INVASION_MIN_MS = 180000; // 3 min de jogo ativo na aba Mundo
+  const INVASION_MAX_MS = 300000; // 5 min de jogo ativo na aba Mundo
+  const INVASION_FIGHT_MS = 4600;
+  const MAX_BOT_PATROLS = 2;
   const MAX_PARTICLES = 210;
   const MAX_SMOKE = 95;
   const MAX_FLOATS = 38;
@@ -116,8 +122,16 @@
     { id: 'raider_camp',    kind: 'monster',  icon: '🪓', short: 'Saqueadores',  name: 'Saqueadores',                 level: 3, power: 320, gold: 140, bonusRes: 'wood',  bonusAmt: 145, respawnSec: 20, combatMs: 5800, energyCost: 16, archetype: 'raiders',        isRaider: true, x: 195,  y: 195,  hitR: 68 },
     { id: 'beast_scorpion', kind: 'monster',  icon: '🦂', short: 'Escorpião',    name: 'Escorpião Gigante (Fera)',    level: 4, power: 490, gold: 205, bonusRes: 'stone', bonusAmt: 175, respawnSec: 22, combatMs: 6200, energyCost: 20, archetype: 'beast_scorpion', isBeast: true, x: 1085, y: 1020, hitR: 68 },
     { id: 'raider_horde',   kind: 'monster',  icon: '🏴', short: 'Horda',        name: 'Horda de Saqueadores',        level: 5, power: 720, gold: 320, bonusRes: 'iron',  bonusAmt: 210, respawnSec: 24, combatMs: 6800, energyCost: 24, archetype: 'raider_horde',   isRaider: true, x: 1470, y: 775,  hitR: 72 },
-    { id: 'beast_lion',     kind: 'monster',  icon: '🦁', short: 'Leão Sangue',  name: 'Leão de Sangue (Fera)',       level: 6, power: 880, gold: 430, bonusRes: 'iron',  bonusAmt: 240, respawnSec: 26, combatMs: 7200, energyCost: 28, archetype: 'beast_lion',     isBeast: true, x: 1475, y: 1040, hitR: 74 }
+    { id: 'beast_lion',     kind: 'monster',  icon: '🦁', short: 'Leão Sangue',  name: 'Leão de Sangue (Fera)',       level: 6, power: 880, gold: 430, bonusRes: 'iron',  bonusAmt: 240, respawnSec: 26, combatMs: 7200, energyCost: 28, archetype: 'beast_lion',     isBeast: true, x: 1475, y: 1040, hitR: 74 },
+    // Bots de Reinos Vivos v8 (2 Aliados + 3 Rivais/Neutros)
+    { id: 'bot_lyra',  kind: 'bot', relation: 'ally',  tag: 'LUA',  icon: '🏰', short: 'Lady Lyra',    name: '[LUA] Lady Lyra',    level: 2, power: 240, helpGold: 50, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#2563eb', trimCol: '#fde047', patrolTarget: 'res_food',   x: 145,  y: 470,  hitR: 72 },
+    { id: 'bot_kael',  kind: 'bot', relation: 'ally',  tag: 'SOL',  icon: '🏰', short: 'Lorde Kael',   name: '[SOL] Lorde Kael',   level: 3, power: 390, helpGold: 70, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#0284c7', trimCol: '#facc15', patrolTarget: 'beast_wolf', x: 420,  y: 1085, hitR: 72 },
+    { id: 'bot_morv',  kind: 'bot', relation: 'rival', tag: 'UMBR', icon: '🏯', short: 'Duque Morvath',name: '[UMBR] Duque Morvath',level: 4, power: 510, gold: 195, bonusRes: 'stone', bonusAmt: 165, respawnSec: 40, combatMs: 6400, energyCost: 22, bannerCol: '#7e22ce', trimCol: '#e879f9', patrolTarget: 'mob_west',   x: 830,  y: 320,  hitR: 72 },
+    { id: 'bot_draco', kind: 'bot', relation: 'rival', tag: 'FER',  icon: '🏯', short: 'Barão Draco',  name: '[FER] Barão Draco',  level: 5, power: 680, gold: 295, bonusRes: 'iron',  bonusAmt: 195, respawnSec: 45, combatMs: 6800, energyCost: 25, bannerCol: '#b91c1c', trimCol: '#fb923c', patrolTarget: 'mob_dragon', x: 1185, y: 410,  hitR: 74 },
+    { id: 'bot_vex',   kind: 'bot', relation: 'rival', tag: 'SANG', icon: '🏯', short: 'General Vex',  name: '[SANG] General Vex', level: 7, power: 1080,gold: 540, bonusRes: 'iron',  bonusAmt: 260, respawnSec: 50, combatMs: 7400, energyCost: 30, bannerCol: '#9f1239', trimCol: '#f43f5e', patrolTarget: 'mob_east',   x: 1490, y: 355,  hitR: 76 }
   ];
+
+  const INVASION_SOURCES = ['beast_wolf', 'mob_west', 'raider_camp', 'beast_scorpion', 'raider_horde', 'mob_east', 'beast_lion'];
 
   // Waypoints exatos usados TANTO nas estradas quanto na marcha (nunca cruzam o rio fora da ponte)
   const ROUTE_DEFS = {
@@ -133,7 +147,22 @@
     raider_camp:    [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }, { x: 288, y: 312 }, { x: 234, y: 242 }],
     beast_scorpion: [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1125, y: 745 }, { x: 1110, y: 878 }, { x: 1094, y: 966 }],
     raider_horde:   [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1418, y: 750 }],
-    beast_lion:     [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1388, y: 810 }, { x: 1434, y: 946 }, { x: 1456, y: 1002 }]
+    beast_lion:     [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1388, y: 810 }, { x: 1434, y: 946 }, { x: 1456, y: 1002 }],
+    // Rotas de Reinos Bots v8 (todas cruzam o rio exclusivamente pela ponte)
+    bot_lyra:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }, { x: 260, y: 445 }, { x: 204, y: 464 }],
+    bot_kael:       [{ x: 560, y: 822 }, { x: 530, y: 938 }, { x: 468, y: 1035 }, { x: 448, y: 1062 }],
+    bot_morv:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 618, y: 600 }, { x: 712, y: 425 }, { x: 786, y: 356 }],
+    bot_draco:      [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1176, y: 520 }, { x: 1184, y: 462 }],
+    bot_vex:        [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1252, y: 612 }, { x: 1375, y: 522 }, { x: 1456, y: 408 }]
+  };
+
+  // Patrulhas autônomas locais dos Bots (nunca atravessam o rio fora da ponte)
+  const BOT_PATROL_ROUTES = {
+    bot_lyra:  [{ x: 175, y: 458 }, { x: 260, y: 445 }, { x: 325, y: 396 }],
+    bot_kael:  [{ x: 402, y: 1062 }, { x: 328, y: 996 }, { x: 274, y: 950 }],
+    bot_morv:  [{ x: 804, y: 344 }, { x: 746, y: 402 }, { x: 704, y: 450 }],
+    bot_draco: [{ x: 1204, y: 382 }, { x: 1244, y: 312 }, { x: 1280, y: 252 }],
+    bot_vex:   [{ x: 1472, y: 388 }, { x: 1428, y: 472 }, { x: 1392, y: 534 }]
   };
 
   const ROAD_DRAW_PATHS = [
@@ -141,9 +170,13 @@
     [{ x: 560, y: 685 }, { x: 438, y: 672 }, { x: 316, y: 642 }, { x: 255, y: 635 }],
     [{ x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }, { x: 330, y: 370 }],
     [{ x: 382, y: 414 }, { x: 288, y: 312 }, { x: 234, y: 242 }, { x: 195, y: 195 }],
+    [{ x: 382, y: 414 }, { x: 260, y: 445 }, { x: 204, y: 464 }, { x: 145, y: 470 }],
     [{ x: 560, y: 822 }, { x: 472, y: 868 }, { x: 356, y: 904 }, { x: 294, y: 922 }, { x: 245, y: 925 }],
+    [{ x: 560, y: 822 }, { x: 530, y: 938 }, { x: 468, y: 1035 }, { x: 420, y: 1085 }],
+    [{ x: 420, y: 1085 }, { x: 328, y: 996 }, { x: 245, y: 925 }],
     [{ x: 560, y: 685 }, { x: 618, y: 600 }, { x: 642, y: 516 }, { x: 685, y: 470 }],
     [{ x: 618, y: 600 }, { x: 572, y: 470 }, { x: 612, y: 344 }, { x: 652, y: 268 }, { x: 650, y: 205 }],
+    [{ x: 618, y: 600 }, { x: 712, y: 425 }, { x: 786, y: 356 }, { x: 830, y: 320 }],
     [{ x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }],
     [{ x: 1060, y: 650 }, { x: 1155, y: 650 }],
     [{ x: 1155, y: 650 }, { x: 1192, y: 748 }, { x: 1222, y: 830 }, { x: 1265, y: 885 }],
@@ -151,10 +184,14 @@
     [{ x: 1155, y: 650 }, { x: 1252, y: 612 }, { x: 1314, y: 584 }, { x: 1375, y: 560 }],
     [{ x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1418, y: 750 }, { x: 1470, y: 775 }],
     [{ x: 1295, y: 696 }, { x: 1388, y: 810 }, { x: 1434, y: 946 }, { x: 1456, y: 1002 }, { x: 1475, y: 1040 }],
-    [{ x: 1155, y: 650 }, { x: 1195, y: 515 }, { x: 1226, y: 385 }, { x: 1256, y: 278 }, { x: 1305, y: 215 }]
+    [{ x: 1155, y: 650 }, { x: 1195, y: 515 }, { x: 1226, y: 385 }, { x: 1256, y: 278 }, { x: 1305, y: 215 }],
+    [{ x: 1155, y: 650 }, { x: 1176, y: 520 }, { x: 1185, y: 410 }],
+    [{ x: 1252, y: 612 }, { x: 1375, y: 522 }, { x: 1456, y: 408 }, { x: 1490, y: 355 }]
   ];
 
   const ROUTE_CACHE = Object.create(null);
+  const INV_ROUTE_CACHE = Object.create(null);
+  const BOT_PATROL_CACHE = Object.create(null);
   function buildPolyline(pts) {
     const cum = [0];
     let total = 0;
@@ -164,7 +201,13 @@
     }
     return { pts, cum, total: Math.max(1, total) };
   }
-  Object.keys(ROUTE_DEFS).forEach((id) => { ROUTE_CACHE[id] = buildPolyline(ROUTE_DEFS[id]); });
+  Object.keys(ROUTE_DEFS).forEach((id) => {
+    ROUTE_CACHE[id] = buildPolyline(ROUTE_DEFS[id]);
+    INV_ROUTE_CACHE[id] = buildPolyline(ROUTE_DEFS[id].slice().reverse());
+  });
+  Object.keys(BOT_PATROL_ROUTES).forEach((id) => {
+    BOT_PATROL_CACHE[id] = buildPolyline(BOT_PATROL_ROUTES[id]);
+  });
 
   function samplePolyline(poly, dist) {
     if (!poly || !poly.pts.length) return { x: CASTLE_POS.x, y: CASTLE_POS.y, tx: 1, ty: 0 };
@@ -195,11 +238,11 @@
   // Runtime
   let state = null;
   let frameEl = null, stageEl = null, canvasEl = null, ctx = null, terrainCanvas = null;
-  let hudEl = null, trackerEl = null, arrowEl = null, controlsEl = null, overlayEl = null, toastEl = null;
+  let hudEl = null, invAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, overlayEl = null, toastEl = null;
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
   let viewW = 360, viewH = 500, dpr = 1;
-  let activeModal = null, nextSeq = 1, lastHudSig = '', lastTrackerSig = '', lastArrowSig = '';
+  let activeModal = null, nextSeq = 1, lastHudSig = '', lastInvAlertSig = '', lastTrackerSig = '', lastArrowSig = '';
   let explorePulse = 0, hasCenteredInitial = false;
   let draft = { troops: { infantry: 0, archers: 0, cavalry: 0 }, heroes: ['alaric', 'lyra'], pickerSlot: -1, preset: 'balanced' };
 
@@ -711,17 +754,54 @@
       playerPower: pPow, enemyPower: ePow, combatSeed: safeInt(m.combatSeed, (startedAt % 999983) + 17, 1),
       resolved: !!m.resolved, won, speedMult, troops, heroes,
       energyCost: safeInt(m.energyCost, 0, 0, ENERGY_MAX),
-      carryCap: safeInt(m.carryCap, 0, 0)
+      carryCap: safeInt(m.carryCap, 0, 0),
+      interceptFrac: Number.isFinite(Number(m.interceptFrac)) ? clamp(Number(m.interceptFrac), 0.15, 0.85) : 0.45
     });
+  }
+
+  function nextInvasionDelayMs() {
+    return INVASION_MIN_MS + Math.round(Math.random() * (INVASION_MAX_MS - INVASION_MIN_MS));
+  }
+
+  function ensureBotStates(now) {
+    if (!state.botState || typeof state.botState !== 'object') state.botState = {};
+    const t = Number.isFinite(now) ? now : Date.now();
+    for (let i = 0; i < SPOTS.length; i++) {
+      const s = SPOTS[i];
+      if (s.kind !== 'bot') continue;
+      const cur = state.botState[s.id];
+      if (!cur || typeof cur !== 'object') {
+        state.botState[s.id] = {
+          cooldownUntil: 0,
+          nextPatrolAt: t + 7000 + Math.round(Math.random() * 18000),
+          patrol: null,
+          helpedCount: 0,
+          raidedCount: 0
+        };
+      } else {
+        cur.cooldownUntil = safeInt(cur.cooldownUntil, 0, 0);
+        cur.nextPatrolAt = Number.isFinite(Number(cur.nextPatrolAt)) ? Number(cur.nextPatrolAt) : (t + 12000);
+        cur.helpedCount = safeInt(cur.helpedCount, 0, 0);
+        cur.raidedCount = safeInt(cur.raidedCount, 0, 0);
+        if (cur.patrol && (!cur.patrol.returnEndsAt || t >= cur.patrol.returnEndsAt)) {
+          cur.patrol = null;
+        }
+      }
+    }
   }
 
   function defaultState() {
     return {
-      version: 7, marches: [], spotStocks: {}, exploreBonus: {}, respawns: {},
+      version: 8, marches: [], spotStocks: {}, exploreBonus: {}, respawns: {},
       pendingLoot: { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 },
-      stats: { gathers: 0, raidsWon: 0, explores: 0 }, lastExploreAt: 0,
+      stats: { gathers: 0, raidsWon: 0, explores: 0, invasionsDefended: 0, botsHelped: 0 }, lastExploreAt: 0,
       energy: ENERGY_MAX, energyUpdatedAt: Date.now(),
-      lastHeroes: ['alaric', 'lyra']
+      lastHeroes: ['alaric', 'lyra'],
+      invasion: null,
+      invasionActiveMs: 0,
+      invasionThresholdMs: 210000,
+      invasionCount: 0,
+      botState: {}
     };
   }
 
@@ -734,7 +814,9 @@
       base.stats = {
         gathers: safeInt(loaded.stats && loaded.stats.gathers, 0, 0),
         raidsWon: safeInt(loaded.stats && loaded.stats.raidsWon, 0, 0),
-        explores: safeInt(loaded.stats && loaded.stats.explores, 0, 0)
+        explores: safeInt(loaded.stats && loaded.stats.explores, 0, 0),
+        invasionsDefended: safeInt(loaded.stats && loaded.stats.invasionsDefended, 0, 0),
+        botsHelped: safeInt(loaded.stats && loaded.stats.botsHelped, 0, 0)
       };
       base.spotStocks = (loaded.spotStocks && typeof loaded.spotStocks === 'object') ? loaded.spotStocks : {};
       base.exploreBonus = (loaded.exploreBonus && typeof loaded.exploreBonus === 'object') ? loaded.exploreBonus : {};
@@ -747,8 +829,13 @@
         : ['alaric', 'lyra'];
       if (base.lastHeroes.length < 2) base.lastHeroes = [base.lastHeroes[0] || 'alaric', null];
       base.marches = Array.isArray(loaded.marches)
-        ? loaded.marches.filter((m) => m && typeof m === 'object' && m.id && getSpotById(m.spotId) && (m.type === 'gather' || m.type === 'raid')).map(normalizeMarch)
+        ? loaded.marches.filter((m) => m && typeof m === 'object' && m.id && getSpotById(m.spotId) && (m.type === 'gather' || m.type === 'raid' || m.type === 'intercept' || m.type === 'aid')).map(normalizeMarch)
         : [];
+      base.invasion = (loaded.invasion && typeof loaded.invasion === 'object' && loaded.invasion.id && INV_ROUTE_CACHE[loaded.invasion.sourceSpotId]) ? loaded.invasion : null;
+      base.invasionActiveMs = safeInt(loaded.invasionActiveMs, 0, 0, INVASION_MAX_MS * 2);
+      base.invasionThresholdMs = clamp(safeInt(loaded.invasionThresholdMs, 210000, INVASION_MIN_MS, INVASION_MAX_MS), INVASION_MIN_MS, INVASION_MAX_MS);
+      base.invasionCount = safeInt(loaded.invasionCount, 0, 0);
+      base.botState = (loaded.botState && typeof loaded.botState === 'object') ? loaded.botState : {};
     } else {
       try {
         const lRaw = localStorage.getItem(LEGACY_KEY);
@@ -759,6 +846,7 @@
       } catch (_) {}
     }
     state = base;
+    ensureBotStates(Date.now());
     syncEnergy(Date.now());
     saveState();
   }
@@ -809,30 +897,148 @@
     } catch (_) { return { ok: false, reason: 'error' }; }
   }
 
+  const isAttackableSpot = (s) => !!(s && (s.kind === 'monster' || (s.kind === 'bot' && s.relation === 'rival')));
+  const isAllyBot = (s) => !!(s && s.kind === 'bot' && s.relation === 'ally');
+  const isRivalBot = (s) => !!(s && s.kind === 'bot' && s.relation === 'rival');
+
+  function getWallLevel() {
+    const save = readGameSave();
+    if (save && save.levels) return Math.max(1, safeInt(save.levels.muralha || save.levels.wall, 1, 1, 50));
+    return 1;
+  }
+
+  function getGarrisonDefensePower() {
+    const free = getFreeTroopsByType();
+    const raw = free.infantry * 14 + free.archers * 22 + free.cavalry * 36;
+    const wallBonus = 1 + getWallLevel() * 0.12;
+    return Math.max(0, Math.round(raw * getKingTechMult() * wallBonus));
+  }
+
+  function getBotCooldownLeft(botId, now) {
+    const bs = state && state.botState && state.botState[botId];
+    if (!bs) return 0;
+    return Math.max(0, safeInt(bs.cooldownUntil, 0, 0) - (Number.isFinite(now) ? now : Date.now()));
+  }
+
+  function getBotPatrolMotion(bot, patrol, now) {
+    const poly = BOT_PATROL_CACHE[bot.id];
+    if (!poly || !patrol) return null;
+    if (now < patrol.arriveAt) {
+      const t = clamp((now - patrol.startedAt) / Math.max(1, patrol.arriveAt - patrol.startedAt), 0, 1);
+      const s = samplePolyline(poly, t * poly.total);
+      return { phase: 'outbound', x: s.x, y: s.y, dir: s.tx >= -0.08 ? 1 : -1, dist: t * poly.total };
+    }
+    if (now < patrol.actionEndsAt) {
+      const end = poly.pts[poly.pts.length - 1];
+      return { phase: 'acting', x: end.x, y: end.y, dir: 1, dist: poly.total };
+    }
+    if (now < patrol.returnEndsAt) {
+      const t = clamp((now - patrol.actionEndsAt) / Math.max(1, patrol.returnEndsAt - patrol.actionEndsAt), 0, 1);
+      const s = samplePolyline(poly, (1 - t) * poly.total);
+      return { phase: 'returning', x: s.x, y: s.y, dir: -s.tx >= -0.08 ? 1 : -1, dist: poly.total + t * poly.total };
+    }
+    return null;
+  }
+
+  function getInvasionMotion(inv, now) {
+    if (!inv) return null;
+    const poly = INV_ROUTE_CACHE[inv.sourceSpotId] || INV_ROUTE_CACHE.mob_west;
+    if (inv.status === 'intercepted' && Number.isFinite(Number(inv.interceptFrac))) {
+      const dist = clamp(Number(inv.interceptFrac), 0.1, 0.9) * poly.total;
+      const s = samplePolyline(poly, dist);
+      return { phase: 'fighting', x: s.x, y: s.y, tx: s.tx, ty: s.ty, dir: s.tx >= -0.08 ? 1 : -1, remSec: Math.max(0, (inv.fightEndsAt - now) / 1000), poly, progress: (1 - dist / poly.total) * 100 };
+    }
+    if (inv.status === 'defending') {
+      const gate = poly.pts[poly.pts.length - 1];
+      return { phase: 'defending', x: gate.x, y: gate.y - 4, tx: 0, ty: 1, dir: 1, remSec: Math.max(0, (inv.fightEndsAt - now) / 1000), poly, progress: 100 };
+    }
+    const pausedMs = safeInt(inv.pausedMs, 0, 0);
+    const totalMs = Math.max(1000, (inv.arriveAt - inv.startedAt));
+    const elapsed = clamp(now - inv.startedAt - pausedMs, 0, totalMs);
+    const t = elapsed / totalMs;
+    const s = samplePolyline(poly, t * poly.total);
+    return {
+      phase: 'marching', x: s.x, y: s.y, tx: s.tx, ty: s.ty, dir: s.tx >= -0.08 ? 1 : -1,
+      remSec: Math.max(0, (inv.arriveAt + pausedMs - now) / 1000), poly, progress: t * 100, distFrac: t
+    };
+  }
+
+  function triggerInvasion(forced, sourceOverride) {
+    const now = Date.now();
+    if (state.invasion) {
+      if (forced) showToast('Já há uma invasão em andamento!', 'err');
+      return null;
+    }
+    const waveIdx = safeInt(state.invasionCount, 0, 0);
+    const pool = waveIdx < 2 ? ['beast_wolf', 'mob_west', 'raider_camp'] : INVASION_SOURCES;
+    const pickId = (sourceOverride && INV_ROUTE_CACHE[sourceOverride])
+      ? sourceOverride
+      : pool[waveIdx % pool.length];
+    const src = getSpotById(pickId) || getSpotById('mob_west');
+    const poly = INV_ROUTE_CACHE[src.id];
+    const travelMs = Math.round(clamp(poly.total * 28, 22000, 34000));
+    const scale = 1 + Math.min(waveIdx, 6) * 0.08;
+    const basePow = Math.min(Math.round(src.power * 0.72 * scale), Math.max(165, Math.round(getGarrisonDefensePower() * 0.92)));
+    const inv = {
+      id: 'inv_' + now + '_' + (nextSeq++),
+      sourceSpotId: src.id,
+      icon: src.isBeast ? src.icon : '🪓',
+      name: src.isBeast ? ('Fera Alfa: ' + src.short) : ('Invasores de ' + src.short),
+      archetype: src.archetype || (src.isBeast ? 'beast_wolf' : 'raiders'),
+      isBeast: !!src.isBeast,
+      level: Math.max(1, getSpotLevel(src)),
+      power: Math.max(120, basePow),
+      rewardGold: Math.round((src.gold || 110) * 1.15 * getLiveOpsMult('saque_dobro')),
+      rewardRes: src.bonusRes || 'wood',
+      rewardAmt: Math.round((src.bonusAmt || 120) * 1.1 * getLiveOpsMult('saque_dobro')),
+      startedAt: now,
+      arriveAt: now + travelMs,
+      pausedMs: 0,
+      fightEndsAt: 0,
+      status: 'marching',
+      interceptMarchId: null,
+      interceptFrac: 0.45,
+      won: null,
+      combatSeed: (now % 999983) + nextSeq * 97
+    };
+    state.invasion = inv;
+    state.invasionActiveMs = 0;
+    state.invasionThresholdMs = nextInvasionDelayMs();
+    state.invasionCount = waveIdx + 1;
+    saveState(); SFX.horn();
+    triggerShake(5.5, 0.25);
+    showToast('⚠️ Invasão ao Castelo! ' + inv.name + ' marchando!', 'err');
+    syncInvasionAlert(now, true);
+    ensureLoop();
+    return inv;
+  }
+
   function getMarchMotion(m, now) {
     const poly = ROUTE_CACHE[m.spotId] || ROUTE_CACHE.res_wood;
     const spot = getSpotById(m.spotId) || SPOTS[0];
+    const targetDist = m.type === 'intercept' ? clamp(Number(m.interceptFrac) || 0.45, 0.15, 0.85) * poly.total : poly.total;
     if (now < m.arriveAt) {
       const t = clamp((now - m.startedAt) / Math.max(1, m.arriveAt - m.startedAt), 0, 1);
-      const s = samplePolyline(poly, t * poly.total);
+      const s = samplePolyline(poly, t * targetDist);
       const ang = Math.atan2(s.ty, s.tx);
-      return { phase: 'outbound', x: s.x, y: s.y, tx: s.tx, ty: s.ty, angle: ang, dir: s.tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.arriveAt - now) / 1000), carrying: false, dist: t * poly.total, poly, spot };
+      return { phase: 'outbound', x: s.x, y: s.y, tx: s.tx, ty: s.ty, angle: ang, dir: s.tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.arriveAt - now) / 1000), carrying: false, dist: t * targetDist, poly, spot };
     }
     if (now < m.actionEndsAt) {
       const t = clamp((now - m.arriveAt) / Math.max(1, m.actionEndsAt - m.arriveAt), 0, 1);
-      const endPt = poly.pts[poly.pts.length - 1];
-      const dx = spot.x - endPt.x, dy = spot.y - endPt.y;
+      const s = samplePolyline(poly, targetDist);
+      const dx = m.type === 'intercept' ? s.tx : (spot.x - s.x);
       const dir = dx >= -4 ? 1 : -1;
-      return { phase: 'acting', x: endPt.x, y: endPt.y, tx: dir, ty: 0, angle: dir > 0 ? 0 : Math.PI, dir, progress: t * 100, remSec: Math.max(0, (m.actionEndsAt - now) / 1000), carrying: false, dist: poly.total, poly, spot };
+      return { phase: 'acting', x: s.x, y: s.y, tx: dir, ty: 0, angle: dir > 0 ? 0 : Math.PI, dir, progress: t * 100, remSec: Math.max(0, (m.actionEndsAt - now) / 1000), carrying: false, dist: targetDist, poly, spot };
     }
     if (now < m.returnEndsAt) {
       const t = clamp((now - m.actionEndsAt) / Math.max(1, m.returnEndsAt - m.actionEndsAt), 0, 1);
-      const s = samplePolyline(poly, (1 - t) * poly.total);
+      const s = samplePolyline(poly, (1 - t) * targetDist);
       const tx = -s.tx, ty = -s.ty;
       const ang = Math.atan2(ty, tx);
-      return { phase: 'returning', x: s.x, y: s.y, tx, ty, angle: ang, dir: tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.returnEndsAt - now) / 1000), carrying: m.type === 'gather' || (m.type === 'raid' && m.won !== false), dist: poly.total + t * poly.total, poly, spot };
+      const carries = m.type === 'gather' || m.type === 'aid' || ((m.type === 'raid' || m.type === 'intercept') && m.won !== false);
+      return { phase: 'returning', x: s.x, y: s.y, tx, ty, angle: ang, dir: tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.returnEndsAt - now) / 1000), carrying: carries, dist: targetDist + t * targetDist, poly, spot };
     }
-    return { phase: 'ready', x: CASTLE_POS.x, y: CASTLE_POS.y - 46, tx: 1, ty: 0, angle: 0, dir: 1, progress: 100, remSec: 0, carrying: false, dist: poly.total * 2, poly, spot };
+    return { phase: 'ready', x: CASTLE_POS.x, y: CASTLE_POS.y - 46, tx: 1, ty: 0, angle: 0, dir: 1, progress: 100, remSec: 0, carrying: false, dist: targetDist * 2, poly, spot };
   }
 
   // =========================================================
@@ -899,7 +1105,7 @@
 
   function startRaid(spotId, troopsObj, heroIds) {
     const spot = getSpotById(spotId);
-    if (!spot || spot.kind !== 'monster') return;
+    if (!spot || !isAttackableSpot(spot)) return;
     const now = Date.now();
     syncEnergy(now);
     if (getSpotRespawnAt(spot.id) > now) { showToast('Inimigo derrotado recentemente. Aguarde retorno.', 'err'); return; }
@@ -953,6 +1159,122 @@
     saveState(); closeModal(); SFX.horn();
     const hTxt = stats.heroBonus.names.length ? (' (' + stats.heroBonus.names.join(' & ') + ')') : '';
     showToast('Marcha' + hTxt + ' contra ' + spot.short + '! ⚡-' + energyCost, 'win');
+    syncHud(true); ensureLoop();
+  }
+
+  function startIntercept(troopsObj, heroIds) {
+    const inv = state.invasion;
+    if (!inv || inv.status !== 'marching') { showToast('Não há invasão marchando para interceptar.', 'err'); return; }
+    if (inv.interceptMarchId) { showToast('Sua carruagem já saiu para interceptar!', 'err'); return; }
+    const now = Date.now();
+    syncEnergy(now);
+    if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return; }
+
+    const energyCost = 10;
+    if (state.energy < energyCost) {
+      showToast('Energia insuficiente (' + state.energy + '/' + energyCost + ').', 'err');
+      return;
+    }
+
+    const free = getFreeTroopsByType();
+    let chosen;
+    if (troopsObj && typeof troopsObj === 'object') {
+      chosen = {
+        infantry: clamp(safeInt(troopsObj.infantry, 0, 0), 0, free.infantry),
+        archers: clamp(safeInt(troopsObj.archers, 0, 0), 0, free.archers),
+        cavalry: clamp(safeInt(troopsObj.cavalry, 0, 0), 0, free.cavalry)
+      };
+    } else {
+      chosen = { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
+    }
+    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const spot = getSpotById(inv.sourceSpotId) || SPOTS[0];
+    const stats = computeMarchStats(chosen, cleanHeroes, spot);
+    if (stats.count <= 0 || stats.power <= 0) { showToast('Selecione ao menos 1 tropa!', 'err'); return; }
+
+    const im = getInvasionMotion(inv, now);
+    const invCurFrac = clamp(im && Number.isFinite(im.distFrac) ? im.distFrac : 0.35, 0.05, 0.85);
+    const meetInvFrac = clamp(invCurFrac + (1 - invCurFrac) * 0.28, 0.18, 0.85);
+    const marchMeetFrac = clamp(1 - meetInvFrac, 0.15, 0.82); // ponto idêntico em ROUTE_CACHE
+    const fullTravel = routeTravelMs(inv.sourceSpotId, stats.speedMult * 1.35);
+    const interceptTravelMs = Math.max(2000, Math.min(Math.round(im.remSec * 650) || 4000, Math.round(fullTravel * marchMeetFrac)));
+    const fightMs = INVASION_FIGHT_MS;
+    const combatSeed = (now % 999983) + nextSeq * 173;
+    const ratio = stats.power / Math.max(1, inv.power);
+    const won = ratio >= 0.95 || (ratio >= 0.72 && ((combatSeed % 1000) / 1000) < Math.min(0.92, ratio * 0.9));
+
+    const marchId = 'i_' + now + '_' + (nextSeq++);
+    state.energy = Math.max(0, state.energy - energyCost);
+    state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
+    state.lastHeroes = [cleanHeroes[0] || null, cleanHeroes[1] || null];
+    inv.interceptMarchId = marchId;
+    inv.interceptFrac = meetInvFrac; // coordenada na rota INV_ROUTE_CACHE
+
+    state.marches.push({
+      id: marchId, type: 'intercept', invId: inv.id, spotId: inv.sourceSpotId,
+      spotName: inv.name, icon: inv.icon,
+      guards: stats.count, troops: chosen, heroes: cleanHeroes,
+      speedMult: stats.speedMult * 1.35, carryCap: stats.carryCap, energyCost,
+      playerPower: stats.power, enemyPower: inv.power,
+      gold: inv.rewardGold, bonusRes: inv.rewardRes, bonusAmt: inv.rewardAmt,
+      interceptFrac: marchMeetFrac,
+      combatSeed, startedAt: now, arriveAt: now + interceptTravelMs, actionEndsAt: now + interceptTravelMs + fightMs,
+      returnEndsAt: now + interceptTravelMs * 2 + fightMs, endsAt: now + interceptTravelMs * 2 + fightMs,
+      resolved: false, won
+    });
+    saveState(); closeModal(); SFX.horn();
+    showToast('⚔️ Carruagem interceptando ' + inv.name + '!', 'win');
+    syncHud(true); syncInvasionAlert(now, true); ensureLoop();
+  }
+
+  function startAllyAid(botId, troopsObj, heroIds) {
+    const bot = getSpotById(botId);
+    if (!bot || !isAllyBot(bot)) return;
+    const now = Date.now();
+    syncEnergy(now);
+    const cd = getBotCooldownLeft(bot.id, now);
+    if (cd > 0) { showToast('Aguarde ' + formatDuration(cd / 1000) + ' para ajudar novamente.', 'err'); return; }
+    if (state.marches.length >= MAX_MARCHES) { showToast('Limite de ' + MAX_MARCHES + ' marchas simultâneas atingido!', 'err'); return; }
+    if (findMarchForSpot(bot.id)) { showToast('Já há um reforço indo para ' + bot.short + '.', 'err'); return; }
+
+    const energyCost = getEnergyCost(bot);
+    if (state.energy < energyCost) {
+      showToast('Energia insuficiente (' + state.energy + '/' + energyCost + ').', 'err');
+      return;
+    }
+    const free = getFreeTroopsByType();
+    let chosen;
+    if (troopsObj && typeof troopsObj === 'object') {
+      chosen = {
+        infantry: clamp(safeInt(troopsObj.infantry, 0, 0), 0, free.infantry),
+        archers: clamp(safeInt(troopsObj.archers, 0, 0), 0, free.archers),
+        cavalry: clamp(safeInt(troopsObj.cavalry, 0, 0), 0, free.cavalry)
+      };
+    } else {
+      chosen = { infantry: Math.min(2, free.infantry), archers: Math.min(1, free.archers), cavalry: 0 };
+      if (chosen.infantry + chosen.archers <= 0) chosen = { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
+    }
+    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const stats = computeMarchStats(chosen, cleanHeroes, bot);
+    if (stats.count <= 0) { showToast('Selecione ao menos 1 tropa para enviar reforço!', 'err'); return; }
+
+    const travelMs = Math.max(2400, Math.round(stats.travelMs * 0.85));
+    const helpMs = 2000;
+    const rewardGold = Math.round((bot.helpGold || 50) * getLiveOpsMult('saque_dobro'));
+
+    state.energy = Math.max(0, state.energy - energyCost);
+    state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
+    state.lastHeroes = [cleanHeroes[0] || null, cleanHeroes[1] || null];
+
+    state.marches.push({
+      id: 'a_' + now + '_' + (nextSeq++), type: 'aid', spotId: bot.id, spotName: bot.short, icon: '🤝',
+      guards: stats.count, troops: chosen, heroes: cleanHeroes, speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      gold: rewardGold, startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + helpMs,
+      returnEndsAt: now + travelMs * 2 + helpMs, endsAt: now + travelMs * 2 + helpMs,
+      resolved: false, won: true
+    });
+    saveState(); closeModal(); SFX.horn();
+    showToast('🤝 Reforço enviado a ' + bot.short + '! Recompensa: 🪙+' + formatNum(rewardGold), 'win');
     syncHud(true); ensureLoop();
   }
 
@@ -1099,33 +1421,177 @@
   function resolveRaidOnce(m, now) {
     m.resolved = true;
     const spot = getSpotById(m.spotId);
-    const x = spot ? spot.x : CASTLE_POS.x, y = spot ? spot.y : CASTLE_POS.y;
+    const info = getMarchMotion(m, now);
+    const isInt = m.type === 'intercept';
+    const x = isInt ? info.x : (spot ? spot.x : CASTLE_POS.x);
+    const y = isInt ? info.y : (spot ? spot.y : CASTLE_POS.y);
     const rt = combatRuntime[m.id];
     if (m.won) {
       if (rt) rt.enemyHp = 0;
-      if (spot) state.respawns[spot.id] = now + spot.respawnSec * 1000;
-      triggerShake(10, 0.36); SFX.coins();
-      spawnRing(x, y - 4, '#fde047', 96, 0.46);
-      spawnCoinExplosion(x, y - 10, 22);
-      spawnRingSparks(x, y - 8, '#fde047', 20);
-      spawnFloat(x, y - 64, '🏆 VITÓRIA! +' + formatNum(m.gold) + ' Ouro', '#fde047', 1.32);
-      showToast('Vitória contra ' + (spot ? spot.short : 'inimigo') + '! Voltando com o saque.', 'win');
+      if (isInt) {
+        if (state.invasion && state.invasion.id === m.invId) {
+          state.invasion = null;
+          state.stats.invasionsDefended = safeInt(state.stats.invasionsDefended, 0, 0) + 1;
+        }
+        triggerShake(10, 0.36); SFX.coins();
+        spawnRing(x, y - 4, '#fde047', 100, 0.48);
+        spawnCoinExplosion(x, y - 10, 24);
+        spawnRingSparks(x, y - 8, '#fde047', 22);
+        spawnFloat(x, y - 64, '🏆 INVASÃO REPELIDA!', '#fde047', 1.32);
+        showToast('Invasão interceptada e derrotada! Retornando com +' + formatNum(m.gold) + ' Ouro.', 'win');
+      } else {
+        if (spot) {
+          state.respawns[spot.id] = now + (spot.respawnSec || 24) * 1000;
+          if (spot.kind === 'bot' && state.botState && state.botState[spot.id]) {
+            state.botState[spot.id].cooldownUntil = now + (spot.respawnSec || 40) * 1000;
+            state.botState[spot.id].raidedCount = safeInt(state.botState[spot.id].raidedCount, 0, 0) + 1;
+          }
+        }
+        triggerShake(10, 0.36); SFX.coins();
+        spawnRing(x, y - 4, '#fde047', 96, 0.46);
+        spawnCoinExplosion(x, y - 10, 22);
+        spawnRingSparks(x, y - 8, '#fde047', 20);
+        spawnFloat(x, y - 64, '🏆 VITÓRIA! +' + formatNum(m.gold) + ' Ouro', '#fde047', 1.32);
+        showToast('Vitória contra ' + (spot ? spot.short : 'inimigo') + '! Voltando com o saque.', 'win');
+      }
       if (window.TDS_JUICE && typeof window.TDS_JUICE.shake === 'function') {
         try { window.TDS_JUICE.shake(document.getElementById(STAGE_ID)); } catch (_) {}
       }
     } else {
       if (rt) rt.playerHp = Math.max(0.08, rt.playerHp);
+      if (isInt && state.invasion && state.invasion.id === m.invId) {
+        const inv = state.invasion;
+        const pausedDur = Math.max(0, now - safeInt(inv.pausedAt, now, 0));
+        inv.pausedMs = safeInt(inv.pausedMs, 0, 0) + pausedDur;
+        inv.pausedAt = 0;
+        inv.interceptMarchId = null;
+        inv.status = 'marching';
+        inv.arriveAt = Math.max(now + 4500, inv.arriveAt);
+      }
       triggerShake(6.5, 0.26); SFX.steel(false);
       spawnRing(x - 16, y, '#f87171', 70, 0.4);
       spawnRingSparks(x - 16, y, '#f87171', 14);
-      spawnFloat(x, y - 56, '🛡️ RECUADA!', '#fca5a5', 1.25);
-      showToast('Derrota contra ' + (spot ? spot.short : 'inimigo') + '. Recuando.', 'err');
+      spawnFloat(x, y - 56, isInt ? '⚠️ INVASOR PASSOU!' : '🛡️ RECUADA!', '#fca5a5', 1.25);
+      showToast(isInt ? 'Interceptação falhou! O invasor segue para o Castelo!' : ('Derrota contra ' + (spot ? spot.short : 'inimigo') + '. Recuando.'), 'err');
     }
-    spotFlash[m.spotId] = 0.65;
+    if (!isInt) spotFlash[m.spotId] = 0.65;
+  }
+
+  let defBeatAcc = 0;
+  function tickInvasionAndBots(dt, now) {
+    let changed = false;
+    // 1) Ondas periódicas de invasão (conta tempo apenas enquanto ativo na aba Mundo)
+    if (!state.invasion) {
+      if (isWorldTabActive()) {
+        state.invasionActiveMs = safeInt(state.invasionActiveMs, 0, 0) + Math.round(dt * 1000);
+        if (state.invasionActiveMs >= safeInt(state.invasionThresholdMs, 210000, INVASION_MIN_MS, INVASION_MAX_MS)) {
+          triggerInvasion(false);
+          changed = true;
+        }
+      }
+    } else {
+      const inv = state.invasion;
+      if (inv.status === 'marching') {
+        const im = inv.interceptMarchId ? state.marches.find((x) => x.id === inv.interceptMarchId) : null;
+        if (im && now >= im.arriveAt && now < im.actionEndsAt) {
+          inv.status = 'intercepted';
+          inv.pausedAt = now;
+          inv.fightEndsAt = im.actionEndsAt;
+          changed = true;
+        } else if (now >= inv.arriveAt + safeInt(inv.pausedMs, 0, 0)) {
+          const garrison = getGarrisonDefensePower();
+          inv.status = 'defending';
+          inv.defensePower = garrison;
+          inv.fightEndsAt = now + INVASION_FIGHT_MS;
+          inv.won = garrison >= inv.power * 0.9 || (garrison >= inv.power * 0.62 && ((inv.combatSeed % 1000) / 1000) < 0.72);
+          defBeatAcc = 0;
+          triggerShake(7, 0.32); SFX.horn();
+          showToast('🏰 Invasores atacando os portões! Defesa da Muralha Nv.' + getWallLevel() + '!', 'err');
+          changed = true;
+        }
+      } else if (inv.status === 'defending') {
+        defBeatAcc += dt;
+        if (defBeatAcc >= 0.52) {
+          defBeatAcc = 0;
+          const gx = CASTLE_POS.x + (Math.random() - 0.5) * 38;
+          const gy = CASTLE_POS.y - 38;
+          spawnSlash(gx, gy, Math.random() > 0.5 ? 1 : -1, inv.isBeast ? '#fb923c' : '#fde047', true, !!inv.isBeast);
+          spawnRingSparks(gx, gy, '#fde047', 10);
+          spawnFloat(gx, gy - 24, '-' + Math.max(15, Math.round((inv.defensePower || 120) * 0.16)), '#fde047', 1.15);
+          triggerShake(4.2, 0.18); SFX.steel(true);
+        }
+        if (now >= inv.fightEndsAt) {
+          if (inv.won) {
+            addPendingLoot('gold', inv.rewardGold);
+            addPendingLoot(inv.rewardRes, inv.rewardAmt);
+            state.stats.invasionsDefended = safeInt(state.stats.invasionsDefended, 0, 0) + 1;
+            triggerShake(9, 0.38); SFX.coins();
+            spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 38, 26);
+            spawnRing(CASTLE_POS.x, CASTLE_POS.y - 24, '#fde047', 120, 0.56);
+            spawnRingSparks(CASTLE_POS.x, CASTLE_POS.y - 36, '#fde047', 22);
+            spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 88, '🏰 MURALHA RESISTIU! +' + formatNum(inv.rewardGold) + ' Ouro', '#86efac', 1.28);
+            showToast('Defesa vitoriosa! Recompensa: ' + formatLootSummary({ gold: inv.rewardGold, [inv.rewardRes]: inv.rewardAmt }), 'win');
+          } else {
+            // Perda simbólica/controlada apenas sobre recursos pendentes (nunca toca no save principal)
+            let lostAny = false;
+            ['food', 'wood', 'stone', 'iron', 'gold'].forEach((k) => {
+              const cur = safeInt(state.pendingLoot[k], 0, 0);
+              const loss = Math.floor(cur * 0.12);
+              if (loss > 0) { state.pendingLoot[k] = cur - loss; lostAny = true; }
+            });
+            triggerShake(8.5, 0.34); SFX.steel(false);
+            spawnRing(CASTLE_POS.x, CASTLE_POS.y - 24, '#ef4444', 110, 0.45);
+            spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 84, '⚠️ MURALHA VIOLADA!', '#fca5a5', 1.3);
+            showToast(lostAny ? 'Derrota na defesa! 12% do saque pendente foi levado.' : 'Derrota na defesa! Reforce a Muralha e as tropas.', 'err');
+          }
+          state.invasion = null;
+          state.invasionActiveMs = 0;
+          state.invasionThresholdMs = nextInvasionDelayMs();
+          changed = true;
+        }
+      }
+    }
+
+    // 2) Patrulhas autônomas leves dos Bots de Reinos Vivos (máx. 2 simultâneas)
+    ensureBotStates(now);
+    let activePatrols = 0;
+    for (let i = 0; i < SPOTS.length; i++) {
+      const s = SPOTS[i];
+      if (s.kind !== 'bot') continue;
+      const bs = state.botState[s.id];
+      if (bs.patrol && now >= bs.patrol.returnEndsAt) {
+        bs.patrol = null;
+        changed = true;
+      }
+      if (bs.patrol) activePatrols++;
+    }
+    if (activePatrols < MAX_BOT_PATROLS) {
+      for (let i = 0; i < SPOTS.length && activePatrols < MAX_BOT_PATROLS; i++) {
+        const s = SPOTS[i];
+        if (s.kind !== 'bot') continue;
+        const bs = state.botState[s.id];
+        if (bs.patrol || getBotCooldownLeft(s.id, now) > 0 || findMarchForSpot(s.id)) continue;
+        if (now >= bs.nextPatrolAt && BOT_PATROL_CACHE[s.id]) {
+          const legMs = 5200 + Math.round(Math.random() * 2400);
+          const actMs = 5200;
+          bs.patrol = {
+            targetId: s.patrolTarget,
+            startedAt: now,
+            arriveAt: now + legMs,
+            actionEndsAt: now + legMs + actMs,
+            returnEndsAt: now + legMs * 2 + actMs
+          };
+          bs.nextPatrolAt = bs.patrol.returnEndsAt + 16000 + Math.round(Math.random() * 22000);
+          activePatrols++;
+          changed = true;
+        }
+      }
+    }
+    return changed;
   }
 
   function updateSimulation(dt, now) {
-    let dirty = false;
+    let dirty = tickInvasionAndBots(dt, now);
     if (explorePulse > 0) explorePulse = Math.max(0, explorePulse - dt * 0.85);
 
     // Câmera: transição suave ou inércia
@@ -1198,7 +1664,21 @@
             const meta = RES_LABELS[m.res] || RES_LABELS.gold;
             spawnParticle(spot.x + (Math.random() - 0.5) * 20, spot.y - 12, (Math.random() - 0.5) * 32, -36 - Math.random() * 24, 3.1, meta.color, 0.58, 46);
           }
-        } else if (m.type === 'raid') {
+        } else if (m.type === 'aid') {
+          workAcc[m.id] = (workAcc[m.id] || 0) + dt;
+          if (workAcc[m.id] >= 0.55) {
+            workAcc[m.id] = 0;
+            spawnParticle(spot.x + (Math.random() - 0.5) * 24, spot.y - 16, (Math.random() - 0.5) * 28, -32 - Math.random() * 20, 3.3, '#fde047', 0.6, 30);
+          }
+        } else if (m.type === 'raid' || m.type === 'intercept') {
+          const isInt = m.type === 'intercept';
+          const txPos = isInt ? (info.x + 28 * info.dir) : spot.x;
+          const tyPos = isInt ? info.y : spot.y;
+          const invRef = isInt && state.invasion && state.invasion.id === m.invId ? state.invasion : null;
+          const foeIsBeast = isInt ? !!(invRef && invRef.isBeast) : !!spot.isBeast;
+          const foeIsBoss = !isInt && !!spot.isBoss;
+          const foeArch = isInt ? (invRef && invRef.archetype) : spot.archetype;
+
           const rt = ensureCombatRuntime(m, now);
           rt.lungeP = Math.max(0, rt.lungeP - dt * 3.8);
           rt.lungeE = Math.max(0, rt.lungeE - dt * 3.4);
@@ -1216,8 +1696,8 @@
           if (now >= rt.nextArrowAt) {
             rt.nextArrowAt = now + 460 + (rt.beatIdx % 2) * 140;
             const fromSquad = (rt.beatIdx % 2 === 0);
-            if (fromSquad) spawnArrow(info.x + 8, info.y - 14, spot.x - 10 + (Math.random() - 0.5) * 18, spot.y - 6, '#fef08a', 46);
-            else if (!spot.isBoss && !spot.isBeast) spawnArrow(spot.x - 14, spot.y - 14, info.x + (Math.random() - 0.5) * 16, info.y - 8, '#fca5a5', 42);
+            if (fromSquad) spawnArrow(info.x + 8, info.y - 14, txPos - 10 + (Math.random() - 0.5) * 18, tyPos - 6, '#fef08a', 44);
+            else if (!foeIsBoss && !foeIsBeast) spawnArrow(txPos - 14, tyPos - 14, info.x + (Math.random() - 0.5) * 16, info.y - 8, '#fca5a5', 40);
           }
 
           if (now >= rt.nextBeatAt) {
@@ -1229,27 +1709,27 @@
               rt.lungeP = 1; rt.hitFlashE = 1;
               rt.enemyHp = Math.max(m.won ? 0.04 : 0.28, Math.min(rt.enemyHp, targetE));
               const dmg = Math.max(18, Math.round(m.playerPower * (0.14 + Math.random() * 0.08) * (isCrit ? 1.65 : 1)));
-              spawnSlash(spot.x - 10, spot.y - 8, 1, isCrit ? '#fde047' : '#e0f2fe', isCrit, false);
-              spawnRing(spot.x - 4, spot.y - 6, isCrit ? '#fde047' : '#ffffff', isCrit ? 62 : 40, 0.28);
-              spawnRingSparks(spot.x - 4, spot.y - 6, isCrit ? '#fde047' : '#fb923c', isCrit ? 13 : 7);
-              spawnFloat(spot.x + (Math.random() - 0.5) * 28, spot.y - 40, (isCrit ? 'CRÍTICO! -' : '-') + dmg, isCrit ? '#fde047' : '#ffffff', isCrit ? 1.38 : 1.15);
+              spawnSlash(txPos - 10, tyPos - 8, 1, isCrit ? '#fde047' : '#e0f2fe', isCrit, false);
+              spawnRing(txPos - 4, tyPos - 6, isCrit ? '#fde047' : '#ffffff', isCrit ? 62 : 40, 0.28);
+              spawnRingSparks(txPos - 4, tyPos - 6, isCrit ? '#fde047' : '#fb923c', isCrit ? 13 : 7);
+              spawnFloat(txPos + (Math.random() - 0.5) * 28, tyPos - 40, (isCrit ? 'CRÍTICO! -' : '-') + dmg, isCrit ? '#fde047' : '#ffffff', isCrit ? 1.38 : 1.15);
               triggerShake(isCrit ? 6 : 3.5, 0.19);
-              SFX.steel(isCrit); spotFlash[m.spotId] = 0.24;
+              SFX.steel(isCrit); if (!isInt) spotFlash[m.spotId] = 0.24;
             } else {
               rt.lungeE = 1; rt.hitFlashP = 1;
               rt.playerHp = Math.max(m.won ? 0.30 : 0.06, Math.min(rt.playerHp, targetP));
               const dmg = Math.max(12, Math.round(m.enemyPower * (0.09 + Math.random() * 0.06)));
-              const isScorpion = spot.archetype === 'beast_scorpion';
-              const clawCol = isScorpion ? '#a3e635' : (spot.archetype === 'beast_lion' ? '#fb923c' : '#f87171');
-              spawnSlash(info.x + 8, info.y - 10, -1, clawCol, !!spot.isBeast, !!spot.isBeast);
-              spawnRing(info.x + 4, info.y - 8, clawCol, spot.isBeast ? 48 : 38, 0.28);
-              spawnRingSparks(info.x + 6, info.y - 8, clawCol, spot.isBeast ? 9 : 6);
+              const isScorpion = foeArch === 'beast_scorpion';
+              const clawCol = isScorpion ? '#a3e635' : (foeArch === 'beast_lion' ? '#fb923c' : '#f87171');
+              spawnSlash(info.x + 8, info.y - 10, -1, clawCol, foeIsBeast, foeIsBeast);
+              spawnRing(info.x + 4, info.y - 8, clawCol, foeIsBeast ? 48 : 38, 0.28);
+              spawnRingSparks(info.x + 6, info.y - 8, clawCol, foeIsBeast ? 9 : 6);
               spawnFloat(info.x + (Math.random() - 0.5) * 22, info.y - 42, (isScorpion ? 'VENENO -' : '-') + dmg, isScorpion ? '#bef264' : '#fca5a5', 1.12);
-              triggerShake(spot.isBeast ? 4.8 : 3.8, 0.2); SFX.steel(false);
+              triggerShake(foeIsBeast ? 4.8 : 3.8, 0.2); SFX.steel(false);
             }
           }
 
-          if (spot.isBoss && now >= rt.nextFireAt) {
+          if (foeIsBoss && now >= rt.nextFireAt) {
             rt.nextFireAt = now + 1750; rt.fireAnim = 1; rt.hitFlashP = 1;
             spawnDragonFire(spot.x - 42, spot.y - 18, info.x, info.y - 8);
             spawnRing(info.x, info.y - 6, '#fb923c', 64, 0.36);
@@ -1259,19 +1739,32 @@
         }
       }
 
-      if (m.type === 'raid' && !m.resolved && now >= m.actionEndsAt) {
+      if ((m.type === 'raid' || m.type === 'intercept') && !m.resolved && now >= m.actionEndsAt) {
         dirty = true; resolveRaidOnce(m, now);
       }
-      if (m.type === 'raid' && m.resolved && now >= m.returnEndsAt) {
+      if ((m.type === 'raid' || m.type === 'intercept') && m.resolved && now >= m.returnEndsAt) {
         dirty = true;
         if (m.won) {
           addPendingLoot('gold', m.gold); addPendingLoot(m.bonusRes, m.bonusAmt);
-          state.stats.raidsWon = safeInt(state.stats.raidsWon, 0, 0) + 1;
+          if (m.type === 'raid') state.stats.raidsWon = safeInt(state.stats.raidsWon, 0, 0) + 1;
           SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 38, 18);
           const lStr = formatLootSummary({ gold: m.gold, [m.bonusRes]: m.bonusAmt });
           spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 80, lStr, '#fde047', 1.24);
-          showToast('Pelotão retornou com o saque! ' + lStr, 'win');
+          showToast((m.type === 'intercept' ? 'Carruagem retornou da defesa! ' : 'Pelotão retornou com o saque! ') + lStr, 'win');
         }
+        cleanupMarchRuntime(m.id); continue;
+      }
+      if (m.type === 'aid' && now >= m.returnEndsAt) {
+        dirty = true;
+        addPendingLoot('gold', m.gold);
+        state.stats.botsHelped = safeInt(state.stats.botsHelped, 0, 0) + 1;
+        if (spot && spot.kind === 'bot' && state.botState && state.botState[spot.id]) {
+          state.botState[spot.id].cooldownUntil = now + (spot.helpCooldownMs || 120000);
+          state.botState[spot.id].helpedCount = safeInt(state.botState[spot.id].helpedCount, 0, 0) + 1;
+        }
+        SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
+        spawnFloat(CASTLE_POS.x, CASTLE_POS.y - 78, '🪙 +' + formatNum(m.gold) + ' Aliança', '#fde047', 1.24);
+        showToast('Reforço concluído! Recompensa aliada: 🪙+' + formatNum(m.gold), 'win');
         cleanupMarchRuntime(m.id); continue;
       }
       if (m.type === 'gather' && now >= m.returnEndsAt) {
@@ -1360,7 +1853,7 @@
     }
 
     if (dirty) {
-      saveState(); syncHud(true); syncTracker(now, true);
+      saveState(); syncHud(true); syncTracker(now, true); syncInvasionAlert(now, true);
       if (activeModal && overlayEl && overlayEl.style.display === 'flex') renderModal();
     } else {
       hudSyncAcc += dt;
@@ -1371,6 +1864,7 @@
         if (curE !== prevE) saveState();
         syncHud(false);
         syncTracker(now, false);
+        syncInvasionAlert(now, false);
         if (activeModal && overlayEl && overlayEl.style.display === 'flex') {
           const eEl = overlayEl.querySelector('#ts-we-m-energy');
           const rgEl = overlayEl.querySelector('#ts-we-m-regen');
@@ -1379,7 +1873,39 @@
             const ns = getEnergyNextSec(now);
             rgEl.textContent = curE >= ENERGY_MAX ? 'Cheia' : ('+1 em ' + ns + 's');
           }
-          if (activeModal.kind === 'spot') {
+          if (activeModal.kind === 'invasion') {
+            const inv = state.invasion;
+            if (inv) {
+              const imm = inv.interceptMarchId ? state.marches.find((x) => x.id === inv.interceptMarchId) : null;
+              if (imm && (inv.status === 'marching' || inv.status === 'intercepted')) {
+                const mi = getMarchMotion(imm, now);
+                const tEl = overlayEl.querySelector('#ts-we-mrem');
+                const fEl = overlayEl.querySelector('#ts-we-mfill');
+                const pEl = overlayEl.querySelector('#ts-we-mphase');
+                if (tEl) tEl.textContent = formatDuration(mi.remSec);
+                if (fEl) fEl.style.width = mi.progress.toFixed(1) + '%';
+                if (pEl) pEl.textContent = mi.phase === 'outbound' ? 'Correndo para interceptar' : (mi.phase === 'acting' ? 'Combate em andamento' : (mi.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
+              } else if (activeModal.step === 'card') {
+                const im = getInvasionMotion(inv, now);
+                const subEl = overlayEl.querySelector('#ts-we-inv-sub');
+                if (subEl && im) subEl.textContent = 'Chegada em ' + formatDuration(im.remSec) + ' • Intercepte na estrada ou defenda nos portões';
+                const pBtn = overlayEl.querySelector('#ts-we-prep-btn');
+                if (pBtn) {
+                  const invBusy = inv.status !== 'marching';
+                  const canPrep = !invBusy && state.marches.length < MAX_MARCHES && getAvailableGuards() > 0 && curE >= 10;
+                  pBtn.disabled = !canPrep;
+                  if (invBusy) pBtn.textContent = 'Invasor já em combate!';
+                  else if (state.marches.length >= MAX_MARCHES) pBtn.textContent = 'Limite de Marchas (2/2)';
+                  else if (getAvailableGuards() <= 0) pBtn.textContent = 'Sem Tropas Livres';
+                  else if (curE < 10) pBtn.textContent = 'Energia Insuficiente (' + curE + '/10)';
+                  else pBtn.textContent = '⚔️ Interceptar com Carruagem';
+                }
+              } else if (activeModal.step === 'prep') {
+                const invSp = getSpotById(inv.sourceSpotId) || SPOTS[0];
+                if (invSp) refreshPrepReadouts(invSp, { mode: 'intercept', enemyPow: inv.power, energyCost: 10 });
+              }
+            }
+          } else if (activeModal.kind === 'spot') {
             const mm = findMarchForSpot(activeModal.spotId);
             if (mm) {
               const mi = getMarchMotion(mm, now);
@@ -1388,12 +1914,20 @@
               const pEl = overlayEl.querySelector('#ts-we-mphase');
               if (tEl) tEl.textContent = formatDuration(mi.remSec);
               if (fEl) fEl.style.width = mi.progress.toFixed(1) + '%';
-              if (pEl) pEl.textContent = mi.phase === 'outbound' ? 'Marchando pelas estradas' : (mi.phase === 'acting' ? (mm.type === 'raid' ? 'Caçando / Combate' : 'Coletando recursos') : (mi.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
+              if (pEl) {
+                pEl.textContent = mi.phase === 'outbound'
+                  ? (mm.type === 'aid' ? 'Levando reforço aliado' : 'Marchando pelas estradas')
+                  : (mi.phase === 'acting'
+                    ? (mm.type === 'aid' ? 'Entregando reforço' : ((mm.type === 'raid' || mm.type === 'intercept') ? 'Caçando / Combate' : 'Coletando recursos'))
+                    : (mi.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
+              }
             } else {
-              const rsp = getSpotRespawnAt(activeModal.spotId);
-              const tEl = overlayEl.querySelector('#ts-we-mresp');
-              if (rsp > now && tEl) tEl.textContent = formatDuration((rsp - now) / 1000);
               const sp = getSpotById(activeModal.spotId);
+              const rsp = getSpotRespawnAt(activeModal.spotId);
+              const bcd = (sp && sp.kind === 'bot') ? getBotCooldownLeft(sp.id, now) : 0;
+              const waitMs = Math.max(rsp - now, bcd);
+              const tEl = overlayEl.querySelector('#ts-we-mresp');
+              if (waitMs > 0 && tEl) tEl.textContent = formatDuration(waitMs / 1000);
               if (sp && activeModal.step === 'card') {
                 const pBtn = overlayEl.querySelector('#ts-we-prep-btn');
                 const cost = getEnergyCost(sp);
@@ -1403,10 +1937,11 @@
                   if (state.marches.length >= MAX_MARCHES) pBtn.textContent = 'Limite de Marchas (2/2)';
                   else if (getAvailableGuards() <= 0) pBtn.textContent = 'Sem Tropas Livres';
                   else if (curE < cost) pBtn.textContent = 'Energia Insuficiente (' + curE + '/' + cost + ')';
-                  else pBtn.textContent = '⚔️ Preparar Marcha';
+                  else pBtn.textContent = isAllyBot(sp) ? '🤝 Enviar Ajuda / Reforço' : (isRivalBot(sp) ? '⚔️ Atacar / Saquear' : '⚔️ Preparar Marcha');
                 }
               } else if (sp && activeModal.step === 'prep') {
-                refreshPrepReadouts(sp);
+                const mode = isAllyBot(sp) ? 'aid' : (isAttackableSpot(sp) ? 'raid' : 'gather');
+                refreshPrepReadouts(sp, { mode, energyCost: getEnergyCost(sp), enemyPow: getSpotEnemyPower(sp) });
               }
             }
           }
@@ -1452,6 +1987,12 @@
     return { x: (clientX - r.left - viewW / 2) / cam.zoom + cam.x, y: (clientY - r.top - viewH / 2) / cam.zoom + cam.y };
   }
   function hitTestWorld(wx, wy) {
+    if (state && state.invasion && state.invasion.status === 'marching') {
+      const im = getInvasionMotion(state.invasion, Date.now());
+      if (im && Math.hypot(wx - im.x, wy - (im.y - 6)) <= 56) {
+        return { kind: 'invasion' };
+      }
+    }
     for (let i = SPOTS.length - 1; i >= 0; i--) {
       const s = SPOTS[i];
       if (Math.hypot(wx - s.x, wy - (s.y - 6)) <= s.hitR) return { kind: 'spot', spot: s };
@@ -1697,13 +2238,173 @@
       const poly = info.poly;
       c.save(); c.lineCap = 'round'; c.lineJoin = 'round'; c.lineWidth = 5;
       c.setLineDash([12, 10]); c.lineDashOffset = info.phase === 'returning' ? simTime * 44 : -simTime * 44;
-      c.strokeStyle = m.type === 'raid'
-        ? (info.phase === 'returning' ? 'rgba(74,222,128,0.74)' : 'rgba(248,113,113,0.78)')
-        : (info.phase === 'returning' ? 'rgba(74,222,128,0.74)' : 'rgba(250,204,21,0.74)');
+      c.strokeStyle = m.type === 'aid'
+        ? 'rgba(56,189,248,0.78)'
+        : (m.type === 'raid' || m.type === 'intercept'
+          ? (info.phase === 'returning' ? 'rgba(74,222,128,0.74)' : 'rgba(251,191,36,0.82)')
+          : (info.phase === 'returning' ? 'rgba(74,222,128,0.74)' : 'rgba(250,204,21,0.74)'));
       c.beginPath(); c.moveTo(poly.pts[0].x, poly.pts[0].y);
-      for (let j = 1; j < poly.pts.length; j++) c.lineTo(poly.pts[j].x, poly.pts[j].y);
+      const maxDist = m.type === 'intercept' ? clamp(Number(m.interceptFrac) || 0.45, 0.15, 0.85) * poly.total : poly.total;
+      let acc = 0;
+      for (let j = 1; j < poly.pts.length; j++) {
+        const seg = Math.hypot(poly.pts[j].x - poly.pts[j - 1].x, poly.pts[j].y - poly.pts[j - 1].y);
+        if (acc + seg >= maxDist) {
+          const p = samplePolyline(poly, maxDist);
+          c.lineTo(p.x, p.y);
+          break;
+        }
+        c.lineTo(poly.pts[j].x, poly.pts[j].y);
+        acc += seg;
+      }
       c.stroke(); c.restore();
     }
+    // Linha vermelha pulsante conectando o invasor ao Castelo do jogador
+    if (state.invasion) {
+      const im = getInvasionMotion(state.invasion, now);
+      if (im && im.poly && im.phase !== 'defending') {
+        const pulse = 0.52 + Math.sin(simTime * 7.5) * 0.28;
+        c.save(); c.lineCap = 'round'; c.lineJoin = 'round';
+        c.strokeStyle = 'rgba(239,68,68,' + (pulse * 0.42).toFixed(2) + ')';
+        c.lineWidth = 10;
+        c.beginPath(); c.moveTo(im.poly.pts[0].x, im.poly.pts[0].y);
+        for (let j = 1; j < im.poly.pts.length; j++) c.lineTo(im.poly.pts[j].x, im.poly.pts[j].y);
+        c.stroke();
+        c.setLineDash([14, 10]); c.lineDashOffset = -simTime * 54;
+        c.strokeStyle = 'rgba(254,202,202,' + pulse.toFixed(2) + ')';
+        c.lineWidth = 3.8;
+        c.stroke();
+        c.restore();
+      }
+    }
+  }
+
+  function drawBotCastle(c, bot, march, info, now) {
+    const x = bot.x, y = bot.y, lv = getSpotLevel(bot);
+    const isAlly = bot.relation === 'ally';
+    const hitF = spotFlash[bot.id] > 0;
+    const cdLeft = getBotCooldownLeft(bot.id, now);
+    const onCd = !march && cdLeft > 0;
+    const wallMain = isAlly ? '#cbd5e1' : '#334155';
+    const wallDark = isAlly ? '#64748b' : '#1e293b';
+    const roofLit = isAlly ? '#2563eb' : (bot.bannerCol || '#b91c1c');
+    const roofDark = isAlly ? '#1e3a8a' : '#3b0764';
+
+    c.save();
+    if (onCd && !isAlly) c.globalAlpha = 0.62;
+    castShadow(c, x + 6, y + 18, 56, 23, 0.38);
+    if (isAlly) glow(c, x, y + 2, 64, 'rgba(56,189,248,0.18)', 'rgba(56,189,248,0)');
+    else glow(c, x, y + 2, 62, 'rgba(190,24,93,0.16)', 'rgba(190,24,93,0)');
+
+    // Muralha externa 2.5D
+    c.fillStyle = hitF ? '#fef08a' : wallDark; c.strokeStyle = '#090d16'; c.lineWidth = 2.2;
+    rr(c, x - 40, y - 16, 80, 34, 5); c.fill(); c.stroke();
+    c.fillStyle = hitF ? '#fff7ed' : wallMain;
+    rr(c, x - 40, y - 28, 80, 19, 5); c.fill(); c.stroke();
+    // Portão
+    c.fillStyle = '#0f172a'; rr(c, x - 11, y - 4, 22, 20, 6); c.fill();
+    glow(c, x, y + 6, 16, isAlly ? 'rgba(250,204,21,0.36)' : 'rgba(244,63,94,0.32)', 'rgba(0,0,0,0)');
+
+    // 2 torres laterais
+    [x - 38, x + 38].forEach((tx, idx) => {
+      circ(c, tx, y - 20, 11.5, wallMain, '#090d16', 1.8);
+      polyPath(c, [[tx - 11, y - 22], [tx, y - 40], [tx, y - 18]], roofLit, '#090d16', 1.2);
+      polyPath(c, [[tx, y - 40], [tx + 11, y - 22], [tx, y - 18]], roofDark, '#090d16', 1.2);
+      drawBanner(c, tx, y - 40, 11, 13, bot.bannerCol, bot.trimCol, idx * 1.9 + 0.5);
+    });
+
+    // Keep central
+    c.fillStyle = hitF ? '#fef08a' : wallMain;
+    c.fillRect(x - 16, y - 40, 17, 30); c.strokeRect(x - 16, y - 40, 17, 30);
+    c.fillStyle = hitF ? '#fde68a' : wallDark;
+    c.fillRect(x + 1, y - 40, 15, 30); c.strokeRect(x + 1, y - 40, 15, 30);
+    polyPath(c, [[x - 21, y - 40], [x, y - 64], [x, y - 37]], roofLit, '#090d16', 1.6);
+    polyPath(c, [[x, y - 64], [x + 21, y - 40], [x, y - 37]], roofDark, '#090d16', 1.6);
+    drawBanner(c, x, y - 64, 19, 21, bot.bannerCol, bot.trimCol, 0.7);
+    c.restore();
+
+    if (march && info && info.phase === 'acting' && march.type === 'raid') {
+      const rt = combatRuntime[march.id];
+      if (rt) drawBar(c, x, y - 70, 74, 8.5, rt.enemyHp, '#ef4444', rt.enemyTrail);
+    }
+
+    const border = isAlly ? '#60a5fa' : (bot.trimCol || '#f43f5e');
+    const bg = isAlly ? 'rgba(12,28,58,0.92)' : 'rgba(42,10,32,0.92)';
+    const txt = isAlly ? '#dbeafe' : '#fce7f3';
+    const lblY = y + 36;
+    if (onCd) {
+      drawLabelPill(c, x, lblY, (isAlly ? '🤝 ' : '🛡️ ') + formatDuration(cdLeft / 1000), '#94a3b8', 'rgba(15,23,42,0.86)', '#cbd5e1', true);
+    } else if (march && info) {
+      const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? (march.type === 'aid' ? 'Reforço' : 'Cerco') : 'Volta');
+      drawLabelPill(c, x, lblY, ph + ' ' + formatDuration(info.remSec), border, bg, txt, true);
+    } else {
+      drawLabelPill(c, x, lblY, '[' + bot.tag + '] ' + bot.short + ' Nv.' + lv, border, bg, txt, true);
+    }
+  }
+
+  function drawBotPatrol(c, bot, now) {
+    const bs = state && state.botState && state.botState[bot.id];
+    if (!bs || !bs.patrol) return;
+    const info = getBotPatrolMotion(bot, bs.patrol, now);
+    if (!info) return;
+    const bob = info.phase === 'acting' ? Math.sin(simTime * 6) * 2 : Math.abs(Math.sin(info.dist * 0.22)) * -2.6;
+    c.save(); c.translate(info.x, info.y);
+    ell(c, 1, 7, 13, 4.5, 'rgba(0,0,0,0.34)');
+    c.save(); c.scale(info.dir < 0 ? -1 : 1, 1);
+    // Pequena dupla de batedores/cavalaria do bot (leve p/ manter 60 FPS)
+    [-6, 6].forEach((ox, idx) => {
+      const oy = idx === 0 ? -1 : 1;
+      const b = oy + (idx === 0 ? bob : -bob * 0.6);
+      c.fillStyle = bot.bannerCol; c.strokeStyle = '#0f172a'; c.lineWidth = 1.1;
+      c.fillRect(ox - 3, b - 7, 6, 8); c.strokeRect(ox - 3, b - 7, 6, 8);
+      circ(c, ox, b - 10, 3.2, '#e2e8f0', '#0f172a', 0.9);
+      if (idx === 0) drawBanner(c, ox - 2, b - 11, 9, 12, bot.bannerCol, bot.trimCol, idx + 0.5);
+    });
+    c.restore();
+    if (info.phase === 'acting') glow(c, 0, -4, 15, bot.relation === 'ally' ? 'rgba(96,165,250,0.45)' : 'rgba(244,63,94,0.45)', 'rgba(0,0,0,0)');
+    c.restore();
+  }
+
+  function drawInvader(c, now) {
+    const inv = state && state.invasion;
+    if (!inv) return;
+    const im = getInvasionMotion(inv, now);
+    if (!im) return;
+    const pulse = 0.45 + Math.sin(simTime * 8) * 0.25;
+    c.save(); c.translate(im.x, im.y);
+    // Aura vermelha de ameaça no chão
+    glow(c, 0, 4, 34, 'rgba(239,68,68,' + (pulse * 0.55).toFixed(2) + ')', 'rgba(239,68,68,0)');
+    castShadow(c, 2, 10, 22, 8, 0.45);
+    c.save(); c.scale(im.dir < 0 ? -1 : 1, 1);
+    const bob = Math.abs(Math.sin(simTime * 11)) * -3;
+    if (inv.isBeast) {
+      // Fera Alfa invasora compacta
+      const fur = inv.archetype === 'beast_scorpion' ? '#b45309' : (inv.archetype === 'beast_lion' ? '#dc2626' : '#475569');
+      ell(c, 0, bob, 16, 9, fur, -0.05);
+      c.strokeStyle = '#0f172a'; c.lineWidth = 1.6; c.stroke();
+      circ(c, 11, bob - 5, 7, inv.archetype === 'beast_lion' ? '#991b1b' : fur, '#0f172a', 1.4);
+      circ(c, 14, bob - 6, 2.2, '#facc15');
+    } else {
+      // Grupo de Saqueadores invasores
+      [-9, 2, 11].forEach((ox, idx) => {
+        const b = bob * (idx % 2 === 0 ? 1 : 0.7);
+        c.fillStyle = '#7f1d1d'; c.strokeStyle = '#090d16'; c.lineWidth = 1.1;
+        c.fillRect(ox - 4, b - 10, 8, 11); c.strokeRect(ox - 4, b - 10, 8, 11);
+        circ(c, ox, b - 14, 4.2, '#cbd5e1', '#090d16', 1);
+        if (idx === 0) drawBanner(c, ox - 2, b - 16, 12, 16, '#dc2626', '#fde047', 1.3);
+      });
+    }
+    c.restore();
+
+    if (im.phase === 'fighting') {
+      const m = inv.interceptMarchId ? state.marches.find((x) => x.id === inv.interceptMarchId) : null;
+      const rt = m && combatRuntime[m.id];
+      if (rt) drawBar(c, 0, -34, 52, 7, rt.enemyHp, '#ef4444', rt.enemyTrail);
+    } else if (im.phase === 'defending') {
+      const hpRatio = clamp((inv.fightEndsAt - now) / INVASION_FIGHT_MS, 0, 1);
+      drawBar(c, 0, -36, 56, 7.5, hpRatio, '#ef4444');
+    }
+    drawLabelPill(c, 0, 26, '⚠️ ' + (im.phase === 'marching' ? formatDuration(im.remSec) : (im.phase === 'fighting' ? 'Combate!' : 'Portão!')), '#ef4444', 'rgba(69,10,10,0.94)', '#fecaca', true);
+    c.restore();
   }
 
   function drawLabelPill(c, x, y, text, border, bg, textColor, small) {
@@ -2461,11 +3162,19 @@
     drawActiveTrails(ctx, now);
     drawCastle(ctx);
     for (let i = 0; i < SPOTS.length; i++) {
-      const s = SPOTS[i], m = findMarchForSpot(s.id), info = m ? getMarchMotion(m, now) : null;
+      const s = SPOTS[i];
+      let m = findMarchForSpot(s.id);
+      if (m && m.type === 'intercept') m = null;
+      const info = m ? getMarchMotion(m, now) : null;
       if (s.kind === 'resource') drawResourceSpot(ctx, s, m, info, now);
+      else if (s.kind === 'bot') drawBotCastle(ctx, s, m, info, now);
       else drawEnemySpot(ctx, s, m, info, now);
     }
     drawTrees(ctx);
+    for (let i = 0; i < SPOTS.length; i++) {
+      if (SPOTS[i].kind === 'bot') drawBotPatrol(ctx, SPOTS[i], now);
+    }
+    drawInvader(ctx, now);
     for (let i = 0; i < state.marches.length; i++) {
       const m = state.marches[i], info = getMarchMotion(m, now);
       if (info.phase !== 'ready') drawSquad(ctx, m, info);
@@ -2580,6 +3289,14 @@
       '.ts-we-hbtn:active { transform: scale(0.95); }',
       '.ts-we-hbtn.green { background: linear-gradient(180deg,#4ade80,#16a34a); border-color: #bbf7d0; color: #052e16; }',
       '#' + CONTROLS_ID + ' { position: absolute; top: 46px; right: 7px; z-index: 25; display: flex; flex-direction: column; gap: 5px; }',
+      '#' + INV_ALERT_ID + ' { position: absolute; top: 41px; left: 7px; right: 7px; z-index: 28; display: none; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 9px; background: linear-gradient(90deg, rgba(127,29,29,0.95), rgba(69,10,10,0.95)); border: 1.5px solid #f87171; color: #fee2e2; font: 800 10px/1.15 "Inter", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(239,68,68,0.45); animation: tsWeInvPulse 1.4s ease-in-out infinite; }',
+      '@keyframes tsWeInvPulse { 0%,100% { border-color: #f87171; } 50% { border-color: #fde047; } }',
+      '.ts-we-inv-txt { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }',
+      '.ts-we-inv-btn { flex-shrink: 0; border: 1px solid #fecaca; border-radius: 7px; padding: 4px 9px; background: #dc2626; color: #fff; font: 800 9.6px/1 system-ui, sans-serif; cursor: pointer; }',
+      '.ts-we-inv-btn:active { transform: scale(0.95); }',
+      '#' + STAGE_ID + '.ts-we-inv-on #' + TRACKER_ID + ' { top: 76px; }',
+      '#' + STAGE_ID + '.ts-we-inv-on #' + CONTROLS_ID + ' { top: 78px; }',
+      '.ts-we-cbtn.warn { background: rgba(127,29,29,0.92); border-color: #f87171; color: #fef08a; font-size: 13px; }',
       '#' + TRACKER_ID + ' { position: absolute; top: 44px; left: 7px; z-index: 25; width: 152px; max-width: calc(55% - 18px); display: none; flex-direction: column; gap: 4px; pointer-events: none; font-family: "Inter", system-ui, sans-serif; }',
       '.ts-we-tr-head { align-self: flex-start; padding: 3px 8px; border-radius: 999px; background: rgba(10,16,28,0.88); border: 1px solid rgba(217,178,74,0.58); color: #fde68a; font: 800 9.6px/1 system-ui, sans-serif; letter-spacing: 0.02em; box-shadow: 0 3px 8px rgba(0,0,0,0.45); }',
       '.ts-we-tr-item { pointer-events: auto; width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 5px 7px; border-radius: 9px; text-align: left; cursor: pointer; background: rgba(10,16,28,0.9); backdrop-filter: blur(5px); border: 1px solid rgba(217,178,74,0.52); color: #f8fafc; box-shadow: 0 4px 12px rgba(0,0,0,0.52); }',
@@ -2730,10 +3447,49 @@
   }
 
   function getMarchStatusLabel(m, phase) {
-    if (phase === 'outbound') return 'Indo';
-    if (phase === 'acting') return m.type === 'raid' ? 'Caçando' : 'Coletando';
+    if (phase === 'outbound') return m.type === 'intercept' ? 'Intercept.' : (m.type === 'aid' ? 'Reforço' : 'Indo');
+    if (phase === 'acting') return m.type === 'aid' ? 'Ajudando' : ((m.type === 'raid' || m.type === 'intercept') ? 'Caçando' : 'Coletando');
     if (phase === 'returning') return 'Retornando';
     return 'Pronto';
+  }
+
+  function syncInvasionAlert(now, force) {
+    if (!invAlertEl || !state) return;
+    const inv = state.invasion;
+    if (!inv) {
+      if (lastInvAlertSig !== 'off') {
+        lastInvAlertSig = 'off';
+        invAlertEl.style.display = 'none';
+        invAlertEl.innerHTML = '';
+        if (stageEl && stageEl.classList) stageEl.classList.remove('ts-we-inv-on');
+      }
+      return;
+    }
+    const t = Number.isFinite(now) ? now : Date.now();
+    const im = getInvasionMotion(inv, t);
+    const remStr = formatDuration(im ? im.remSec : 0);
+    const msg = inv.status === 'marching'
+      ? ('⚠️ Invasão ao Castelo! Chegada em ' + remStr)
+      : (inv.status === 'intercepted' ? '⚔️ Interceptação em combate!' : '🏰 Defesa nos portões!');
+    const sig = inv.id + '|' + inv.status + '|' + msg;
+    if (!force && sig === lastInvAlertSig) return;
+    lastInvAlertSig = sig;
+    if (stageEl && stageEl.classList) stageEl.classList.add('ts-we-inv-on');
+    invAlertEl.style.display = 'flex';
+    invAlertEl.innerHTML =
+      '<span class="ts-we-inv-txt">' + esc(msg) + '</span>' +
+      '<button type="button" class="ts-we-inv-btn" id="ts-we-inv-see">Ver</button>';
+    const seeBtn = invAlertEl.querySelector('#ts-we-inv-see');
+    if (seeBtn) {
+      seeBtn.addEventListener('click', () => {
+        unlockAudio();
+        const curInv = state.invasion;
+        if (!curInv) return;
+        const curIm = getInvasionMotion(curInv, Date.now());
+        if (curIm) focusOnWorld(curIm.x, curIm.y, 0.96);
+        if (curInv.status === 'marching') openInvasionModal();
+      });
+    }
   }
 
   function syncTracker(now, force) {
@@ -2808,7 +3564,8 @@
     const uy = dy / len;
     const minX = 64;
     const maxX = Math.max(minX + 10, viewW - 64);
-    const minY = 66;
+    const invOn = !!(state && state.invasion);
+    const minY = invOn ? 88 : 66;
     const maxY = Math.max(minY + 10, viewH - 28);
     let t = Infinity;
     if (ux > 0.0001) t = Math.min(t, (maxX - cx) / ux);
@@ -2819,8 +3576,8 @@
     let px = Math.round(clamp(cx + ux * t, minX, maxX));
     let py = Math.round(clamp(cy + uy * t, minY, maxY));
     // Evitar colidir com os controles de zoom (topo direito) ou rastreador (topo esquerdo)
-    if (px > viewW - 104 && py < 168) py = 172;
-    if (state && state.marches && state.marches.length > 0 && px < 190 && py < 176) py = Math.min(maxY, 180);
+    if (px > viewW - 104 && py < (invOn ? 202 : 168)) py = Math.min(maxY, invOn ? 206 : 172);
+    if (state && state.marches && state.marches.length > 0 && px < 190 && py < (invOn ? 210 : 176)) py = Math.min(maxY, invOn ? 214 : 180);
 
     const angDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
     const distKm = Math.max(1, Math.round(Math.hypot(CASTLE_POS.x - cam.x, CASTLE_POS.y - cam.y) / 18));
@@ -2877,7 +3634,11 @@
       if (tap) {
         cam.vx = 0; cam.vy = 0;
         const wp = screenToWorld(e.clientX, e.clientY), hit = hitTestWorld(wp.x, wp.y);
-        if (hit) { if (hit.kind === 'spot') openSpotModal(hit.spot.id); else if (hit.kind === 'castle') openCastleModal(); }
+        if (hit) {
+          if (hit.kind === 'invasion') openInvasionModal();
+          else if (hit.kind === 'spot') openSpotModal(hit.spot.id);
+          else if (hit.kind === 'castle') openCastleModal();
+        }
       }
     };
     canvasEl.addEventListener('pointerup', onUp);
@@ -2895,6 +3656,7 @@
       stageEl = document.createElement('div'); stageEl.id = STAGE_ID;
       canvasEl = document.createElement('canvas'); canvasEl.id = CANVAS_ID; canvasEl.setAttribute('aria-label', 'Mapa 2D Interativo do Mundo');
       hudEl = document.createElement('div'); hudEl.id = HUD_ID;
+      invAlertEl = document.createElement('div'); invAlertEl.id = INV_ALERT_ID;
       trackerEl = document.createElement('div'); trackerEl.id = TRACKER_ID;
       arrowEl = document.createElement('button'); arrowEl.type = 'button'; arrowEl.id = ARROW_ID;
       arrowEl.setAttribute('aria-label', 'Voltar ao Castelo');
@@ -2904,14 +3666,17 @@
       controlsEl.innerHTML =
         '<button type="button" class="ts-we-cbtn" id="ts-we-zoom-in" aria-label="Aproximar zoom">+</button>' +
         '<button type="button" class="ts-we-cbtn" id="ts-we-zoom-out" aria-label="Afastar zoom">−</button>' +
-        '<button type="button" class="ts-we-cbtn" id="ts-we-center" aria-label="Centralizar no Castelo" title="Centralizar no Castelo">⌂</button>';
-      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); frameEl.appendChild(stageEl);
+        '<button type="button" class="ts-we-cbtn" id="ts-we-center" aria-label="Centralizar no Castelo" title="Centralizar no Castelo">⌂</button>' +
+        '<button type="button" class="ts-we-cbtn warn" id="ts-we-provoke" aria-label="Provocar Invasão" title="Provocar Invasão">⚔️</button>';
+      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(invAlertEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); frameEl.appendChild(stageEl);
       ctx = canvasEl.getContext('2d'); bindCanvasInputs();
       controlsEl.querySelector('#ts-we-zoom-in').addEventListener('click', () => zoomBy(1.25));
       controlsEl.querySelector('#ts-we-zoom-out').addEventListener('click', () => zoomBy(0.8));
       controlsEl.querySelector('#ts-we-center').addEventListener('click', () => centerOnCastle(true));
+      controlsEl.querySelector('#ts-we-provoke').addEventListener('click', () => { unlockAudio(); triggerInvasion(true); });
     } else {
       canvasEl = document.getElementById(CANVAS_ID); hudEl = document.getElementById(HUD_ID);
+      invAlertEl = document.getElementById(INV_ALERT_ID);
       trackerEl = document.getElementById(TRACKER_ID); arrowEl = document.getElementById(ARROW_ID);
       controlsEl = document.getElementById(CONTROLS_ID);
       if (canvasEl && !ctx) ctx = canvasEl.getContext('2d');
@@ -2922,11 +3687,11 @@
       overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) closeModal(); });
       document.body.appendChild(overlayEl);
     }
-    resizeCanvas(); syncHud(true); updateCastleArrow(); return true;
+    resizeCanvas(); syncHud(true); syncInvasionAlert(Date.now(), true); updateCastleArrow(); return true;
   }
 
   function getSpotEnemyPower(spot) {
-    if (!spot || spot.kind !== 'monster') return 0;
+    if (!spot || !isAttackableSpot(spot)) return 0;
     const lv = getSpotLevel(spot);
     return Math.round(spot.power * (1 + (lv - spot.level) * 0.14));
   }
@@ -2997,11 +3762,12 @@
     draft.pickerSlot = -1;
   }
 
-  function refreshPrepReadouts(spot) {
+  function refreshPrepReadouts(spot, opts) {
     if (!overlayEl || !spot) return;
+    const mode = (opts && opts.mode) || (isAllyBot(spot) ? 'aid' : (isAttackableSpot(spot) ? 'raid' : 'gather'));
     const now = Date.now();
     const energy = syncEnergy(now);
-    const energyCost = getEnergyCost(spot);
+    const energyCost = (opts && Number.isFinite(opts.energyCost)) ? opts.energyCost : getEnergyCost(spot);
     const free = clampDraftToFree();
     const stats = computeMarchStats(draft.troops, draft.heroes, spot);
 
@@ -3029,8 +3795,8 @@
 
     const tacEl = overlayEl.querySelector('#ts-we-tactical');
     if (tacEl) {
-      if (spot.kind === 'monster') {
-        const ePow = getSpotEnemyPower(spot);
+      if (mode === 'raid' || mode === 'intercept') {
+        const ePow = (opts && Number.isFinite(opts.enemyPow)) ? opts.enemyPow : getSpotEnemyPower(spot);
         if (stats.count <= 0) {
           tacEl.className = 'ts-we-tactical lose';
           tacEl.innerHTML = '<span>⚪ Selecione tropas</span><span>0 vs ' + formatNum(ePow) + '</span>';
@@ -3039,6 +3805,10 @@
           tacEl.className = 'ts-we-tactical ' + b.cls;
           tacEl.innerHTML = '<span>' + b.icon + ' ' + esc(b.label) + '</span><span>' + formatNum(stats.power) + ' vs ' + formatNum(ePow) + '</span>';
         }
+      } else if (mode === 'aid') {
+        const reward = Math.round((spot.helpGold || 50) * getLiveOpsMult('saque_dobro'));
+        tacEl.className = 'ts-we-tactical ' + (stats.count > 0 ? 'gather' : 'lose');
+        tacEl.innerHTML = '<span>🤝 Reforço Aliado</span><span>🪙 +' + formatNum(reward) + ' Ouro</span>';
       } else {
         const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
         const stock = getSpotStock(spot);
@@ -3052,8 +3822,9 @@
     const metPow = overlayEl.querySelector('#ts-we-met-power');
     const metTrv = overlayEl.querySelector('#ts-we-met-travel');
     const metCar = overlayEl.querySelector('#ts-we-met-carry');
+    const trvMs = mode === 'intercept' ? Math.max(2000, Math.round(stats.travelMs * 0.45)) : (mode === 'aid' ? Math.max(2400, Math.round(stats.travelMs * 0.85)) : stats.travelMs);
     if (metPow) metPow.textContent = '⚔️ ' + formatNum(stats.power);
-    if (metTrv) metTrv.textContent = '⏱️ ' + formatClockHMS(stats.travelMs / 1000);
+    if (metTrv) metTrv.textContent = '⏱️ ' + formatClockHMS(trvMs / 1000);
     if (metCar) metCar.textContent = '🎒 ' + formatNum(stats.carryCap);
 
     const eEl = overlayEl.querySelector('#ts-we-m-energy');
@@ -3073,7 +3844,9 @@
       if (fullMarches) marchBtn.textContent = 'Limite de Marchas (2/2)';
       else if (noEnergy) marchBtn.textContent = 'Energia Insuficiente (' + energy + '/' + energyCost + ')';
       else if (noTroops) marchBtn.textContent = 'Selecione ao menos 1 tropa';
-      else marchBtn.textContent = (spot.kind === 'monster' ? '⚔️ Marchar (⚡-' : '🚩 Marchar (⚡-') + energyCost + ')';
+      else if (mode === 'intercept') marchBtn.textContent = '⚔️ Interceptar (⚡-' + energyCost + ')';
+      else if (mode === 'aid') marchBtn.textContent = '🤝 Enviar Reforço (⚡-' + energyCost + ')';
+      else marchBtn.textContent = (mode === 'raid' ? '⚔️ Marchar (⚡-' : '🚩 Marchar (⚡-') + energyCost + ')';
     }
   }
 
@@ -3083,6 +3856,14 @@
     initDraftHeroes();
     applyTroopPreset('balanced');
     activeModal = { kind: 'spot', spotId: spot.id, step: 'card' };
+    renderModal(); if (overlayEl) overlayEl.style.display = 'flex';
+  }
+  function openInvasionModal() {
+    if (!state.invasion) { showToast('Nenhuma invasão ativa no momento.', 'err'); return; }
+    syncEnergy(Date.now());
+    initDraftHeroes();
+    applyTroopPreset('max');
+    activeModal = { kind: 'invasion', step: 'card' };
     renderModal(); if (overlayEl) overlayEl.style.display = 'flex';
   }
   function openCastleModal() {
@@ -3102,64 +3883,118 @@
     if (activeModal.kind === 'castle') {
       const pending = totalPendingLoot(), summary = formatLootSummary(state.pendingLoot);
       const free = getFreeTroopsByType();
+      const wallLv = getWallLevel();
+      const garPow = getGarrisonDefensePower();
       overlayEl.innerHTML =
         '<div class="ts-we-modal"><div class="ts-we-mhead"><h3>🏰 Seu Castelo</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
         '<div class="ts-we-mbody"><div class="ts-we-statbox">' +
         '<div class="ts-we-stat"><span>Tropas Livres</span><strong>' + formatNum(getAvailableGuards()) + ' / ' + formatNum(getTotalTroops()) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Energia</span><strong>⚡ <span id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</span></strong></div>' +
-        '<div class="ts-we-stat"><span>Poder de Ataque</span><strong>' + formatNum(getPlayerAttackPower()) + '</strong></div>' +
-        '<div class="ts-we-stat"><span>Regeneração</span><strong id="ts-we-m-regen">' + esc(regenLabel) + '</strong></div>' +
-        '<div class="ts-we-stat"><span>Coletas Feitas</span><strong>' + formatNum(state.stats.gathers) + '</strong></div>' +
-        '<div class="ts-we-stat"><span>Vitórias</span><strong>' + formatNum(state.stats.raidsWon) + '</strong></div></div>' +
-        '<p class="ts-we-note">Disponível: 🛡️ ' + formatNum(free.infantry) + ' Inf • 🏹 ' + formatNum(free.archers) + ' Arq • 🐎 ' + formatNum(free.cavalry) + ' Cav</p>' +
-        (pending > 0 ? '<p class="ts-we-note good">Saque pendente: <strong>' + esc(summary) + '</strong></p><button type="button" class="ts-we-btn green" id="ts-we-mapply">Aplicar Saque no Reino</button>' : '<p class="ts-we-note">Arraste o mapa para explorar, faça pinça para zoom e toque nos nós para coletar ou atacar.</p>') +
+        '<div class="ts-we-stat"><span>Defesa (Muralha Nv.' + wallLv + ')</span><strong style="color:#93c5fd;">🛡️ ' + formatNum(garPow) + '</strong></div>' +
+        '<div class="ts-we-stat"><span>Poder de Ataque</span><strong>⚔️ ' + formatNum(getPlayerAttackPower()) + '</strong></div>' +
+        '<div class="ts-we-stat"><span>Invasões Repelidas</span><strong>' + formatNum(state.stats.invasionsDefended) + '</strong></div>' +
+        '<div class="ts-we-stat"><span>Aliados Ajudados</span><strong>' + formatNum(state.stats.botsHelped) + '</strong></div></div>' +
+        '<p class="ts-we-note">Disponível: 🛡️ ' + formatNum(free.infantry) + ' Inf • 🏹 ' + formatNum(free.archers) + ' Arq • 🐎 ' + formatNum(free.cavalry) + ' Cav • Regen: <strong id="ts-we-m-regen">' + esc(regenLabel) + '</strong></p>' +
+        (pending > 0 ? '<p class="ts-we-note good">Saque pendente: <strong>' + esc(summary) + '</strong></p><button type="button" class="ts-we-btn green" id="ts-we-mapply">Aplicar Saque no Reino</button>' : '<p class="ts-we-note">Defenda invasões automaticamente com a guarnição + Muralha ou intercepte na estrada com a Carruagem.</p>') +
+        '<button type="button" class="ts-we-btn red" id="ts-we-minvade"' + (state.invasion ? ' disabled' : '') + '>' + (state.invasion ? '⚠️ Invasão em Andamento' : '⚔️ Provocar Invasão (Testar)') + '</button>' +
         '<button type="button" class="ts-we-btn" id="ts-we-mcenter">Centralizar Câmera</button></div></div>';
       overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
       overlayEl.querySelector('#ts-we-mcenter').addEventListener('click', () => { centerOnCastle(true); closeModal(); });
       const ap = overlayEl.querySelector('#ts-we-mapply');
       if (ap) ap.addEventListener('click', () => { commitPendingLootToKingdom(); closeModal(); });
+      const pv = overlayEl.querySelector('#ts-we-minvade');
+      if (pv) pv.addEventListener('click', () => { triggerInvasion(true); closeModal(); });
       return;
     }
 
-    const spot = getSpotById(activeModal.spotId); if (!spot) return;
-    const lv = getSpotLevel(spot), march = findMarchForSpot(spot.id), respawnAt = getSpotRespawnAt(spot.id), multSaque = getLiveOpsMult('saque_dobro');
-    if (march) {
+    const isInvModal = activeModal.kind === 'invasion';
+    const inv = isInvModal ? state.invasion : null;
+    if (isInvModal && !inv) { closeModal(); return; }
+
+    const spot = isInvModal ? (getSpotById(inv.sourceSpotId) || SPOTS[0]) : getSpotById(activeModal.spotId);
+    if (!spot) return;
+
+    const lv = isInvModal ? inv.level : getSpotLevel(spot);
+    const march = isInvModal ? (inv.interceptMarchId ? state.marches.find((x) => x.id === inv.interceptMarchId) : null) : findMarchForSpot(spot.id);
+    const respawnAt = isInvModal ? 0 : getSpotRespawnAt(spot.id);
+    const botCdLeft = (!isInvModal && spot.kind === 'bot') ? getBotCooldownLeft(spot.id, now) : 0;
+    const multSaque = getLiveOpsMult('saque_dobro');
+
+    if (march && !(isInvModal && inv.status !== 'marching' && inv.status !== 'intercepted')) {
       const info = getMarchMotion(march, now), isReady = march.type === 'gather' && info.phase === 'ready';
-      const label = info.phase === 'outbound' ? 'Marchando pelas estradas' : (info.phase === 'acting' ? (march.type === 'raid' ? 'Combate em andamento' : 'Coletando recursos') : (info.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
+      const label = info.phase === 'outbound'
+        ? (march.type === 'intercept' ? 'Correndo para interceptar' : (march.type === 'aid' ? 'Levando reforço aliado' : 'Marchando pelas estradas'))
+        : (info.phase === 'acting'
+          ? (march.type === 'aid' ? 'Entregando reforço' : ((march.type === 'raid' || march.type === 'intercept') ? 'Combate em andamento' : 'Coletando recursos'))
+          : (info.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
       const hNames = getHeroBonusSummary(march.heroes).names;
       overlayEl.innerHTML =
-        '<div class="ts-we-modal"><div class="ts-we-mhead"><h3>' + esc(spot.icon + ' ' + spot.name) + '</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
+        '<div class="ts-we-modal"><div class="ts-we-mhead"><h3>' + esc((isInvModal ? inv.icon : spot.icon) + ' ' + (isInvModal ? inv.name : spot.name)) + '</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
         '<div class="ts-we-mbody"><div class="ts-we-statbox">' +
         '<div class="ts-we-stat"><span>Fase Atual</span><strong id="ts-we-mphase">' + esc(label) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Restante</span><strong id="ts-we-mrem">' + formatDuration(info.remSec) + '</strong></div></div>' +
         (hNames.length ? '<p class="ts-we-note">Comandantes: <strong>' + esc(hNames.join(' & ')) + '</strong> • ' + formatNum(march.guards) + ' tropas</p>' : '') +
-        '<div class="ts-we-mbar"><div id="ts-we-mfill" class="ts-we-mfill ' + (march.type === 'raid' ? 'raid' : '') + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
+        '<div class="ts-we-mbar"><div id="ts-we-mfill" class="ts-we-mfill ' + ((march.type === 'raid' || march.type === 'intercept') ? 'raid' : '') + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
         (isReady ? '<button type="button" class="ts-we-btn green" id="ts-we-mcol">Recolher Saque</button>' : '<button type="button" class="ts-we-btn" id="ts-we-mclose2">Acompanhar no Mapa</button>') + '</div></div>';
       overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
       const c2 = overlayEl.querySelector('#ts-we-mclose2'); if (c2) c2.addEventListener('click', closeModal);
       const col = overlayEl.querySelector('#ts-we-mcol'); if (col) col.addEventListener('click', () => { collectReadyGather(march.id); closeModal(); });
       return;
     }
-    if (respawnAt > now) {
+
+    if (respawnAt > now || botCdLeft > 0) {
+      const waitMs = Math.max(respawnAt - now, botCdLeft);
+      const isAlly = isAllyBot(spot);
       overlayEl.innerHTML =
         '<div class="ts-we-modal"><div class="ts-we-mhead"><h3>' + esc(spot.icon + ' ' + spot.name) + '</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
-        '<div class="ts-we-mbody"><p class="ts-we-note">Em recuperação. Retorno em <strong id="ts-we-mresp">' + formatDuration((respawnAt - now) / 1000) + '</strong>.</p>' +
+        '<div class="ts-we-mbody"><p class="ts-we-note">' + (isAlly ? 'Aliado já reforçado recentemente. Nova ajuda em ' : 'Em recuperação / trégua. Retorno em ') + '<strong id="ts-we-mresp">' + formatDuration(waitMs / 1000) + '</strong>.</p>' +
         '<button type="button" class="ts-we-btn" id="ts-we-mclose2">Voltar ao Mapa</button></div></div>';
       overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
       overlayEl.querySelector('#ts-we-mclose2').addEventListener('click', closeModal);
       return;
     }
 
-    const energyCost = getEnergyCost(spot);
+    const mode = isInvModal ? 'intercept' : (isAllyBot(spot) ? 'aid' : (isAttackableSpot(spot) ? 'raid' : 'gather'));
+    const isRaid = mode === 'raid' || mode === 'intercept';
+    const energyCost = mode === 'intercept' ? 10 : getEnergyCost(spot);
     const avail = getAvailableGuards();
-    const isRaid = spot.kind === 'monster';
+    const prepOpts = { mode, energyCost, enemyPow: isInvModal ? inv.power : getSpotEnemyPower(spot) };
 
     // STEP 1: CARTÃO DE ALVO
     if (activeModal.step !== 'prep') {
       const baseTravelStr = formatClockHMS(routeTravelMs(spot.id, 1) / 1000);
       let statBoxes = '';
       let lootChips = '';
-      if (isRaid) {
+      let subText = '';
+      let cardTitle = isInvModal ? inv.name : spot.name;
+      let cardIcon = isInvModal ? inv.icon : spot.icon;
+      let prepLabel = '⚔️ Preparar Marcha';
+      let btnCls = isRaid ? 'red' : '';
+
+      if (mode === 'intercept') {
+        const im = getInvasionMotion(inv, now);
+        const garPow = getGarrisonDefensePower();
+        const bMeta = RES_LABELS[inv.rewardRes] || RES_LABELS.wood;
+        statBoxes =
+          '<div class="ts-we-stat"><span>Poder do Invasor</span><strong style="color:#fca5a5;">⚔️ ' + formatNum(inv.power) + '</strong></div>' +
+          '<div class="ts-we-stat"><span>Defesa Muralha Nv.' + getWallLevel() + '</span><strong style="color:#93c5fd;">🛡️ ' + formatNum(garPow) + '</strong></div>';
+        lootChips =
+          '<span class="ts-we-chip">🪙 +' + formatNum(inv.rewardGold) + ' Ouro</span>' +
+          '<span class="ts-we-chip">' + bMeta.icon + ' +' + formatNum(inv.rewardAmt) + ' ' + bMeta.name + '</span>';
+        subText = 'Chegada em ' + formatDuration(im ? im.remSec : 0) + ' • Intercepte na estrada ou defenda nos portões';
+        prepLabel = '⚔️ Interceptar com Carruagem';
+      } else if (mode === 'aid') {
+        const rewardGold = Math.round((spot.helpGold || 50) * multSaque);
+        statBoxes =
+          '<div class="ts-we-stat"><span>Relação</span><strong style="color:#93c5fd;">🤝 Aliado</strong></div>' +
+          '<div class="ts-we-stat"><span>Poder do Reino</span><strong style="color:#fde047;">🛡️ ' + formatNum(spot.power) + '</strong></div>';
+        lootChips =
+          '<span class="ts-we-chip">🪙 +' + formatNum(rewardGold) + ' Ouro</span>' +
+          (multSaque > 1 ? '<span class="ts-we-chip live">LiveOps ' + multSaque + 'x</span>' : '');
+        subText = 'Reino Aliado • Envie reforço para ganhar Ouro • Viagem ~' + baseTravelStr;
+        prepLabel = '🤝 Enviar Ajuda / Reforço';
+        btnCls = 'green';
+      } else if (mode === 'raid') {
         const ePow = getSpotEnemyPower(spot);
         const pPow = getPlayerAttackPower();
         const goldR = Math.round(spot.gold * (1 + (lv - spot.level) * 0.22) * multSaque);
@@ -3172,6 +4007,10 @@
           '<span class="ts-we-chip">🪙 +' + formatNum(goldR) + ' Ouro</span>' +
           '<span class="ts-we-chip">' + bMeta.icon + ' +' + formatNum(bonusR) + ' ' + bMeta.name + '</span>' +
           (multSaque > 1 ? '<span class="ts-we-chip live">LiveOps ' + multSaque + 'x</span>' : '');
+        subText = (isRivalBot(spot)
+          ? 'Castelo Rival • Atacar e saquear recursos'
+          : (spot.isBoss ? 'Chefe de Incursão • Combate Épico' : (spot.isBeast ? 'Fera Selvagem • Caça com saque rico' : (spot.isRaider ? 'Saqueadores • Bando hostil com Ouro e recursos' : 'Incursão PvE • Vitória rende Ouro e recursos')))) + ' • Viagem ~' + baseTravelStr;
+        if (isRivalBot(spot)) prepLabel = '⚔️ Atacar / Saquear';
       } else {
         const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
         const stock = getSpotStock(spot);
@@ -3181,32 +4020,34 @@
         lootChips =
           '<span class="ts-we-chip">' + meta.icon + ' até +' + formatNum(Math.round(stock * multSaque)) + ' ' + meta.name + '</span>' +
           (multSaque > 1 ? '<span class="ts-we-chip live">LiveOps ' + multSaque + 'x</span>' : '');
+        subText = 'Nó de Coleta • Envie tropas com bônus de carga • Viagem ~' + baseTravelStr;
       }
 
       const fullMarches = state.marches.length >= MAX_MARCHES;
       const noTroops = avail <= 0;
       const noEnergy = energy < energyCost;
-      const canPrep = !fullMarches && !noTroops && !noEnergy;
-      const prepText = fullMarches
-        ? 'Limite de Marchas (2/2)'
-        : (noTroops ? 'Sem Tropas Livres' : (noEnergy ? 'Energia Insuficiente (' + energy + '/' + energyCost + ')' : '⚔️ Preparar Marcha'));
+      const invBusy = mode === 'intercept' && inv.status !== 'marching';
+      const canPrep = !fullMarches && !noTroops && !noEnergy && !invBusy;
+      const prepText = invBusy
+        ? 'Invasor já em combate!'
+        : (fullMarches ? 'Limite de Marchas (2/2)' : (noTroops ? 'Sem Tropas Livres' : (noEnergy ? 'Energia Insuficiente (' + energy + '/' + energyCost + ')' : prepLabel)));
 
       overlayEl.innerHTML =
         '<div class="ts-we-modal">' +
-        '<div class="ts-we-mhead"><h3>' + esc(spot.icon + ' ' + spot.short) + '</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
+        '<div class="ts-we-mhead"><h3>' + esc(cardIcon + ' ' + (isInvModal ? 'Invasão' : spot.short)) + '</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
         '<div class="ts-we-mbody">' +
         '<div class="ts-we-tcard ' + (isRaid ? 'raid' : '') + '">' +
-        '<div class="ts-we-ticon">' + spot.icon + '</div>' +
+        '<div class="ts-we-ticon">' + cardIcon + '</div>' +
         '<div class="ts-we-tinfo">' +
-        '<div class="ts-we-tname">' + esc(spot.name) + ' <span class="ts-we-lvpill ' + (isRaid ? 'raid' : '') + '">Nv. ' + lv + '</span></div>' +
-        '<div class="ts-we-tsub">' + (isRaid ? (spot.isBoss ? 'Chefe de Incursão • Combate Épico' : (spot.isBeast ? 'Fera Selvagem • Caça com saque rico' : (spot.isRaider ? 'Saqueadores • Bando hostil com Ouro e recursos' : 'Incursão PvE • Vitória rende Ouro e recursos'))) : 'Nó de Coleta • Envie tropas com bônus de carga') + ' • Viagem ~' + baseTravelStr + '</div>' +
+        '<div class="ts-we-tname">' + esc(cardTitle) + ' <span class="ts-we-lvpill ' + (isRaid ? 'raid' : '') + '">Nv. ' + lv + '</span></div>' +
+        '<div class="ts-we-tsub"' + (mode === 'intercept' ? ' id="ts-we-inv-sub"' : '') + '>' + esc(subText) + '</div>' +
         '</div></div>' +
         '<div class="ts-we-statbox">' + statBoxes + '</div>' +
-        '<div class="ts-we-loot-box"><div class="ts-we-sec-lbl"><span>Saque Possível</span><span>' + (isRaid ? 'Ao vencer' : 'Por viagem') + '</span></div>' +
+        '<div class="ts-we-loot-box"><div class="ts-we-sec-lbl"><span>' + (mode === 'aid' ? 'Recompensa de Ajuda' : 'Saque Possível') + '</span><span>' + (mode === 'gather' ? 'Por viagem' : (mode === 'aid' ? 'Ao retornar' : 'Ao vencer')) + '</span></div>' +
         '<div class="ts-we-loot-row">' + lootChips + '</div></div>' +
         '<div class="ts-we-energy-row"><span>Custo de Energia: <strong>⚡ -' + energyCost + '</strong></span>' +
         '<span class="ts-we-energy-pill">Você: <strong id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</strong> (<span id="ts-we-m-regen">' + esc(regenLabel) + '</span>)</span></div>' +
-        '<button type="button" class="ts-we-btn ' + (isRaid ? 'red' : '') + '" id="ts-we-prep-btn" ' + (canPrep ? '' : 'disabled') + '>' + esc(prepText) + '</button>' +
+        '<button type="button" class="ts-we-btn ' + btnCls + '" id="ts-we-prep-btn" ' + (canPrep ? '' : 'disabled') + '>' + esc(prepText) + '</button>' +
         '</div></div>';
 
       overlayEl.querySelector('#ts-we-mclose').addEventListener('click', closeModal);
@@ -3268,12 +4109,12 @@
     }).join('');
 
     const stats = computeMarchStats(draft.troops, draft.heroes, spot);
-    const ePow = isRaid ? getSpotEnemyPower(spot) : 0;
+    const ePow = prepOpts.enemyPow;
 
     overlayEl.innerHTML =
       '<div class="ts-we-modal">' +
       '<div class="ts-we-mhead"><div class="ts-we-mhead-l"><button type="button" class="ts-we-back" id="ts-we-back">← Alvo</button>' +
-      '<h3>' + esc(spot.icon + ' ' + spot.short + ' • Nv.' + lv) + '</h3></div>' +
+      '<h3>' + esc((isInvModal ? inv.icon : spot.icon) + ' ' + (isInvModal ? 'Interceptar' : spot.short) + ' • Nv.' + lv) + '</h3></div>' +
       '<button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
       '<div class="ts-we-mbody">' +
       '<div class="ts-we-sec-lbl"><span>Comandantes (até 2)</span><span>⚡ <span id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</span></span></div>' +
@@ -3291,7 +4132,7 @@
       '<div class="ts-we-metric"><span>Viagem (Ida)</span><strong id="ts-we-met-travel">⏱️ ' + formatClockHMS(stats.travelMs / 1000) + '</strong></div>' +
       '<div class="ts-we-metric"><span>Carga Máx.</span><strong id="ts-we-met-carry">🎒 ' + formatNum(stats.carryCap) + '</strong></div>' +
       '</div>' +
-      (isRaid ? '<p class="ts-we-note">Inimigo: <strong>⚔️ ' + formatNum(ePow) + '</strong> • Energia: <strong>⚡ -' + energyCost + '</strong> (Bram aumenta também o bônus de saque).</p>' : '<p class="ts-we-note">Coleta: <strong>' + spot.durationSec + 's</strong> no local • Energia: <strong>⚡ -' + energyCost + '</strong> (Kael acelera ida/volta).</p>') +
+      (isRaid ? '<p class="ts-we-note">Inimigo: <strong>⚔️ ' + formatNum(ePow) + '</strong> • Energia: <strong>⚡ -' + energyCost + '</strong> (Carruagem do Faraó em velocidade real).</p>' : (mode === 'aid' ? '<p class="ts-we-note">Sem risco de derrota! Sua carruagem leva apoio e volta com Ouro aliado.</p>' : '<p class="ts-we-note">Coleta: <strong>' + spot.durationSec + 's</strong> no local • Energia: <strong>⚡ -' + energyCost + '</strong> (Kael acelera ida/volta).</p>')) +
       '<button type="button" class="ts-we-btn ' + (isRaid ? 'red' : 'green') + '" id="ts-we-march-btn">Marchar</button>' +
       '</div></div>';
 
@@ -3320,7 +4161,7 @@
     overlayEl.querySelectorAll('.ts-we-pbtn').forEach((btn) => {
       btn.addEventListener('click', () => {
         applyTroopPreset(btn.getAttribute('data-preset') || 'balanced');
-        refreshPrepReadouts(spot);
+        refreshPrepReadouts(spot, prepOpts);
       });
     });
 
@@ -3330,7 +4171,7 @@
         const freeNow = getFreeTroopsByType();
         draft.troops[k] = clamp(safeInt(inp.value, 0, 0), 0, freeNow[k]);
         draft.preset = 'custom';
-        refreshPrepReadouts(spot);
+        refreshPrepReadouts(spot, prepOpts);
       });
     });
 
@@ -3341,19 +4182,21 @@
         const freeNow = getFreeTroopsByType();
         draft.troops[k] = clamp((draft.troops[k] || 0) + delta, 0, freeNow[k]);
         draft.preset = 'custom';
-        refreshPrepReadouts(spot);
+        refreshPrepReadouts(spot, prepOpts);
       });
     });
 
     const mBtn = overlayEl.querySelector('#ts-we-march-btn');
     if (mBtn) {
       mBtn.addEventListener('click', () => {
-        if (isRaid) startRaid(spot.id, draft.troops, draft.heroes);
+        if (mode === 'intercept') startIntercept(draft.troops, draft.heroes);
+        else if (mode === 'aid') startAllyAid(spot.id, draft.troops, draft.heroes);
+        else if (mode === 'raid') startRaid(spot.id, draft.troops, draft.heroes);
         else startGather(spot.id, draft.troops, draft.heroes);
       });
     }
 
-    refreshPrepReadouts(spot);
+    refreshPrepReadouts(spot, prepOpts);
   }
 
   function handleWorldOpen() {
@@ -3401,13 +4244,17 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, open: handleWorldOpen, getState: () => state, closeModal,
+    __v5: true, __v6: true, __v7: true, __v8: true, open: handleWorldOpen, getState: () => state, closeModal,
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),
     exploreRegion, sfx: SFX,
     getEnergy: () => syncEnergy(Date.now()),
     getHeroes: () => HEROES.slice(),
     getFreeTroops: () => getFreeTroopsByType(),
     getSpots: () => SPOTS.slice(),
+    getBots: () => SPOTS.filter((s) => s.kind === 'bot'),
+    getGarrisonPower: getGarrisonDefensePower,
+    triggerInvasion,
+    openInvasion: openInvasionModal,
     focusWorld: focusOnWorld,
     getCamera: () => ({ x: cam.x, y: cam.y, zoom: cam.zoom }),
     updateArrow: updateCastleArrow,

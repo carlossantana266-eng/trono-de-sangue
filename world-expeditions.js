@@ -1793,6 +1793,11 @@
       if (left <= 10) state.respawns[spot.id] = Date.now() + 20000;
     }
     awardRpgXp(m.heroes, 18);
+    try {
+      if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.recordEvent === 'function') {
+        window.TDS_DAILY_MISSIONS.recordEvent('gather', 1);
+      }
+    } catch (_) {}
     recordRpgJournal({
       type: 'gather', spotId: m.spotId, spotName: m.spotName || (spot ? spot.short : 'Recurso'), icon: m.icon || '🌾',
       won: true, troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
@@ -1988,6 +1993,13 @@
     }
 
     const isBoss = !!(!isInt && !isCav && spot && spot.isBoss);
+    if (m.won && !isInt && !isCav && spot && spot.kind === 'monster') {
+      try {
+        if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.recordEvent === 'function') {
+          window.TDS_DAILY_MISSIONS.recordEvent('defeat_enemy', 1);
+        }
+      } catch (_) {}
+    }
     const xpGain = isCav ? (m.won ? 60 : 25) : (isBoss ? (m.won ? 85 : 45) : (m.won ? 45 : 20));
     awardRpgXp(m.heroes, xpGain);
     const lootObj = isCav
@@ -2348,6 +2360,11 @@
           if (left <= 10) state.respawns[spot.id] = now + 20000;
         }
         awardRpgXp(m.heroes, 18);
+        try {
+          if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.recordEvent === 'function') {
+            window.TDS_DAILY_MISSIONS.recordEvent('gather', 1);
+          }
+        } catch (_) {}
         recordRpgJournal({
           type: 'gather', spotId: m.spotId, spotName: m.spotName || (spot ? spot.short : 'Recurso'), icon: m.icon || '🌾',
           won: true, troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
@@ -6321,6 +6338,19 @@
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),
     exploreRegion, sfx: SFX,
     getEnergy: () => syncEnergy(Date.now()),
+    addEnergy: (amt) => {
+      const now = Date.now();
+      const cur = syncEnergy(now);
+      const n = Math.max(0, Math.round(Number(amt) || 0));
+      const next = Math.min(ENERGY_MAX, cur + n);
+      const added = Math.max(0, next - cur);
+      const overflow = Math.max(0, n - added);
+      state.energy = next;
+      state.energyUpdatedAt = next >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
+      saveState();
+      syncHud(true);
+      return { added, energy: next, overflow, max: ENERGY_MAX };
+    },
     getHeroes: () => HEROES.slice(),
     getFreeTroops: () => getFreeTroopsByType(),
     getMarchCap: getMarchTroopCap,

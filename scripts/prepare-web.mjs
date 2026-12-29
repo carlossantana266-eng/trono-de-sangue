@@ -20,6 +20,7 @@ const entries = [
   'ranking-global.js',
   'visual-juice.js',
   'world-rpg-systems.js',
+  'daily-missions.js',
   'world-expeditions.js',
   'online-client.js',
   'ui-hud-layout.js',

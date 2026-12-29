@@ -1251,13 +1251,15 @@
           '</div>' +
           (finished
             ? '<button type="button" class="ts-cs-btn green" id="ts-cs-b-claim">Resgatar +' + q.qty + ' ' + esc(q.name) + '</button>'
-            : '<button type="button" class="ts-cs-btn red" id="ts-cs-b-cancel">Cancelar Treino (100% reembolso)</button>') +
+            : '<button type="button" class="ts-cs-btn" id="ts-cs-b-sp">⚡ Acelerar Treino</button>' +
+              '<button type="button" class="ts-cs-btn red" id="ts-cs-b-cancel">Cancelar Treino (100% reembolso)</button>') +
           '<p class="ts-cs-note">As 3 filas (Infantaria, Arqueiros e Cavalaria) treinam simultaneamente!</p>' +
           (cat === 'infantry' ? '<button type="button" class="ts-cs-btn ghost" id="ts-cs-quartel-native">🏛️ Upgrade Quartel (Prédio nativo)</button>' : '') +
         '</div>';
       wireBarracksCommon();
       wireNativeQuartelBtn();
       const cl = cardEl.querySelector('#ts-cs-b-claim'); if (cl) cl.addEventListener('click', () => { claimTraining(cat); renderModal(); });
+      const bsp = cardEl.querySelector('#ts-cs-b-sp'); if (bsp) bsp.addEventListener('click', () => { if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.open === 'function') window.TDS_SPEEDUPS.open({ type: 'train', cat }); });
       const cn = cardEl.querySelector('#ts-cs-b-cancel'); if (cn) cn.addEventListener('click', () => { cancelTraining(cat); renderModal(); });
       return;
     }
@@ -1377,10 +1379,12 @@
           '</div>' +
           (finished
             ? '<button type="button" class="ts-cs-btn green" id="ts-cs-h-claim">Receber +' + q.total + ' Tropas Curadas</button>'
-            : '<button type="button" class="ts-cs-btn" id="ts-cs-h-inst">✨ Cura Instantânea (🪙 ' + instantGold + ' Ouro)</button>') +
+            : '<button type="button" class="ts-cs-btn green" id="ts-cs-h-sp">⚡ Acelerar Cura</button>' +
+              '<button type="button" class="ts-cs-btn" id="ts-cs-h-inst">✨ Cura Instantânea (🪙 ' + instantGold + ' Ouro)</button>') +
         '</div>';
       cardEl.querySelector('#ts-cs-x').addEventListener('click', closeModal);
       const cl = cardEl.querySelector('#ts-cs-h-claim'); if (cl) cl.addEventListener('click', () => { claimHealing(); renderModal(); });
+      const hsp = cardEl.querySelector('#ts-cs-h-sp'); if (hsp) hsp.addEventListener('click', () => { if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.open === 'function') window.TDS_SPEEDUPS.open({ type: 'heal' }); });
       const ins = cardEl.querySelector('#ts-cs-h-inst'); if (ins) ins.addEventListener('click', () => { if (finishHealingInstant()) renderModal(); });
       return;
     }
@@ -1451,7 +1455,8 @@
           '<div class="ts-cs-pbar" style="height:6px;"><div class="ts-cs-pfill" id="ts-cs-m-fill" style="width:' + pct.toFixed(1) + '%;"></div></div>' +
           (finished
             ? '<button type="button" class="ts-cs-btn green" id="ts-cs-s-claim">Concluir Pesquisa</button>'
-            : '<button type="button" class="ts-cs-btn red" id="ts-cs-s-cancel">Cancelar (100% reembolso)</button>') +
+            : '<button type="button" class="ts-cs-btn" id="ts-cs-s-sp">⚡ Acelerar Pesquisa</button>' +
+              '<button type="button" class="ts-cs-btn red" id="ts-cs-s-cancel">Cancelar (100% reembolso)</button>') +
         '</div>';
     }
 
@@ -1492,6 +1497,7 @@
       b.addEventListener('click', () => { activeModal.tab = b.getAttribute('data-s-tab'); renderModal(); });
     });
     const cl = cardEl.querySelector('#ts-cs-s-claim'); if (cl) cl.addEventListener('click', () => { claimScience(); renderModal(); });
+    const ssp = cardEl.querySelector('#ts-cs-s-sp'); if (ssp) ssp.addEventListener('click', () => { if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.open === 'function') window.TDS_SPEEDUPS.open({ type: 'research' }); });
     const cn = cardEl.querySelector('#ts-cs-s-cancel'); if (cn) cn.addEventListener('click', () => { cancelScience(); renderModal(); });
     cardEl.querySelectorAll('[data-s-go]').forEach((b) => {
       b.addEventListener('click', () => { const r = startScience(b.getAttribute('data-s-go')); if (r.ok) renderModal(); else showToast(r.msg, 'err'); });
@@ -1539,6 +1545,52 @@
     }
   }
 
+  function speedupTraining(cat, ms) {
+    const key = BARRACKS_DEFS[cat] ? cat : 'infantry';
+    const bState = state.barracks[key];
+    if (!bState || !bState.queue) return false;
+    const dec = Math.max(0, Math.round(Number(ms) || 0));
+    bState.queue.endsAt -= dec;
+    saveState();
+    if (Date.now() >= bState.queue.endsAt) {
+      claimTraining(key);
+    } else {
+      syncMapBubbles(true);
+    }
+    if (activeModal && activeModal.kind === 'barracks' && activeModal.cat === key) renderModal();
+    return true;
+  }
+
+  function speedupHealing(ms) {
+    const h = state.hospital;
+    if (!h || !h.queue) return false;
+    const dec = Math.max(0, Math.round(Number(ms) || 0));
+    h.queue.endsAt -= dec;
+    saveState();
+    if (Date.now() >= h.queue.endsAt) {
+      claimHealing();
+    } else {
+      syncMapBubbles(true);
+    }
+    if (activeModal && activeModal.kind === 'hospital') renderModal();
+    return true;
+  }
+
+  function speedupScience(ms) {
+    const s = state.science;
+    if (!s || !s.queue) return false;
+    const dec = Math.max(0, Math.round(Number(ms) || 0));
+    s.queue.endsAt -= dec;
+    saveState();
+    if (Date.now() >= s.queue.endsAt) {
+      claimScience();
+    } else {
+      syncMapBubbles(true);
+    }
+    if (activeModal && activeModal.kind === 'science') renderModal();
+    return true;
+  }
+
   function mount() {
     injectStyles();
     buildLayer();
@@ -1581,6 +1633,7 @@
   window.TDS_CITADEL_SYS = {
     __v1: true,
     __v2: true,
+    __v3: true,
     managedBarracks: true,
     getState: () => state,
     getBonuses,
@@ -1594,14 +1647,17 @@
     startTraining,
     claimTraining,
     cancelTraining,
+    speedupTraining,
     upgradeBarracks,
     upgradeHospital,
     startHealing,
     finishHealingInstant,
     claimHealing,
+    speedupHealing,
     startScience,
     claimScience,
     cancelScience,
+    speedupScience,
     syncToMainSave,
     openBarracks,
     openHospital,

@@ -24,6 +24,7 @@ const entries = [
   'ui-hud-layout.js',
   'citadel-live.js',
   'citadel-systems.js',
+  'speedups.js',
   'manifest.json',
   'sw.js',
   'privacidade.html',
@@ -40,6 +41,15 @@ for (const entry of entries) {
   const src = path.join(rootDir, entry);
   if (!fs.existsSync(src)) continue;
   fs.cpSync(src, path.join(outDir, entry), { recursive: true });
+}
+
+const worldSpritesSrc = path.join(rootDir, 'assets', 'world');
+const worldSpritesDst = path.join(outDir, 'assets', 'world');
+if (fs.existsSync(worldSpritesSrc)) {
+  fs.mkdirSync(worldSpritesDst, { recursive: true });
+  fs.cpSync(worldSpritesSrc, worldSpritesDst, { recursive: true });
+  const spriteCount = fs.readdirSync(worldSpritesDst).filter((f) => f.endsWith('.png')).length;
+  console.log(`www/assets/world/ preparado com ${spriteCount} sprites PNG.`);
 }
 
 console.log('www/ preparado com os arquivos do jogo.');

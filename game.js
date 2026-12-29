@@ -1488,6 +1488,13 @@
       el.className = 'game-toast';
       document.body.appendChild(el);
     }
+    try {
+      const topBar = document.getElementById('ts-hud-top-bar') || document.querySelector('.hud-top');
+      if (topBar && typeof topBar.getBoundingClientRect === 'function') {
+        const r = topBar.getBoundingClientRect();
+        if (r && r.bottom > 24) el.style.top = Math.round(r.bottom + 6) + 'px';
+      }
+    } catch (_) {}
     el.textContent = message;
     el.className = `game-toast ${type}`;
     requestAnimationFrame(() => el.classList.add('show'));

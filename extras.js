@@ -247,6 +247,19 @@
       el.id = 'ts-ex-toast';
       document.body.appendChild(el);
     }
+    try {
+      const ov = document.getElementById('ts-ex-overlay');
+      const modalOpen = !!(ov && ov.style.display === 'flex');
+      if (modalOpen) {
+        el.style.top = '14px';
+      } else {
+        const tb = document.getElementById('ts-hud-top-bar') || document.querySelector('.hud-top');
+        if (tb && typeof tb.getBoundingClientRect === 'function') {
+          const r = tb.getBoundingClientRect();
+          if (r && r.bottom > 20) el.style.top = Math.round(r.bottom + 6) + 'px';
+        }
+      }
+    } catch (_) {}
     el.textContent = msg;
     el.classList.add('show');
     clearTimeout(toastTimer);
@@ -487,7 +500,7 @@
       #ts-hero-msg { font-size: 11px; color: #9be39b; min-height: 15px; margin: 6px 0 2px; }
       .ts-float-reward { position: fixed; left: 50%; top: 52%; transform: translateX(-50%); z-index: 1000000; pointer-events: none; color: #ffe27a; font: 800 18px/1 system-ui, sans-serif; text-shadow: 0 2px 8px #000; animation: tsFloatUp 1.45s ease forwards; }
       @keyframes tsFloatUp { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.85); } 18% { opacity: 1; transform: translate(-50%, -18px) scale(1.06); } 100% { opacity: 0; transform: translate(-50%, -115px) scale(1); } }
-      #ts-ex-toast { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 1000001; background: #231a12; color: #f5d073; border: 1px solid #c9a24b; border-radius: 10px; padding: 9px 14px; font: 700 12px/1.3 system-ui, sans-serif; opacity: 0; pointer-events: none; transition: opacity .25s ease; box-shadow: 0 6px 18px rgba(0,0,0,.6); max-width: 88vw; text-align: center; }
+      #ts-ex-toast { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 120px); left: 50%; transform: translateX(-50%); z-index: 1000001; background: #231a12; color: #f5d073; border: 1px solid #c9a24b; border-radius: 999px; padding: 7px 14px; font: 700 11px/1.25 system-ui, sans-serif; opacity: 0; pointer-events: none; transition: opacity .25s ease; box-shadow: 0 6px 18px rgba(0,0,0,.6); width: max-content; max-width: min(92vw, 380px); text-align: center; }
       #ts-ex-toast.show { opacity: 1; }
     `;
     document.head.appendChild(css);

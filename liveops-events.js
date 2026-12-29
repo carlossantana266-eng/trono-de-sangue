@@ -626,15 +626,41 @@
   }
 
   // ===== Badge e Renderização =====
+  let lastLocalSig = '';
+
+  function getLocalStatus(nowMs) {
+    const t = Number.isFinite(nowMs) ? nowMs : Date.now();
+    let caravanActive = false;
+    let dailyClaimable = 0;
+    try {
+      if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.getCaravanState === 'function') {
+        caravanActive = !!window.TDS_WORLD_RPG.getCaravanState(t);
+      }
+    } catch (_) {}
+    try {
+      if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.getClaimableCount === 'function') {
+        dailyClaimable = Math.max(0, Math.floor(Number(window.TDS_DAILY_MISSIONS.getClaimableCount()) || 0));
+      }
+    } catch (_) {}
+    return {
+      caravanActive,
+      dailyClaimable,
+      localEventCount: caravanActive ? 1 : 0,
+      badgeBonus: (caravanActive ? 1 : 0) + dailyClaimable
+    };
+  }
+
   function refreshBadge() {
     if (!badgeEl) return;
     const active = getActiveEvents();
+    const local = getLocalStatus();
     const unclaimed = active.filter((e) => e.recompensa_ouro > 0 && !isClaimed(e.codigo)).length;
-    if (unclaimed > 0 || cache.pendingGold > 0) {
-      badgeEl.textContent = String(active.length || '+');
+    const total = active.length + local.badgeBonus;
+    if (unclaimed > 0 || cache.pendingGold > 0 || local.dailyClaimable > 0) {
+      badgeEl.textContent = String(total || '+');
       badgeEl.className = 'gift';
-    } else if (active.length > 0) {
-      badgeEl.textContent = String(active.length);
+    } else if (total > 0) {
+      badgeEl.textContent = String(total);
       badgeEl.className = 'live';
     } else {
       badgeEl.textContent = '0';
@@ -654,6 +680,9 @@
     if (!card || !overlay || overlay.style.display !== 'flex') return;
     const now = Date.now();
     const active = getActiveEvents(now);
+    const local = getLocalStatus(now);
+    const totalCount = active.length + local.badgeBonus;
+    lastLocalSig = (local.caravanActive ? '1' : '0') + '|' + local.dailyClaimable;
 
     const multByType = Object.create(null);
     active.forEach((ev) => {
@@ -667,7 +696,7 @@
     }).join('');
 
     let bodyHtml = '';
-    if (!active.length) {
+    if (!active.length && !local.caravanActive) {
       bodyHtml =
         '<div class="ts-lo-box"><div class="ts-lo-empty">' +
           'Nenhum evento temporário ativo no momento.<br/>Volte mais tarde ou toque em <strong>Atualizar</strong>.' +
@@ -675,7 +704,7 @@
             ? '<div style="margin-top:8px;font-size:10.5px;color:#fde68a;">Nota: nenhuma URL/chave pública (anon) do Supabase foi detectada no cliente ainda.</div>'
             : '') +
         '</div></div>';
-    } else {
+    } else if (active.length) {
       bodyHtml = active.map((ev) => {
         const claimed = isClaimed(ev.codigo);
         const rem = Math.max(0, ev.fimMs - now);
@@ -703,7 +732,7 @@
 
     card.innerHTML =
       '<div class="ts-lo-head">' +
-        '<h3>🎪 Eventos Temporários (' + active.length + ')</h3>' +
+        '<h3>🎪 Eventos Temporários (' + totalCount + ')</h3>' +
         '<button type="button" class="ts-lo-close" id="ts-lo-close" aria-label="Fechar">✕</button>' +
       '</div>' +
       '<div class="ts-lo-top">' +
@@ -730,13 +759,30 @@
     card.querySelectorAll('[data-lo-claim]').forEach((btn) => {
       btn.addEventListener('click', () => claimEventReward(btn.getAttribute('data-lo-claim')));
     });
+
+    try {
+      if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.refreshEventsCard === 'function') window.TDS_WORLD_RPG.refreshEventsCard();
+    } catch (_) {}
+    try {
+      if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.refreshEventsCard === 'function') window.TDS_DAILY_MISSIONS.refreshEventsCard();
+    } catch (_) {}
+  }
+
+  function refreshUi() {
+    refreshBadge();
+    if (!overlay || overlay.style.display !== 'flex' || !card) return;
+    const local = getLocalStatus(Date.now());
+    const sig = (local.caravanActive ? '1' : '0') + '|' + local.dailyClaimable;
+    if (sig !== lastLocalSig) render();
   }
 
   function updateTimersInPlace() {
     refreshBadge();
     if (!overlay || overlay.style.display !== 'flex' || !card) return;
     const now = Date.now();
-    let anyExpired = false;
+    const local = getLocalStatus(now);
+    const lSig = (local.caravanActive ? '1' : '0') + '|' + local.dailyClaimable;
+    let anyExpired = lSig !== lastLocalSig;
 
     const timers = card.querySelectorAll('[data-lo-timer]');
     for (let i = 0; i < timers.length; i++) {
@@ -819,7 +865,10 @@
   window.TDS_LIVEOPS = {
     getMultiplier,
     getActiveEvents: () => JSON.parse(JSON.stringify(getActiveEvents())),
+    getLocalStatus,
     isClaimed,
+    refreshBadge,
+    refreshUi,
     refresh: () => refreshEvents(false),
     open: openModal,
     close: closeModal,

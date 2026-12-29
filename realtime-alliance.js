@@ -983,8 +983,19 @@
     if (el) el.textContent = statusText();
   }
 
+  function getTotalActiveRallies() {
+    const remote = getOpenRallies().length;
+    let local = 0;
+    try {
+      if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.getActiveRallyCount === 'function') {
+        local = Math.max(0, Math.floor(Number(window.TDS_WORLD_RPG.getActiveRallyCount()) || 0));
+      }
+    } catch (_) {}
+    return remote + local;
+  }
+
   function refreshBadge() {
-    const count = getOpenRallies().length;
+    const count = getTotalActiveRallies();
     if (badgeEl) {
       badgeEl.textContent = String(count);
       badgeEl.className = count > 0 ? 'active' : '';
@@ -1244,6 +1255,7 @@
     openRallies: () => openModal('rallies'),
     close: closeModal,
     refresh: () => refreshAll(false),
+    refreshBadge,
     getState: () => JSON.parse(JSON.stringify(data)),
     getPlayerPower
   };

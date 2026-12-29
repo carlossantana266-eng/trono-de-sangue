@@ -160,14 +160,14 @@
     }
     try {
       const lo = document.getElementById('ts-lo-overlay');
-      const modalOpen = !!(lo && lo.style.display !== 'none');
+      const modalOpen = !!(lo && lo.style.display === 'flex');
       if (modalOpen) {
         el.style.top = '';
       } else {
-        const topHud = document.querySelector('.hud-top');
+        const topHud = document.getElementById('ts-hud-top-bar') || document.querySelector('.hud-top');
         if (topHud && typeof topHud.getBoundingClientRect === 'function') {
           const r = topHud.getBoundingClientRect();
-          if (r && r.bottom > 20) el.style.top = Math.round(r.bottom + 8) + 'px';
+          if (r && r.bottom > 20) el.style.top = Math.round(r.bottom + 6) + 'px';
         }
       }
     } catch (_) {}
@@ -386,7 +386,7 @@
     const s = document.createElement('style');
     s.id = STYLE_ID;
     s.textContent = [
-      '.ts-dm-ev-dot { position:absolute; top:-3px; left:-3px; min-width:15px; height:15px; padding:0 3px; border-radius:999px; background:#16a34a; border:1.5px solid #0b1020; color:#dcfce7; font:800 9px/12px system-ui,sans-serif; text-align:center; box-shadow:0 0 8px rgba(74,222,128,0.85); pointer-events:none; animation:tsDmPulse 1.4s infinite; }',
+      '.ts-dm-ev-dot { position:absolute; top:-2px; left:-2px; width:9px; height:9px; border-radius:999px; background:#22c55e; border:1.5px solid #0b1020; box-shadow:0 0 8px rgba(74,222,128,0.9); pointer-events:none; animation:tsDmPulse 1.4s infinite; }',
       '@keyframes tsDmPulse { 0%,100% { transform:scale(1); } 50% { transform:scale(1.16); } }',
       '#' + CARD_ID + ' { background:linear-gradient(180deg,rgba(14,42,36,0.96),rgba(14,22,38,0.97)); border:1.5px solid rgba(74,222,128,0.58); border-radius:12px; padding:10px; margin-bottom:10px; color:#f8fafc; font-family:"Inter",system-ui,sans-serif; display:flex; flex-direction:column; gap:7px; }',
       '.ts-dm-head { display:flex; align-items:center; justify-content:space-between; gap:6px; }',
@@ -414,30 +414,41 @@
     (document.head || document.documentElement).appendChild(s);
   }
 
+  let lastNotifiedClaimable = -1;
   function updateEventsBadge() {
     const btn = document.getElementById('ts-lo-btn');
-    if (!btn) return;
-    if (getComputedStyle(btn).position === 'static') btn.style.position = 'relative';
     const cnt = getClaimableCount();
-    let dot = btn.querySelector('.ts-dm-ev-dot');
-    if (cnt > 0) {
-      if (!dot) {
-        dot = document.createElement('span');
-        dot.className = 'ts-dm-ev-dot';
+    if (btn) {
+      if (getComputedStyle(btn).position === 'static') btn.style.position = 'relative';
+      let dot = btn.querySelector('.ts-dm-ev-dot');
+      if (cnt > 0) {
+        if (!dot) {
+          dot = document.createElement('span');
+          dot.className = 'ts-dm-ev-dot';
+          btn.appendChild(dot);
+        }
         dot.setAttribute('aria-label', cnt + ' missão(ões) pronta(s) para resgatar');
-        btn.appendChild(dot);
+        dot.title = cnt + ' missão(ões) pronta(s) para resgatar';
+      } else if (dot) {
+        dot.remove();
       }
-      const txt = String(cnt);
-      if (dot.textContent !== txt) dot.textContent = txt;
-    } else if (dot) {
-      dot.remove();
     }
+    try {
+      if (window.TDS_LIVEOPS) {
+        if (cnt !== lastNotifiedClaimable) {
+          lastNotifiedClaimable = cnt;
+          if (typeof window.TDS_LIVEOPS.refreshUi === 'function') window.TDS_LIVEOPS.refreshUi();
+        } else if (typeof window.TDS_LIVEOPS.refreshBadge === 'function') {
+          window.TDS_LIVEOPS.refreshBadge();
+        }
+      }
+    } catch (_) {}
   }
 
   function refreshEventsCard() {
     if (updatingEv) return;
     const overlay = document.getElementById('ts-lo-overlay');
-    if (!overlay || overlay.style.display === 'none') { lastEvSig = ''; return; }
+    if (!overlay || overlay.style.display !== 'flex') { lastEvSig = ''; return; }
     const tEl = document.getElementById(TOAST_ID);
     if (tEl && tEl.classList.contains('show')) tEl.style.top = '';
     const body = overlay.querySelector('.ts-lo-body');
@@ -510,7 +521,7 @@
       if (lo && !obsEvents) {
         obsEvents = new MutationObserver(() => {
           if (updatingEv) return;
-          if (lo.style.display !== 'none') refreshEventsCard();
+          if (lo.style.display === 'flex') refreshEventsCard();
         });
         obsEvents.observe(lo, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
       }
@@ -524,7 +535,7 @@
         ensureCurrentDay();
         updateEventsBadge();
         const lo = document.getElementById('ts-lo-overlay');
-        if (lo && lo.style.display !== 'none') refreshEventsCard();
+        if (lo && lo.style.display === 'flex') refreshEventsCard();
       }, 2500);
     }
   }

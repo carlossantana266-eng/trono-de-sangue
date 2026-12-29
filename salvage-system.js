@@ -913,12 +913,12 @@
         border-radius: 9px; padding: 7px 9px; font-size: 11px; color: #dcfce7;
       }
       .ts-sv-tabs {
-        display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px;
+        display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px;
       }
       .ts-sv-tab {
-        padding: 8px 4px; border-radius: 9px; border: 1px solid rgba(217,178,74,0.28);
-        background: #172136; color: #a1adc2; font: 700 11px/1 system-ui, sans-serif;
-        cursor: pointer; text-align: center;
+        padding: 7px 2px; border-radius: 9px; border: 1px solid rgba(217,178,74,0.28);
+        background: #172136; color: #a1adc2; font: 700 9.6px/1 system-ui, sans-serif;
+        cursor: pointer; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       }
       .ts-sv-tab.active {
         background: linear-gradient(180deg, #e5be53 0%, #ab7f1c 100%);
@@ -1264,14 +1264,19 @@
       { id: 'saque', label: 'Saque' },
       { id: 'patio', label: 'Pátio (' + state.yard.length + ')' },
       { id: 'oficinas', label: 'Oficinas' },
-      { id: 'pecas', label: 'Peças (' + state.equipment.length + ')' }
+      { id: 'pecas', label: 'Peças (' + state.equipment.length + ')' },
+      { id: 'acel', label: '⚡ Acel.' }
     ];
 
     let bodyHtml = '';
     if (activeTab === 'saque') bodyHtml = renderSaqueTab(now);
     else if (activeTab === 'patio') bodyHtml = renderPatioTab();
     else if (activeTab === 'oficinas') bodyHtml = renderOficinasTab(now);
-    else bodyHtml = renderPecasTab();
+    else if (activeTab === 'acel') {
+      bodyHtml = (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.renderBackpackHtml === 'function')
+        ? window.TDS_SPEEDUPS.renderBackpackHtml(window.__TDS_SV_ACEL_CAT || 'all')
+        : '<div class="ts-sv-empty">Módulo de aceleradores carregando...</div>';
+    } else bodyHtml = renderPecasTab();
 
     card.innerHTML =
       '<div class="ts-sv-head">' +
@@ -1302,6 +1307,13 @@
         render();
       });
     });
+
+    if (activeTab === 'acel' && window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.bindBackpackEvents === 'function') {
+      window.TDS_SPEEDUPS.bindBackpackEvents(card.querySelector('#ts-sv-body'), (nextCat) => {
+        window.__TDS_SV_ACEL_CAT = nextCat;
+        render();
+      });
+    }
 
     card.querySelectorAll('[data-filter]').forEach((btn) => {
       btn.addEventListener('click', () => {

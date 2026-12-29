@@ -1,20 +1,24 @@
-/* Trono de Sangue — Motor 2D HTML5 Canvas com Sprites Ilustrados v12 (world-expeditions.js)
+/* Trono de Sangue — Motor 2D HTML5 Canvas com Carruagem Faraó + Formação de Marcha v13 (world-expeditions.js)
  * 100% isolado: não altera game.js, extras.js, ui-hud-layout.js, ranking-global.js, citadel-systems.js ou citadel-live.js.
  *
- * Novidades v12:
- * - Substitui os desenhos vetoriais de castelos, acampamentos, feras e recursos pelos 12 sprites PNG
- *   transparentes recortados em assets/world/ (com fallback vetorial automático se algum PNG falhar).
- * - Mantém sombras ovais suaves no chão, escala proporcional ao zoom, respiração/flutuação nas feras,
- *   pulso de seleção/marcha ativa, flash aditivo de dano e brilho nas fogueiras/braseiros/lanterna.
- * - Corrige margem/clamping de rótulos para evitar corte na borda esquerda ([LUA] Lady Lyra Nv.2) e
- *   melhora nitidez/espaçamento de [FER] Barão Draco Nv.5.
- * - Mantém 100% intactos: fundo 1798563308190.jpg, Carruagem Faraó, Energia, Seleção de Marcha, Heróis,
- *   3 Quartéis, Hospital, Ciência, Rastreador, Seta do Castelo, Invasões, 5 Bots e Lupa de Busca Tática.
+ * Novidades v13:
+ * - Carruagem de Guerra estilo Faraó (assets/world/carruagem-farao.png) + folhas 2x2 de tropas e heróis
+ *   (sprites-tropas.png e sprites-herois.png) recortadas uma única vez em canvas offscreen com trim e remoção
+ *   automática de fundo branco sólido apenas pelas bordas (flood-fill BFS sem apagar detalhes claros internos).
+ * - Formação dinâmica direcional em caminhada/ataque/retorno: Carruagem no centro, Herói na vanguarda,
+ *   Cavalaria no flanco avançado, Infantaria ao lado, Arqueiros na retaguarda (apenas categorias > 0) e
+ *   Carroça de Suprimentos fechando a fila em coleta ou retorno carregado.
+ * - Selo compacto do Herói acima da coluna com retrato recortado, cor do herói, nome e composição I/A/C
+ *   (toque na marcha em trânsito mostra detalhes). Status de carregamento exposto em window.TDS_WORLD_EXP.spritesStatus.
+ * - Ajuste de enquadramento das bordas no mapa Mundo (Dragão, Barão Draco, Mina, Escorpião e General Vex)
+ *   para evitar corte superior/lateral e colisão com os botões flutuantes em telas de 360-412px.
+ * - Mantém 100% intactos: 12 sprites em assets/world/, fundo 1798563308190.jpg, Energia, Seleção de Marcha,
+ *   Heróis, 3 Quartéis, Hospital, Ciência, Rastreador, Seta do Castelo, Invasões, 5 Bots e Lupa de Busca Tática.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v12) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v13) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -51,6 +55,18 @@
     res_wood:       'rec-floresta.png',
     res_stone:      'rec-montanha.png',
     res_iron:       'rec-mina.png'
+  };
+  const MARCH_SHEET_FILES = {
+    chariot: 'carruagem-farao.png',
+    troops:  'sprites-tropas.png',
+    heroes:  'sprites-herois.png'
+  };
+  // Recorte normalizado de cabeça/busto após trim da bounding box de cada herói
+  const HERO_PORTRAIT_CROPS = {
+    alaric: { cx: 0.45, cy: 0.21, size: 0.36 },
+    lyra:   { cx: 0.50, cy: 0.19, size: 0.34 },
+    kael:   { cx: 0.45, cy: 0.24, size: 0.32 },
+    bram:   { cx: 0.63, cy: 0.23, size: 0.34 }
   };
 
   const WORLD_W = 1200;
@@ -160,27 +176,28 @@
   }
 
   // Coordenadas calibradas sobre as clareiras reais de 1798563308190.jpg (WORLD 1200x1600)
+  // v13: Dragão deslocado para baixo e Mina/Escorpião/Barão Draco/General Vex recuados da margem direita
   const SPOTS = [
     { id: 'res_wood',       kind: 'resource', icon: '🌲', short: 'Floresta',     name: 'Floresta (Madeira)',          res: 'wood',  level: 1, baseStock: 180, durationSec: 32, x: 156,  y: 832,  hitR: 66 },
     { id: 'res_food',       kind: 'resource', icon: '🌾', short: 'Campo',        name: 'Campo (Comida)',              res: 'food',  level: 1, baseStock: 210, durationSec: 28, x: 432,  y: 776,  hitR: 68 },
     { id: 'res_stone',      kind: 'resource', icon: '🪨', short: 'Montanha',     name: 'Montanha (Pedra)',            res: 'stone', level: 2, baseStock: 240, durationSec: 45, x: 558,  y: 264,  hitR: 66 },
-    { id: 'res_iron',       kind: 'resource', icon: '⛏️', short: 'Mina',         name: 'Mina (Ferro)',                res: 'iron',  level: 3, baseStock: 220, durationSec: 60, x: 1080, y: 752,  hitR: 66 },
+    { id: 'res_iron',       kind: 'resource', icon: '⛏️', short: 'Mina',         name: 'Mina (Ferro)',                res: 'iron',  level: 3, baseStock: 220, durationSec: 60, x: 1028, y: 760,  hitR: 66 },
     // Alvos originais
     { id: 'mob_west',       kind: 'monster',  icon: '⚔️', short: 'Bandidos',     name: 'Acampamento Bandido',         level: 2, power: 210, gold: 85,  bonusRes: 'wood',  bonusAmt: 110, respawnSec: 18, combatMs: 5600, energyCost: 15, x: 714,  y: 720,  hitR: 66 },
     { id: 'mob_east',       kind: 'monster',  icon: '🛡️', short: 'Renegados',    name: 'Forte Renegado',              level: 4, power: 560, gold: 210, bonusRes: 'iron',  bonusAmt: 160, respawnSec: 22, combatMs: 6500, energyCost: 20, x: 828,  y: 552,  hitR: 70 },
-    { id: 'mob_dragon',     kind: 'monster',  icon: '🐉', short: 'Dragão',       name: 'Covil do Dragão (Chefe)',     level: 6, power: 980, gold: 480, bonusRes: 'stone', bonusAmt: 220, respawnSec: 28, combatMs: 7600, energyCost: 30, isBoss: true, isBeast: true, x: 828,  y: 184,  hitR: 80 },
+    { id: 'mob_dragon',     kind: 'monster',  icon: '🐉', short: 'Dragão',       name: 'Covil do Dragão (Chefe)',     level: 6, power: 980, gold: 480, bonusRes: 'stone', bonusAmt: 220, respawnSec: 28, combatMs: 7600, energyCost: 30, isBoss: true, isBeast: true, x: 808,  y: 242,  hitR: 80 },
     // Saqueadores & Feras Selvagens v7
     { id: 'beast_wolf',     kind: 'monster',  icon: '🐺', short: 'Lobo Alfa',    name: 'Lobo Alfa (Fera)',            level: 2, power: 185, gold: 78,  bonusRes: 'food',  bonusAmt: 105, respawnSec: 18, combatMs: 5200, energyCost: 14, archetype: 'beast_wolf',     isBeast: true, x: 258,  y: 1328, hitR: 66 },
     { id: 'raider_camp',    kind: 'monster',  icon: '🪓', short: 'Saqueadores',  name: 'Saqueadores',                 level: 3, power: 320, gold: 140, bonusRes: 'wood',  bonusAmt: 145, respawnSec: 20, combatMs: 5800, energyCost: 16, archetype: 'raiders',        isRaider: true, x: 240,  y: 600,  hitR: 68 },
-    { id: 'beast_scorpion', kind: 'monster',  icon: '🦂', short: 'Escorpião',    name: 'Escorpião Gigante (Fera)',    level: 4, power: 490, gold: 205, bonusRes: 'stone', bonusAmt: 175, respawnSec: 22, combatMs: 6200, energyCost: 20, archetype: 'beast_scorpion', isBeast: true, x: 1062, y: 1024, hitR: 68 },
+    { id: 'beast_scorpion', kind: 'monster',  icon: '🦂', short: 'Escorpião',    name: 'Escorpião Gigante (Fera)',    level: 4, power: 490, gold: 205, bonusRes: 'stone', bonusAmt: 175, respawnSec: 22, combatMs: 6200, energyCost: 20, archetype: 'beast_scorpion', isBeast: true, x: 982,  y: 990,  hitR: 68 },
     { id: 'raider_horde',   kind: 'monster',  icon: '🏴', short: 'Horda',        name: 'Horda de Saqueadores',        level: 5, power: 720, gold: 320, bonusRes: 'iron',  bonusAmt: 210, respawnSec: 24, combatMs: 6800, energyCost: 24, archetype: 'raider_horde',   isRaider: true, x: 348,  y: 248,  hitR: 72 },
     { id: 'beast_lion',     kind: 'monster',  icon: '🦁', short: 'Leão Sangue',  name: 'Leão de Sangue (Fera)',       level: 6, power: 880, gold: 430, bonusRes: 'iron',  bonusAmt: 240, respawnSec: 26, combatMs: 7200, energyCost: 28, archetype: 'beast_lion',     isBeast: true, x: 744,  y: 1368, hitR: 74 },
     // Bots de Reinos Vivos v8 (2 Aliados + 3 Rivais/Neutros)
     { id: 'bot_lyra',  kind: 'bot', relation: 'ally',  tag: 'LUA',  icon: '🏰', short: 'Lady Lyra',    name: '[LUA] Lady Lyra',    level: 2, power: 240, helpGold: 50, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#2563eb', trimCol: '#fde047', patrolTarget: 'raider_camp',    x: 186,  y: 416,  hitR: 72 },
     { id: 'bot_kael',  kind: 'bot', relation: 'ally',  tag: 'SOL',  icon: '🏰', short: 'Lorde Kael',   name: '[SOL] Lorde Kael',   level: 3, power: 390, helpGold: 70, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#0284c7', trimCol: '#facc15', patrolTarget: 'beast_wolf',     x: 516,  y: 1424, hitR: 72 },
     { id: 'bot_morv',  kind: 'bot', relation: 'rival', tag: 'UMBR', icon: '🏯', short: 'Duque Morvath',name: '[UMBR] Duque Morvath',level: 4, power: 510, gold: 195, bonusRes: 'stone', bonusAmt: 165, respawnSec: 40, combatMs: 6400, energyCost: 22, bannerCol: '#7e22ce', trimCol: '#e879f9', patrolTarget: 'mob_west',       x: 516,  y: 536,  hitR: 72 },
-    { id: 'bot_draco', kind: 'bot', relation: 'rival', tag: 'FER',  icon: '🏯', short: 'Barão Draco',  name: '[FER] Barão Draco',  level: 5, power: 680, gold: 295, bonusRes: 'iron',  bonusAmt: 195, respawnSec: 45, combatMs: 6800, energyCost: 25, bannerCol: '#b91c1c', trimCol: '#fb923c', patrolTarget: 'mob_dragon',     x: 708,  y: 376,  hitR: 74 },
-    { id: 'bot_vex',   kind: 'bot', relation: 'rival', tag: 'SANG', icon: '🏯', short: 'General Vex',  name: '[SANG] General Vex', level: 7, power: 1080,gold: 540, bonusRes: 'iron',  bonusAmt: 260, respawnSec: 50, combatMs: 7400, energyCost: 30, bannerCol: '#9f1239', trimCol: '#f43f5e', patrolTarget: 'beast_scorpion', x: 1098, y: 1256, hitR: 76 }
+    { id: 'bot_draco', kind: 'bot', relation: 'rival', tag: 'FER',  icon: '🏯', short: 'Barão Draco',  name: '[FER] Barão Draco',  level: 5, power: 680, gold: 295, bonusRes: 'iron',  bonusAmt: 195, respawnSec: 45, combatMs: 6800, energyCost: 25, bannerCol: '#b91c1c', trimCol: '#fb923c', patrolTarget: 'mob_dragon',     x: 686,  y: 408,  hitR: 74 },
+    { id: 'bot_vex',   kind: 'bot', relation: 'rival', tag: 'SANG', icon: '🏯', short: 'General Vex',  name: '[SANG] General Vex', level: 7, power: 1080,gold: 540, bonusRes: 'iron',  bonusAmt: 260, respawnSec: 50, combatMs: 7400, energyCost: 30, bannerCol: '#9f1239', trimCol: '#f43f5e', patrolTarget: 'beast_scorpion', x: 1092, y: 1150, hitR: 76 }
   ];
 
   const INVASION_SOURCES = ['beast_wolf', 'mob_west', 'raider_camp', 'beast_scorpion', 'raider_horde', 'mob_east', 'beast_lion'];
@@ -201,11 +218,11 @@
     mob_west:       ROUTE_TO_HUB.concat([{ x: 636, y: 756 }, { x: 682, y: 730 }]),
     res_stone:      ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 588, y: 312 }, { x: 568, y: 282 }]),
     mob_east:       ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 708, y: 528 }, { x: 792, y: 544 }]),
-    mob_dragon:     ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 612, y: 300 }, { x: 696, y: 248 }, { x: 786, y: 204 }]),
+    mob_dragon:     ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 628, y: 320 }, { x: 706, y: 274 }, { x: 778, y: 234 }]),
     // Margem leste (atravessam a ponte de pedra)
-    res_iron:       ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1080, y: 956 }, { x: 1120, y: 868 }, { x: 1096, y: 796 }]),
-    beast_scorpion: ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1026, y: 1004 }]),
-    bot_vex:        ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1044, y: 1072 }, { x: 1076, y: 1176 }, { x: 1088, y: 1226 }]),
+    res_iron:       ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1068, y: 940 }, { x: 1084, y: 856 }, { x: 1044, y: 790 }]),
+    beast_scorpion: ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 980, y: 986 }]),
+    bot_vex:        ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1032, y: 988 }, { x: 1082, y: 1060 }, { x: 1088, y: 1126 }]),
     // Saqueadores & Feras
     beast_wolf:     [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 480, y: 1280 }, { x: 384, y: 1312 }, { x: 304, y: 1324 }],
     raider_camp:    ROUTE_TO_HUB.concat([{ x: 516, y: 716 }, { x: 408, y: 668 }, { x: 312, y: 628 }, { x: 274, y: 612 }]),
@@ -215,7 +232,7 @@
     bot_lyra:       ROUTE_TO_HUB.concat([{ x: 516, y: 716 }, { x: 408, y: 668 }, { x: 312, y: 628 }, { x: 336, y: 520 }, { x: 264, y: 452 }, { x: 228, y: 430 }]),
     bot_kael:       [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 588, y: 1248 }, { x: 612, y: 1328 }, { x: 552, y: 1392 }],
     bot_morv:       ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 576, y: 548 }, { x: 548, y: 540 }]),
-    bot_draco:      ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 676, y: 378 }])
+    bot_draco:      ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 408 }, { x: 662, y: 400 }])
   };
 
   // Patrulhas autônomas locais dos Bots (mantidas na mesma margem do rio)
@@ -223,8 +240,8 @@
     bot_lyra:  [{ x: 214, y: 424 },  { x: 264, y: 452 },  { x: 320, y: 536 },  { x: 268, y: 588 }],
     bot_kael:  [{ x: 492, y: 1408 }, { x: 432, y: 1360 }, { x: 344, y: 1336 }, { x: 294, y: 1326 }],
     bot_morv:  [{ x: 548, y: 540 },  { x: 642, y: 576 },  { x: 668, y: 668 },  { x: 702, y: 704 }],
-    bot_draco: [{ x: 684, y: 372 },  { x: 624, y: 348 },  { x: 668, y: 274 },  { x: 778, y: 214 }],
-    bot_vex:   [{ x: 1088, y: 1226 },{ x: 1076, y: 1152 },{ x: 1068, y: 1072 }]
+    bot_draco: [{ x: 662, y: 400 },  { x: 628, y: 356 },  { x: 686, y: 296 },  { x: 778, y: 234 }],
+    bot_vex:   [{ x: 1088, y: 1126 },{ x: 1068, y: 1054 },{ x: 1012, y: 1016 }]
   };
 
   const ROUTE_CACHE = Object.create(null);
@@ -278,6 +295,29 @@
   let frameEl = null, stageEl = null, canvasEl = null, ctx = null;
   let mapBgImg = null, mapBgReady = false, mapBgSrc = '', mapBgStarted = false;
   let worldSprites = Object.create(null), worldSpritesStarted = false;
+  let marchSheetsStarted = false;
+  let marchSprites = {
+    chariot: null,
+    troops: Object.create(null),
+    heroes: Object.create(null),
+    portraits: Object.create(null)
+  };
+  const spritesStatus = {
+    base: WORLD_SPRITE_BASE,
+    sheets: {
+      chariot: { src: WORLD_SPRITE_BASE + MARCH_SHEET_FILES.chariot, state: 'idle', ok: false },
+      troops:  { src: WORLD_SPRITE_BASE + MARCH_SHEET_FILES.troops,  state: 'idle', ok: false },
+      heroes:  { src: WORLD_SPRITE_BASE + MARCH_SHEET_FILES.heroes,  state: 'idle', ok: false }
+    },
+    ready: {
+      chariot: false,
+      troops: { infantry: false, archers: false, cavalry: false, supply_wagon: false },
+      heroes: { alaric: false, lyra: false, kael: false, bram: false },
+      portraits: { alaric: false, lyra: false, kael: false, bram: false }
+    },
+    world: { total: 12, ready: 0, failed: [] },
+    errors: []
+  };
   let hudEl = null, invAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, overlayEl = null, toastEl = null;
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
@@ -2116,8 +2156,8 @@
     ensureLoop();
   }
   function centerOnCastle(smooth) {
-    const z = clamp(viewW < 420 ? 0.52 : 0.62, computeMinZoom(), 1.15);
-    const tx = CASTLE_POS.x + 135, ty = CASTLE_POS.y - 170;
+    const z = clamp(viewW < 420 ? 0.50 : 0.60, computeMinZoom(), 1.15);
+    const tx = CASTLE_POS.x + 112, ty = CASTLE_POS.y - 165;
     if (smooth) {
       cam.vx = 0; cam.vy = 0; cam.targetX = tx; cam.targetY = ty; cam.targetZoom = z; ensureLoop();
     } else {
@@ -2135,10 +2175,21 @@
     return { x: (clientX - r.left - viewW / 2) / cam.zoom + cam.x, y: (clientY - r.top - viewH / 2) / cam.zoom + cam.y };
   }
   function hitTestWorld(wx, wy) {
+    const now = Date.now();
     if (state && state.invasion && state.invasion.status === 'marching') {
-      const im = getInvasionMotion(state.invasion, Date.now());
+      const im = getInvasionMotion(state.invasion, now);
       if (im && Math.hypot(wx - im.x, wy - (im.y - 6)) <= 56) {
         return { kind: 'invasion' };
+      }
+    }
+    // Permite tocar numa coluna em deslocamento pela estrada para ver herói + composição
+    if (state && Array.isArray(state.marches)) {
+      for (let i = state.marches.length - 1; i >= 0; i--) {
+        const m = state.marches[i];
+        const info = getMarchMotion(m, now);
+        if ((info.phase === 'outbound' || info.phase === 'returning') && Math.hypot(wx - info.x, wy - (info.y - 10)) <= 44) {
+          return { kind: 'march', march: m };
+        }
       }
     }
     for (let i = SPOTS.length - 1; i >= 0; i--) {
@@ -2150,8 +2201,15 @@
   }
 
   // =========================================================
-  // ARTE ILUSTRADA DE FUNDO & PROPS ATMOSFÉRICOS SUTIS
+  // ARTE ILUSTRADA DE FUNDO & PROCESSAMENTO OFFSCREEN DE SPRITES
   // =========================================================
+  function reportSpriteError(src) {
+    if (spritesStatus.errors.indexOf(src) === -1) spritesStatus.errors.push(src);
+    if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+      console.warn('[TDS-World] Falha ao carregar sprite:', src);
+    }
+  }
+
   function loadMapBackground() {
     if (mapBgStarted || typeof Image !== 'function') return;
     mapBgStarted = true;
@@ -2180,7 +2238,9 @@
   function loadWorldSprites() {
     if (worldSpritesStarted || typeof Image !== 'function') return;
     worldSpritesStarted = true;
-    Object.keys(WORLD_SPRITE_FILES).forEach((key) => {
+    const keys = Object.keys(WORLD_SPRITE_FILES);
+    spritesStatus.world.total = keys.length;
+    keys.forEach((key) => {
       const src = WORLD_SPRITE_BASE + WORLD_SPRITE_FILES[key];
       const rec = { img: null, ready: false, failed: false, src };
       worldSprites[key] = rec;
@@ -2190,15 +2250,276 @@
         if ((img.naturalWidth || img.width || 0) > 0) {
           rec.img = img;
           rec.ready = true;
+          spritesStatus.world.ready = keys.filter((k) => !!(worldSprites[k] && worldSprites[k].ready)).length;
           if (isWorldTabActive()) renderCanvas();
         } else {
           rec.failed = true;
+          if (spritesStatus.world.failed.indexOf(src) === -1) spritesStatus.world.failed.push(src);
+          reportSpriteError(src);
         }
       };
       img.onerror = () => {
         rec.failed = true;
+        if (spritesStatus.world.failed.indexOf(src) === -1) spritesStatus.world.failed.push(src);
+        reportSpriteError(src);
       };
       img.src = src;
+    });
+  }
+
+  function isNearWhiteSolid(d, off) {
+    const a = d[off + 3];
+    if (a < 185) return false;
+    const r = d[off], g = d[off + 1], b = d[off + 2];
+    const mn = Math.min(r, g, b), mx = Math.max(r, g, b);
+    return r >= 220 && g >= 220 && b >= 220 && (mx - mn) <= 30;
+  }
+
+  // Remove fundo branco sólido APENAS a partir das bordas externas (flood-fill BFS) preservando brancos internos
+  function removeBorderWhiteIfOpaque(imgData, w, h) {
+    const d = imgData.data;
+    const samples = [
+      0, (w - 1) * 4, ((h - 1) * w) * 4, ((h - 1) * w + (w - 1)) * 4,
+      (Math.floor(w * 0.5)) * 4, ((h - 1) * w + Math.floor(w * 0.5)) * 4,
+      (Math.floor(h * 0.5) * w) * 4, (Math.floor(h * 0.5) * w + (w - 1)) * 4
+    ];
+    let solidWhiteEdges = 0;
+    for (let i = 0; i < samples.length; i++) {
+      if (isNearWhiteSolid(d, samples[i])) solidWhiteEdges++;
+    }
+    if (solidWhiteEdges < 6) return false;
+
+    const total = w * h;
+    const visited = new Uint8Array(total);
+    const queue = new Int32Array(total);
+    let qh = 0, qt = 0;
+    const tryPush = (px, py) => {
+      if (px < 0 || py < 0 || px >= w || py >= h) return;
+      const idx = py * w + px;
+      if (visited[idx]) return;
+      const off = idx * 4;
+      if (d[off + 3] <= 12) { visited[idx] = 1; queue[qt++] = idx; return; }
+      const r = d[off], g = d[off + 1], b = d[off + 2];
+      const mn = Math.min(r, g, b), mx = Math.max(r, g, b);
+      if (r >= 216 && g >= 216 && b >= 216 && (mx - mn) <= 34) {
+        visited[idx] = 1;
+        d[off + 3] = 0;
+        queue[qt++] = idx;
+      }
+    };
+    for (let x = 0; x < w; x++) { tryPush(x, 0); tryPush(x, h - 1); }
+    for (let y = 1; y < h - 1; y++) { tryPush(0, y); tryPush(w - 1, y); }
+    while (qh < qt) {
+      const idx = queue[qh++];
+      const py = (idx / w) | 0;
+      const px = idx - py * w;
+      tryPush(px - 1, py);
+      tryPush(px + 1, py);
+      tryPush(px, py - 1);
+      tryPush(px, py + 1);
+    }
+    return true;
+  }
+
+  function findCleanSheetGutter(imgData, w, h) {
+    const d = imgData.data;
+    const xStart = Math.floor(w * 0.40), xEnd = Math.floor(w * 0.60);
+    const yStart = Math.floor(h * 0.40), yEnd = Math.floor(h * 0.60);
+    let bestX = Math.floor(w * 0.5), minXH = Infinity;
+    for (let x = xStart; x <= xEnd; x += 2) {
+      let hits = 0;
+      for (let y = 0; y < h; y += 2) {
+        const off = (y * w + x) * 4;
+        if (d[off + 3] > 16 && !isNearWhiteSolid(d, off)) hits++;
+      }
+      if (hits < minXH) { minXH = hits; bestX = x; }
+    }
+    let bestY = Math.floor(h * 0.5), minYH = Infinity;
+    for (let y = yStart; y <= yEnd; y += 2) {
+      let hits = 0;
+      for (let x = 0; x < w; x += 2) {
+        const off = (y * w + x) * 4;
+        if (d[off + 3] > 16 && !isNearWhiteSolid(d, off)) hits++;
+      }
+      if (hits < minYH) { minYH = hits; bestY = y; }
+    }
+    return { gx: bestX, gy: bestY };
+  }
+
+  function makeOffscreenCanvas(w, h) {
+    if (typeof document === 'undefined' || !document.createElement) return null;
+    const cv = document.createElement('canvas');
+    cv.width = Math.max(1, Math.round(w));
+    cv.height = Math.max(1, Math.round(h));
+    return cv;
+  }
+
+  function bakeTrimmedCanvas(srcCanvas, sx, sy, sw, sh, maxDim) {
+    const stage = makeOffscreenCanvas(sw, sh);
+    if (!stage) return null;
+    const sctx = stage.getContext('2d');
+    if (!sctx || typeof sctx.getImageData !== 'function') return null;
+    sctx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
+    let imgData;
+    try { imgData = sctx.getImageData(0, 0, sw, sh); } catch (_) { return stage; }
+    if (!imgData || !imgData.data) return stage;
+    removeBorderWhiteIfOpaque(imgData, sw, sh);
+
+    // Encontra bounding box útil (removendo margem vazia e ruído alfa <= 12)
+    const d = imgData.data;
+    let minX = sw, minY = sh, maxX = -1, maxY = -1;
+    for (let y = 0; y < sh; y++) {
+      for (let x = 0; x < sw; x++) {
+        const off = (y * sw + x) * 4;
+        if (d[off + 3] <= 12) { d[off + 3] = 0; continue; }
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+    }
+    if (typeof sctx.putImageData === 'function') {
+      try { sctx.putImageData(imgData, 0, 0); } catch (_) {}
+    }
+    if (maxX < minX || maxY < minY) return stage;
+    const pad = 3;
+    const bx = Math.max(0, minX - pad), by = Math.max(0, minY - pad);
+    const bw = Math.min(sw - bx, maxX - minX + 1 + pad * 2);
+    const bh = Math.min(sh - by, maxY - minY + 1 + pad * 2);
+    const scale = Math.min(1, (maxDim || 180) / Math.max(bw, bh));
+    const out = makeOffscreenCanvas(Math.max(1, Math.round(bw * scale)), Math.max(1, Math.round(bh * scale)));
+    if (!out) return null;
+    const octx = out.getContext('2d');
+    if (octx) octx.drawImage(stage, bx, by, bw, bh, 0, 0, out.width, out.height);
+    return out;
+  }
+
+  function bakeHeroPortrait(heroCanvas, heroId) {
+    if (!heroCanvas) return null;
+    const cfg = HERO_PORTRAIT_CROPS[heroId] || { cx: 0.5, cy: 0.24, size: 0.36 };
+    const w = heroCanvas.width, h = heroCanvas.height;
+    const side = Math.max(16, Math.round(Math.min(w, h) * cfg.size));
+    const x0 = clamp(Math.round(w * cfg.cx - side * 0.5), 0, Math.max(0, w - side));
+    const y0 = clamp(Math.round(h * cfg.cy - side * 0.5), 0, Math.max(0, h - side));
+    const out = makeOffscreenCanvas(64, 64);
+    if (!out) return null;
+    const octx = out.getContext('2d');
+    if (octx) octx.drawImage(heroCanvas, x0, y0, side, side, 0, 0, 64, 64);
+    return out;
+  }
+
+  function loadMarchSheets() {
+    if (marchSheetsStarted || typeof Image !== 'function') return;
+    marchSheetsStarted = true;
+
+    const loadSingleSheet = (sheetKey, onReady) => {
+      const src = WORLD_SPRITE_BASE + MARCH_SHEET_FILES[sheetKey];
+      const st = spritesStatus.sheets[sheetKey];
+      st.src = src;
+      st.state = 'loading';
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        const iw = img.naturalWidth || img.width || 0;
+        const ih = img.naturalHeight || img.height || 0;
+        if (iw <= 0 || ih <= 0) {
+          st.state = 'error';
+          st.ok = false;
+          reportSpriteError(src);
+          return;
+        }
+        try {
+          onReady(img, iw, ih);
+          st.state = 'ready';
+          st.ok = true;
+          if (isWorldTabActive()) renderCanvas();
+        } catch (err) {
+          st.state = 'error';
+          st.ok = false;
+          reportSpriteError(src);
+        }
+      };
+      img.onerror = () => {
+        st.state = 'error';
+        st.ok = false;
+        reportSpriteError(src);
+      };
+      img.src = src;
+    };
+
+    // 1) Carruagem real estilo Faraó (sprite único virado para a direita)
+    loadSingleSheet('chariot', (img, iw, ih) => {
+      const workScale = Math.min(1, 512 / Math.max(iw, ih));
+      const sw = Math.max(1, Math.round(iw * workScale));
+      const sh = Math.max(1, Math.round(ih * workScale));
+      const base = makeOffscreenCanvas(sw, sh);
+      if (base) {
+        const bctx = base.getContext('2d');
+        if (bctx) bctx.drawImage(img, 0, 0, sw, sh);
+        marchSprites.chariot = bakeTrimmedCanvas(base, 0, 0, sw, sh, 220) || img;
+      } else {
+        marchSprites.chariot = img;
+      }
+      spritesStatus.ready.chariot = !!marchSprites.chariot;
+    });
+
+    // 2) Folha 2x2 de Tropas (infantry, archers, cavalry, supply_wagon)
+    loadSingleSheet('troops', (img, iw, ih) => {
+      const workScale = Math.min(1, 640 / Math.max(iw, ih));
+      const sw = Math.max(2, Math.round(iw * workScale));
+      const sh = Math.max(2, Math.round(ih * workScale));
+      const base = makeOffscreenCanvas(sw, sh);
+      if (!base) return;
+      const bctx = base.getContext('2d');
+      if (!bctx) return;
+      bctx.drawImage(img, 0, 0, sw, sh);
+      let gx = Math.floor(sw * 0.5), gy = Math.floor(sh * 0.5);
+      try {
+        const g = findCleanSheetGutter(bctx.getImageData(0, 0, sw, sh), sw, sh);
+        gx = g.gx; gy = g.gy;
+      } catch (_) {}
+      const quads = [
+        ['infantry',     0,  0,  gx,      gy],
+        ['archers',      gx, 0,  sw - gx, gy],
+        ['cavalry',      0,  gy, gx,      sh - gy],
+        ['supply_wagon', gx, gy, sw - gx, sh - gy]
+      ];
+      quads.forEach(([key, qx, qy, qw, qh]) => {
+        const cv = bakeTrimmedCanvas(base, qx, qy, qw, qh, 168);
+        marchSprites.troops[key] = cv;
+        spritesStatus.ready.troops[key] = !!cv;
+      });
+    });
+
+    // 3) Folha 2x2 de Heróis + retratos circulares (alaric, lyra, kael, bram)
+    loadSingleSheet('heroes', (img, iw, ih) => {
+      const workScale = Math.min(1, 640 / Math.max(iw, ih));
+      const sw = Math.max(2, Math.round(iw * workScale));
+      const sh = Math.max(2, Math.round(ih * workScale));
+      const base = makeOffscreenCanvas(sw, sh);
+      if (!base) return;
+      const bctx = base.getContext('2d');
+      if (!bctx) return;
+      bctx.drawImage(img, 0, 0, sw, sh);
+      let gx = Math.floor(sw * 0.5), gy = Math.floor(sh * 0.5);
+      try {
+        const g = findCleanSheetGutter(bctx.getImageData(0, 0, sw, sh), sw, sh);
+        gx = g.gx; gy = g.gy;
+      } catch (_) {}
+      const quads = [
+        ['alaric', 0,  0,  gx,      gy],
+        ['lyra',   gx, 0,  sw - gx, gy],
+        ['kael',   0,  gy, gx,      sh - gy],
+        ['bram',   gx, gy, sw - gx, sh - gy]
+      ];
+      quads.forEach(([hid, qx, qy, qw, qh]) => {
+        const cv = bakeTrimmedCanvas(base, qx, qy, qw, qh, 168);
+        marchSprites.heroes[hid] = cv;
+        spritesStatus.ready.heroes[hid] = !!cv;
+        const pcv = bakeHeroPortrait(cv, hid);
+        marchSprites.portraits[hid] = pcv;
+        spritesStatus.ready.portraits[hid] = !!pcv;
+      });
     });
   }
 
@@ -2998,129 +3319,250 @@
     c.restore();
   }
 
-  function drawSquad(c, m, info) {
-    const rt = combatRuntime[m.id];
-    const walking = info.phase === 'outbound' || info.phase === 'returning';
-    const working = info.phase === 'acting' && m.type === 'gather';
-    const fighting = info.phase === 'acting' && m.type === 'raid';
-    const lungeX = (fighting && rt) ? rt.lungeP * 16 * info.dir : 0;
-    const hitF = fighting && rt && rt.hitFlashP > 0.25;
-    const x = info.x + lungeX, y = info.y;
-    const dist = walking ? (squadDist[m.id] || 0) : (fighting ? simTime * 48 : 0);
-    const wheelAngle = dist * 0.14;
-    const gallopCycle = walking ? dist * 0.22 : (fighting ? simTime * 11 : simTime * 2.2);
-    const isRaid = m.type === 'raid';
-    const roadTilt = walking ? clamp((info.ty || 0) * 0.30, -0.28, 0.28) : 0;
-    const cabBounce = walking ? Math.sin(gallopCycle * 2) * 1.3 : (fighting ? Math.sin(simTime * 12) * 1.5 : Math.sin(simTime * 3) * 0.5);
-    const sheen = (Math.sin(simTime * 5.2) + 1) * 0.5;
+  function getMarchFormationSpec(m, info) {
+    const tr = (m && m.troops && typeof m.troops === 'object') ? m.troops : {};
+    const inf = safeInt(tr.infantry, 0, 0);
+    const arc = safeInt(tr.archers, 0, 0);
+    const cav = safeInt(tr.cavalry, 0, 0);
+    const heroId = (m && Array.isArray(m.heroes) && m.heroes.length > 0 && getHeroById(m.heroes[0])) ? m.heroes[0] : null;
+    const heroObj = heroId ? getHeroById(heroId) : null;
+    const isGather = !!(m && m.type === 'gather');
+    const isReturningLoot = !!(info && info.phase === 'returning' && info.carrying);
+    const showWagon = isGather || isReturningLoot;
+    const slots = [];
 
-    c.save(); c.translate(x, y);
-    // Sombra projetada realista cobrindo carruagem e 2 cavalos
-    castShadow(c, info.dir >= 0 ? 6 : -6, 13, 38, 10, 0.42);
+    if (showWagon) {
+      slots.push({ kind: 'supply_wagon', ox: arc > 0 ? -74 : -54, oy: 6, w: 46, bobAmp: 1.2, bobSpd: 1.8 });
+    }
+    if (arc > 0) {
+      slots.push({ kind: 'archers', ox: -48, oy: -4, w: 38, count: arc, bobAmp: 1.6, bobSpd: 1.0, phase: 2.1 });
+    }
+    if (inf > 0) {
+      slots.push({ kind: 'infantry', ox: -26, oy: 15, w: 40, count: inf, bobAmp: 1.8, bobSpd: 1.0, phase: 0.9 });
+    }
+    slots.push({ kind: 'chariot', ox: 0, oy: 5, w: 68, bobAmp: 1.4, bobSpd: 2.0, phase: 0 });
+    if (cav > 0) {
+      slots.push({ kind: 'cavalry', ox: 28, oy: -10, w: 44, count: cav, bobAmp: 2.8, bobSpd: 1.45, phase: 1.4 });
+    }
+    if (heroId) {
+      slots.push({ kind: 'hero', heroId, ox: 46, oy: 9, w: heroId === 'kael' ? 42 : 34, bobAmp: heroId === 'kael' ? 2.6 : 1.7, bobSpd: heroId === 'kael' ? 1.4 : 1.05, phase: 0.4 });
+    }
+    const total = inf + arc + cav;
+    const parts = [];
+    if (inf > 0) parts.push('I' + inf);
+    if (arc > 0) parts.push('A' + arc);
+    if (cav > 0) parts.push('C' + cav);
+    return { heroId, heroObj, troops: { infantry: inf, archers: arc, cavalry: cav }, total, summary: parts.length ? parts.join('/') : (total + 't'), showWagon, slots };
+  }
+
+  function showMarchTooltip(m) {
+    if (!m) return;
+    const info = getMarchMotion(m, Date.now());
+    const spec = getMarchFormationSpec(m, info);
+    const spot = getSpotById(m.spotId);
+    const hName = spec.heroObj ? spec.heroObj.name : 'Sem Herói';
+    const phLabel = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? (m.type === 'gather' ? 'Coletando' : (m.type === 'aid' ? 'Reforçando' : 'Em combate')) : 'Retornando');
+    const detail = 'Inf:' + spec.troops.infantry + ' Arq:' + spec.troops.archers + ' Cav:' + spec.troops.cavalry;
+    showToast(hName + ' • ' + (spot ? spot.short : 'Marcha') + ' (' + phLabel + ' ' + formatDuration(info.remSec) + ') • ' + detail, 'ok');
+  }
+
+  function drawHeroMarchBadge(c, x, y, spec, walking) {
+    const col = spec.heroObj ? spec.heroObj.color : '#facc15';
+    const name = spec.heroObj ? spec.heroObj.name : 'Marcha';
+    const sub = spec.summary;
+    const inv = clamp(0.76 / Math.max(0.42, cam.zoom), 0.86, 1.18);
+    const portrait = spec.heroId ? marchSprites.portraits[spec.heroId] : null;
+    const r = 11.5;
 
     c.save();
-    c.scale(info.dir < 0 ? -1 : 1, 1);
-    c.rotate(roadTilt);
+    c.translate(x, y + (walking ? Math.sin(simTime * 4.5) * 1.1 : 0));
+    c.scale(inv, inv);
+    c.font = '700 10.5px "Inter", system-ui, sans-serif';
+    const nameW = c.measureText(name).width;
+    c.font = '600 9px "Inter", system-ui, sans-serif';
+    const subW = c.measureText(sub).width;
+    const txtW = Math.max(nameW, subW);
+    const pw = Math.ceil(r * 2 + 12 + txtW);
+    const ph = 25;
+    const left = -pw * 0.5;
 
-    // 1) Roda traseira (profundidade 2.5D)
+    // Pílula escura translúcida com borda na cor do herói
+    c.fillStyle = 'rgba(10,15,28,0.92)';
+    c.strokeStyle = col;
+    c.lineWidth = 1.8;
+    rr(c, left, -ph * 0.5, pw, ph, ph * 0.5);
+    c.fill();
+    c.stroke();
+
+    // Retrato circular recortado (cabeça/busto do herói) ou emoji fallback
+    const px = left + r + 2;
+    c.save();
+    c.beginPath();
+    c.arc(px, 0, r - 1.2, 0, Math.PI * 2);
+    c.clip();
+    c.fillStyle = '#0f172a';
+    c.fillRect(px - r, -r, r * 2, r * 2);
+    if (portrait) {
+      c.drawImage(portrait, px - r + 1, -r + 1, (r - 1) * 2, (r - 1) * 2);
+    } else {
+      c.font = '12px system-ui, sans-serif';
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      c.fillText(spec.heroObj ? spec.heroObj.icon : '⚔️', px, 0.5);
+    }
+    c.restore();
+    c.strokeStyle = col;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.arc(px, 0, r - 1.2, 0, Math.PI * 2);
+    c.stroke();
+
+    // Nome curto + resumo discreto de tropas
+    const tx = left + r * 2 + 6;
+    c.textAlign = 'left';
+    c.textBaseline = 'middle';
+    c.fillStyle = '#f8fafc';
+    c.font = '700 10px "Inter", system-ui, sans-serif';
+    c.fillText(name, tx, -4.5);
+    c.fillStyle = '#cbd5e1';
+    c.font = '600 8.5px "Inter", system-ui, sans-serif';
+    c.fillText(sub, tx, 5.5);
+    c.restore();
+  }
+
+  function drawVectorChariotFallback(c, m, info, gallopCycle, wheelAngle, cabBounce, sheen, walking, fighting, hitF) {
+    const isRaid = m.type === 'raid' || m.type === 'intercept';
     drawSpokedWheel(c, -18, 4 + cabBounce * 0.4, 9.2, wheelAngle + 0.5, false);
-
-    // 2) Cavalo traseiro em galope
     drawHorse(c, 16, -4.5, gallopCycle + 1.85, '#e7cfa2', '#785a32', '#92400e', false, hitF);
-
-    // 3) Vara de tração dourada / bronze ligando a biga aos cavalos
     c.strokeStyle = '#78350f'; c.lineWidth = 3.6; c.lineCap = 'round';
     c.beginPath(); c.moveTo(-8, 6 + cabBounce); c.lineTo(18, -1); c.stroke();
     c.strokeStyle = '#facc15'; c.lineWidth = 1.6;
     c.beginPath(); c.moveTo(-8, 5 + cabBounce); c.lineTo(18, -2); c.stroke();
-
-    // 4) Comandante / Faraó em pé na carruagem + estandarte + capa
     c.save(); c.translate(-12, -1 + cabBounce);
-    // Estandarte real tremulando atrás da biga
     c.strokeStyle = '#ca8a04'; c.lineWidth = 2.1;
     c.beginPath(); c.moveTo(-11, 2); c.lineTo(-11, -24); c.stroke();
     drawBanner(c, -11, -13, 18, 22, isRaid ? '#dc2626' : '#0891b2', '#fde047', 0.4);
     circ(c, -11, -25, 2.3, '#fde047', '#78350f', 0.8);
-
-    // Capa esvoaçante vermelha / azul-turquesa
     const cWave = Math.sin(simTime * (walking ? 12 : 6)) * 3.2;
     const cReach = walking ? 17 : 11;
     polyPath(c, [[-2, -16], [-cReach, -4 + cWave * 0.6], [-cReach + 3, 4 + cWave * 0.4], [-2, -2]], isRaid ? '#b91c1c' : '#0e7490', '#fde047', 0.9);
-
-    // Tronco do Faraó (pele bronzeada, colar usekh dourado/turquesa, saiote branco-ouro)
     c.fillStyle = '#fef3c7'; c.strokeStyle = '#78350f'; c.lineWidth = 1.1;
     c.fillRect(-4, -9, 8.5, 11); c.strokeRect(-4, -9, 8.5, 11);
     c.fillStyle = hitF ? '#fef08a' : '#c28855';
     c.fillRect(-3.8, -16.5, 8.2, 8.5);
     polyPath(c, [[-4.5, -16], [4.8, -16], [3.8, -11.5], [-3.6, -11.5]], '#06b6d4', '#facc15', 1.1);
-
-    // Cabeça + Coroa Nemes (listras ouro & azul-lápis) + Uraeus dourado
     circ(c, 0.5, -20.5, 4.4, hitF ? '#fef08a' : '#c28855', '#451a03', 1);
     polyPath(c, [[-5.5, -19], [-4.5, -25], [2.5, -26.5], [5.8, -22.5], [3.2, -18.5], [-2.5, -16.5]], '#facc15', '#1e3a8a', 1.2);
-    c.strokeStyle = '#1e3a8a'; c.lineWidth = 1.4;
-    c.beginPath(); c.moveTo(-4, -22.5); c.lineTo(4.2, -23.5); c.moveTo(-4.5, -20); c.lineTo(3.5, -20.5); c.stroke();
-    circ(c, 4.5, -23.5, 1.3, '#fde047'); // uraeus
-
-    // Braço com arma (lança dourada na caça / arco egípcio erguido)
-    const swing = (fighting || working) ? Math.sin(gallopCycle) * 0.42 : Math.sin(gallopCycle * 0.5) * 0.08;
-    c.save(); c.translate(3, -13); c.rotate(swing);
-    if (isRaid) {
-      c.strokeStyle = '#92400e'; c.lineWidth = 2.1;
-      c.beginPath(); c.moveTo(-6, 5); c.lineTo(20, -13); c.stroke();
-      polyPath(c, [[17, -11], [27, -18], [21, -8]], '#fde047', '#ffffff', 0.7);
-    } else {
-      c.strokeStyle = '#facc15'; c.lineWidth = 2.4;
-      c.beginPath(); c.arc(4, -3, 10, -Math.PI * 0.45, Math.PI * 0.45); c.stroke();
-      c.strokeStyle = '#fef3c7'; c.lineWidth = 0.9;
-      c.beginPath(); c.moveTo(5, -13); c.lineTo(5, 7); c.stroke();
-    }
+    circ(c, 4.5, -23.5, 1.3, '#fde047');
     c.restore();
-    c.restore();
-
-    // 5) Carruagem Real (Ouro, Vermelho e Azul-Turquesa)
     c.save(); c.translate(-12, cabBounce);
-    // Plataforma + lateral curvada estilo Faraó
     polyPath(c, [[-11, 7], [-11, -3], [3, -6], [10.5, -1], [10, 7]], hitF ? '#fef08a' : '#ca8a04', '#451a03', 1.6);
-    // Inlay azul-turquesa & asas douradas
     polyPath(c, [[-9.5, 5], [-9.5, -1], [2, -3.5], [8, 0], [7.5, 5]], '#0891b2');
-    // Faixa superior carmesim e dourada
     c.strokeStyle = '#dc2626'; c.lineWidth = 2.4;
     c.beginPath(); c.moveTo(-10.5, -2.5); c.lineTo(3, -5.5); c.lineTo(10, -0.8); c.stroke();
-    c.strokeStyle = '#fef08a'; c.lineWidth = 1.2;
-    c.beginPath(); c.moveTo(-10.5, -3.2); c.lineTo(3, -6.2); c.lineTo(10, -1.5); c.stroke();
-    // Disco solar dourado na lateral
     circ(c, 0, 1.5, 3.2, '#fde047', '#991b1b', 0.9);
-    // Reflexo metálico animado
     c.strokeStyle = 'rgba(255,255,255,' + (0.28 + sheen * 0.45).toFixed(2) + ')'; c.lineWidth = 1.1;
     c.beginPath(); c.moveTo(-6, -1.5); c.lineTo(2, -3.5); c.stroke();
-    // Aljava com flechas atrás
-    c.fillStyle = '#7f1d1d'; c.fillRect(-13.5, -5, 4.5, 10);
-    c.strokeStyle = '#fde047'; c.lineWidth = 1;
-    c.beginPath(); c.moveTo(-12.5, -5); c.lineTo(-14.5, -9); c.moveTo(-10.5, -5); c.lineTo(-11.5, -9); c.stroke();
     c.restore();
-
-    // 6) Roda frontal raiada girando de verdade
     drawSpokedWheel(c, -12, 8.5 + cabBounce * 0.45, 10.6, wheelAngle, true);
-
-    // 7) Cavalo frontal real em galope
     drawHorse(c, 21, 1.5, gallopCycle, '#fef3c7', '#9a6b3e', '#d97706', true, hitF);
+  }
 
-    // 8) Rédeas douradas ligando o Faraó à brida dos cavalos
-    c.strokeStyle = 'rgba(253, 224, 71, 0.85)'; c.lineWidth = 1.2;
-    c.beginPath();
-    c.moveTo(-8, -11 + cabBounce);
-    c.quadraticCurveTo(9, -6 + cabBounce * 0.4, 30, -8);
-    c.stroke();
+  function drawSquad(c, m, info) {
+    const rt = combatRuntime[m.id];
+    const walking = info.phase === 'outbound' || info.phase === 'returning';
+    const working = info.phase === 'acting' && m.type === 'gather';
+    const fighting = info.phase === 'acting' && (m.type === 'raid' || m.type === 'intercept');
+    const lungeX = (fighting && rt) ? rt.lungeP * 14 * info.dir : 0;
+    const hitF = (fighting && rt && rt.hitFlashP > 0.05) ? clamp(rt.hitFlashP, 0, 1) : 0;
+    const x = info.x + lungeX, y = info.y;
+    const dist = walking ? (squadDist[m.id] || 0) : (fighting ? simTime * 48 : 0);
+    const wheelAngle = dist * 0.14;
+    const gallopCycle = walking ? dist * 0.22 : (fighting ? simTime * 11 : simTime * 2.2);
+    const roadTilt = walking ? clamp((info.ty || 0) * 0.18, -0.16, 0.16) : 0;
+    const cabBounce = walking ? Math.sin(gallopCycle * 2) * 1.4 : (fighting ? Math.sin(simTime * 12) * 1.5 : Math.sin(simTime * 3) * 0.5);
+    const sheen = (Math.sin(simTime * 5.2) + 1) * 0.5;
+    const formScale = clamp(0.86 / Math.max(0.50, cam.zoom), 0.78, 1.06);
+    const spec = getMarchFormationSpec(m, info);
+
+    // Compacta levemente o espaçamento horizontal quando a formação está parada/lutando para abraçar o alvo
+    const spread = walking ? 1.0 : 0.76;
+
+    c.save();
+    c.translate(x, y);
+
+    c.save();
+    c.scale(info.dir < 0 ? -1 : 1, 1);
+    c.scale(formScale, formScale);
+
+    // Ordena por Y (profundidade 2.5D: fundo -> frente)
+    const sorted = spec.slots.slice().sort((a, b) => a.oy - b.oy);
+    for (let i = 0; i < sorted.length; i++) {
+      const sl = sorted[i];
+      const sx = sl.ox * spread;
+      const sy = sl.oy;
+      const phase = gallopCycle * (sl.bobSpd || 1) + (sl.phase || 0);
+      const bob = walking ? Math.abs(Math.sin(phase)) * -(sl.bobAmp || 1.4) : (fighting ? Math.sin(simTime * 10 + (sl.phase || 0)) * 1.2 : Math.sin(simTime * 2.6 + (sl.phase || 0)) * 0.45);
+      const tilt = sl.kind === 'chariot' ? roadTilt : (walking ? roadTilt * 0.55 : 0);
+
+      // Sombra oval suave no chão sob cada unidade da coluna
+      const shRx = sl.kind === 'chariot' ? 31 : (sl.kind === 'supply_wagon' ? 21 : (sl.kind === 'hero' ? 14 : 18));
+      const shRy = sl.kind === 'chariot' ? 8.5 : 5.8;
+      castShadow(c, sx + 1, sy + 12, shRx, shRy, 0.36);
+
+      if (sl.kind === 'hero') {
+        const auraCol = spec.heroObj ? spec.heroObj.color : '#facc15';
+        glow(c, sx, sy + 9, 19, auraCol + '40', auraCol + '00');
+        const hImg = marchSprites.heroes[sl.heroId];
+        if (hImg) {
+          drawSpriteFitted(c, hImg, sx, sy + 13 + bob, sl.w, { anchorBottom: true, rot: tilt, hitF });
+        } else {
+          circ(c, sx, sy - 6 + bob, 9, auraCol, '#0f172a', 1.6);
+          c.font = '11px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText(spec.heroObj ? spec.heroObj.icon : '👑', sx, sy - 5 + bob);
+        }
+      } else if (sl.kind === 'chariot') {
+        const chImg = marchSprites.chariot;
+        if (chImg) {
+          drawSpriteFitted(c, chImg, sx, sy + 14 + bob, sl.w, { anchorBottom: true, rot: tilt, hitF });
+        } else {
+          c.save(); c.translate(sx, sy); c.rotate(tilt);
+          drawVectorChariotFallback(c, m, info, gallopCycle, wheelAngle, cabBounce, sheen, walking, fighting, hitF > 0.25);
+          c.restore();
+        }
+      } else {
+        const tImg = marchSprites.troops[sl.kind];
+        if (tImg) {
+          drawSpriteFitted(c, tImg, sx, sy + 12 + bob, sl.w, { anchorBottom: true, rot: tilt, hitF });
+        } else {
+          const fallbackCol = sl.kind === 'cavalry' ? '#facc15' : (sl.kind === 'archers' ? '#4ade80' : (sl.kind === 'supply_wagon' ? '#d97706' : '#60a5fa'));
+          circ(c, sx, sy - 2 + bob, 7.5, fallbackCol, '#0f172a', 1.3);
+        }
+      }
+    }
 
     c.restore();
 
-    if (fighting && rt) drawBar(c, 0, -45, 64, 7.5, rt.playerHp, rt.playerHp > 0.45 ? '#22c55e' : '#f59e0b', rt.playerTrail);
+    // Barra de HP em combate + Selo compacto do Herói acima da carruagem (fora do flip horizontal!)
+    if (fighting && rt) {
+      drawBar(c, 0, -48 * formScale, 68, 7.5, rt.playerHp, rt.playerHp > 0.45 ? '#22c55e' : '#f59e0b', rt.playerTrail);
+    }
+    const badgeY = fighting && rt ? -66 * formScale : -47 * formScale;
+    drawHeroMarchBadge(c, 0, badgeY, spec, walking);
+
     if (info.carrying && info.phase === 'returning') {
-      const lIcon = m.type === 'raid' ? '🧰' : ((RES_LABELS[m.res] && RES_LABELS[m.res].icon) || '📦');
-      const bob = Math.sin(simTime * 8) * 2.5;
-      circ(c, 0, -42 + bob, 11.5, 'rgba(20,14,6,0.9)', '#fde047', 1.6);
-      c.font = '15px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(lIcon, 0, -41 + bob);
+      const lIcon = m.type === 'raid' || m.type === 'intercept' ? '🧰' : ((RES_LABELS[m.res] && RES_LABELS[m.res].icon) || '📦');
+      const lBob = Math.sin(simTime * 8) * 2.2;
+      circ(c, -40 * formScale, badgeY + lBob, 9.5, 'rgba(20,14,6,0.92)', '#fde047', 1.5);
+      c.font = '12px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(lIcon, -40 * formScale, badgeY + 0.5 + lBob);
+    }
+    if (working) {
+      const wBob = Math.sin(simTime * 7) * 2;
+      glow(c, 0, 0, 28, 'rgba(250,204,21,0.18)', 'rgba(250,204,21,0)');
+      circ(c, 40 * formScale, badgeY + wBob, 8.5, 'rgba(24,20,8,0.9)', '#fde047', 1.3);
+      c.font = '11px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('⛏️', 40 * formScale, badgeY + 0.5 + wBob);
     }
     c.restore();
   }
@@ -3780,6 +4222,7 @@
         const wp = screenToWorld(e.clientX, e.clientY), hit = hitTestWorld(wp.x, wp.y);
         if (hit) {
           if (hit.kind === 'invasion') openInvasionModal();
+          else if (hit.kind === 'march') showMarchTooltip(hit.march);
           else if (hit.kind === 'spot') openSpotModal(hit.spot.id);
           else if (hit.kind === 'castle') openCastleModal();
         }
@@ -4519,6 +4962,7 @@
     if (!ensureEngineDom()) return;
     loadMapBackground();
     loadWorldSprites();
+    loadMarchSheets();
     if (!clouds.length) generateDynamicProps();
     resizeCanvas();
     const r = frameEl ? frameEl.getBoundingClientRect() : null;
@@ -4529,7 +4973,7 @@
   }
 
   function init() {
-    injectStyles(); loadState(); generateDynamicProps(); loadMapBackground(); loadWorldSprites();
+    injectStyles(); loadState(); generateDynamicProps(); loadMapBackground(); loadWorldSprites(); loadMarchSheets();
     let shouldReopen = false;
     try { if (sessionStorage.getItem(REOPEN_FLAG) === '1') { sessionStorage.removeItem(REOPEN_FLAG); shouldReopen = true; } } catch (_) {}
 
@@ -4564,7 +5008,8 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true,
+    spritesStatus,
     worldSize: { w: WORLD_W, h: WORLD_H },
     bridge: { x1: BRIDGE_X1, x2: BRIDGE_X2, cx: BRIDGE_CX, y: BRIDGE_Y },
     getCastlePos: () => ({ x: CASTLE_POS.x, y: CASTLE_POS.y }),
@@ -4575,6 +5020,7 @@
       const failed = keys.filter((k) => !!(worldSprites[k] && worldSprites[k].failed));
       return { base: WORLD_SPRITE_BASE, files: Object.assign({}, WORLD_SPRITE_FILES), total: keys.length, ready, failed };
     },
+    getMarchFormationSpec,
     getRoutes: () => Object.assign({}, ROUTE_DEFS),
     open: handleWorldOpen, getState: () => state, closeModal,
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'trono-de-sangue-v9';
+const CACHE_NAME = 'trono-de-sangue-v10';
 const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './speedups.js', './online-client.js', './manifest.json'];
 const OPTIONAL = ['./assets/world/sprites-aceleradores.png', './assets/world/1798574600033.png'];
 

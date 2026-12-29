@@ -1,24 +1,23 @@
-/* Trono de Sangue — Motor 2D HTML5 Canvas com Carruagem Faraó + Formação de Marcha v13 (world-expeditions.js)
+/* Trono de Sangue — Motor 2D HTML5 Canvas com Formação Screen-Space + Medalhão Duplo v14 (world-expeditions.js)
  * 100% isolado: não altera game.js, extras.js, ui-hud-layout.js, ranking-global.js, citadel-systems.js ou citadel-live.js.
  *
- * Novidades v13:
- * - Carruagem de Guerra estilo Faraó (assets/world/carruagem-farao.png) + folhas 2x2 de tropas e heróis
- *   (sprites-tropas.png e sprites-herois.png) recortadas uma única vez em canvas offscreen com trim e remoção
- *   automática de fundo branco sólido apenas pelas bordas (flood-fill BFS sem apagar detalhes claros internos).
- * - Formação dinâmica direcional em caminhada/ataque/retorno: Carruagem no centro, Herói na vanguarda,
- *   Cavalaria no flanco avançado, Infantaria ao lado, Arqueiros na retaguarda (apenas categorias > 0) e
- *   Carroça de Suprimentos fechando a fila em coleta ou retorno carregado.
- * - Selo compacto do Herói acima da coluna com retrato recortado, cor do herói, nome e composição I/A/C
- *   (toque na marcha em trânsito mostra detalhes). Status de carregamento exposto em window.TDS_WORLD_EXP.spritesStatus.
- * - Ajuste de enquadramento das bordas no mapa Mundo (Dragão, Barão Draco, Mina, Escorpião e General Vex)
- *   para evitar corte superior/lateral e colisão com os botões flutuantes em telas de 360-412px.
- * - Mantém 100% intactos: 12 sprites em assets/world/, fundo 1798563308190.jpg, Energia, Seleção de Marcha,
- *   Heróis, 3 Quartéis, Hospital, Ciência, Rastreador, Seta do Castelo, Invasões, 5 Bots e Lupa de Busca Tática.
+ * Novidades v14:
+ * - Compensação amortecida de zoom em screen-space (computeMarchUnitCssScale) garantindo leitura nítida
+ *   no zoom padrão de celular (360-412px): Heróis ~56-62px, Carruagem Faraó ~58px e tropas/carroça ~40-44px
+ *   sem ficarem gigantes no zoom máximo.
+ * - Formação escalonada suportando até 2 Heróis com halos ovais coloridos no chão (#60a5fa, #4ade80, #facc15,
+ *   #fb923c), compactação automática ao atravessar a ponte de pedra e espelhamento horizontal preservado.
+ * - Medalhão circular maior (~32px de diâmetro CSS) acima da coluna suportando 2 retratos lado a lado com
+ *   borda na cor de cada herói e pílula escura exibindo ambos os nomes curtos + composição (ex.: Sir Alaric & Lyra • I9/A5).
+ * - Botão "Ir ↗" no rastreador centraliza a marcha com aproximação suave (~1.42x).
+ * - Polimentos: #ts-we-toast abaixo da barra de recursos (.hud-top), selos Indo/Voltando acima do rótulo do alvo
+ *   sem substituir o nome, patrulhas de bots iniciando fora dos castelos e atrás das torres (remove ponto roxo em
+ *   Duque Morvath) e lupa de busca (#ts-we-search-btn) no canto inferior direito longe de Seu Castelo.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v13) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v14) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -235,13 +234,13 @@
     bot_draco:      ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 408 }, { x: 662, y: 400 }])
   };
 
-  // Patrulhas autônomas locais dos Bots (mantidas na mesma margem do rio)
+  // Patrulhas autônomas locais dos Bots (iniciam fora do castelo para não sobrepor torres)
   const BOT_PATROL_ROUTES = {
-    bot_lyra:  [{ x: 214, y: 424 },  { x: 264, y: 452 },  { x: 320, y: 536 },  { x: 268, y: 588 }],
-    bot_kael:  [{ x: 492, y: 1408 }, { x: 432, y: 1360 }, { x: 344, y: 1336 }, { x: 294, y: 1326 }],
-    bot_morv:  [{ x: 548, y: 540 },  { x: 642, y: 576 },  { x: 668, y: 668 },  { x: 702, y: 704 }],
-    bot_draco: [{ x: 662, y: 400 },  { x: 628, y: 356 },  { x: 686, y: 296 },  { x: 778, y: 234 }],
-    bot_vex:   [{ x: 1088, y: 1126 },{ x: 1068, y: 1054 },{ x: 1012, y: 1016 }]
+    bot_lyra:  [{ x: 252, y: 448 },  { x: 304, y: 504 },  { x: 320, y: 548 },  { x: 268, y: 588 }],
+    bot_kael:  [{ x: 446, y: 1372 }, { x: 416, y: 1352 }, { x: 344, y: 1336 }, { x: 294, y: 1326 }],
+    bot_morv:  [{ x: 588, y: 554 },  { x: 642, y: 576 },  { x: 668, y: 668 },  { x: 702, y: 704 }],
+    bot_draco: [{ x: 628, y: 356 },  { x: 658, y: 312 },  { x: 696, y: 278 },  { x: 778, y: 234 }],
+    bot_vex:   [{ x: 1068, y: 1068 },{ x: 1044, y: 1036 },{ x: 1012, y: 1016 }]
   };
 
   const ROUTE_CACHE = Object.create(null);
@@ -2152,7 +2151,7 @@
   function focusOnWorld(wx, wy, zoom) {
     cam.vx = 0; cam.vy = 0;
     cam.targetX = wx; cam.targetY = wy;
-    cam.targetZoom = clamp(zoom || cam.zoom || 0.85, computeMinZoom(), 1.3);
+    cam.targetZoom = clamp(zoom || cam.zoom || 0.85, computeMinZoom(), 1.55);
     ensureLoop();
   }
   function centerOnCastle(smooth) {
@@ -2182,12 +2181,13 @@
         return { kind: 'invasion' };
       }
     }
-    // Permite tocar numa coluna em deslocamento pela estrada para ver herói + composição
+    // Permite tocar numa coluna em deslocamento pela estrada para ver heróis + composição
     if (state && Array.isArray(state.marches)) {
+      const mHitR = Math.max(46, Math.round(54 * computeMarchUnitCssScale(cam.zoom) / Math.max(0.34, cam.zoom)));
       for (let i = state.marches.length - 1; i >= 0; i--) {
         const m = state.marches[i];
         const info = getMarchMotion(m, now);
-        if ((info.phase === 'outbound' || info.phase === 'returning') && Math.hypot(wx - info.x, wy - (info.y - 10)) <= 44) {
+        if ((info.phase === 'outbound' || info.phase === 'returning') && Math.hypot(wx - info.x, wy - (info.y - 12)) <= mHitR) {
           return { kind: 'march', march: m };
         }
       }
@@ -2685,9 +2685,13 @@
   function drawSpriteFitted(c, img, cx, cy, targetW, opts) {
     const iw = img.naturalWidth || img.width || targetW;
     const ih = img.naturalHeight || img.height || targetW;
-    const dw = targetW;
-    const dh = targetW * (ih / Math.max(1, iw));
     const o = opts || {};
+    let dw = targetW;
+    let dh = targetW * (ih / Math.max(1, iw));
+    if (o.targetH > 0) {
+      dh = o.targetH;
+      dw = dh * (iw / Math.max(1, ih));
+    }
     const sx = o.scaleX !== undefined ? o.scaleX : 1;
     const sy = o.scaleY !== undefined ? o.scaleY : 1;
     const rot = o.rot || 0;
@@ -2784,13 +2788,16 @@
     const bg = isAlly ? 'rgba(10,24,52,0.94)' : 'rgba(38,10,28,0.94)';
     const txt = isAlly ? '#e0f2fe' : '#fce7f3';
     const lblY = y + (sp ? 46 : 36);
+    const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
+    const statusGap = Math.ceil(23 * invPill);
     if (onCd) {
       drawLabelPill(c, x, lblY, (isAlly ? '🤝 ' : '🛡️ ') + formatDuration(cdLeft / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
-    } else if (march && info) {
-      const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? (march.type === 'aid' ? 'Reforço' : 'Cerco') : 'Volta');
-      drawLabelPill(c, x, lblY, ph + ' ' + formatDuration(info.remSec), border, bg, txt, true);
     } else {
       drawLabelPill(c, x, lblY, '[' + bot.tag + '] ' + bot.short + ' Nv.' + lv, border, bg, txt, true);
+      if (march && info) {
+        const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? (march.type === 'aid' ? 'Reforço' : 'Cerco') : 'Voltando');
+        drawLabelPill(c, x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', bg, '#fef08a', true);
+      }
     }
   }
 
@@ -2799,6 +2806,7 @@
     if (!bs || !bs.patrol) return;
     const info = getBotPatrolMotion(bot, bs.patrol, now);
     if (!info) return;
+    if (Math.hypot(info.x - bot.x, info.y - bot.y) < 56) return;
     const bob = info.phase === 'acting' ? Math.sin(simTime * 6) * 2 : Math.abs(Math.sin(info.dist * 0.22)) * -2.6;
     c.save(); c.translate(info.x, info.y);
     ell(c, 1, 7, 13, 4.5, 'rgba(0,0,0,0.34)');
@@ -3050,13 +3058,16 @@
     c.restore();
 
     const lblY = y + (sp ? 44 : 38);
+    const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
+    const statusGap = Math.ceil(23 * invPill);
     if (onCd) drawLabelPill(c, x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
-    else if (march && info) {
-      const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Coleta' : 'Volta');
-      drawLabelPill(c, x, lblY, spot.icon + ' ' + ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(28,22,8,0.94)', '#fef08a', true);
-      drawBar(c, x, lblY + 15, 78, 6, info.progress / 100, info.phase === 'returning' ? '#4ade80' : '#facc15');
-    } else {
+    else {
       drawLabelPill(c, x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, '#d9b24a', 'rgba(10,15,28,0.92)', '#fef3c7', true);
+      if (march && info) {
+        const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Coleta' : 'Voltando');
+        drawLabelPill(c, x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(28,22,8,0.95)', '#fef08a', true);
+        drawBar(c, x, lblY + Math.ceil(14 * invPill), 78, 6, info.progress / 100, info.phase === 'returning' ? '#4ade80' : '#facc15');
+      }
     }
   }
 
@@ -3233,12 +3244,15 @@
     const pillBorder = spot.isBoss ? '#ef4444' : (spot.isBeast ? '#f59e0b' : '#f87171');
     const pillBg = spot.isBeast && !spot.isBoss ? 'rgba(42,24,10,0.94)' : 'rgba(38,12,16,0.94)';
     const pillTxt = spot.isBeast && !spot.isBoss ? '#fef3c7' : '#fee2e2';
+    const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
+    const statusGap = Math.ceil(23 * invPill);
     if (onCd) drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(20,14,18,0.88)', '#cbd5e1', true);
-    else if (march && info) {
-      const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Caçando' : 'Retornando');
-      drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + ph + ' ' + formatDuration(info.remSec), pillBorder, 'rgba(42,12,16,0.94)', '#fecaca', true);
-    } else {
+    else {
       drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, pillBorder, pillBg, pillTxt, true);
+      if (march && info) {
+        const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Caçando' : 'Voltando');
+        drawLabelPill(c, spot.x, lblY - statusGap, ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(42,12,16,0.95)', '#fef08a', true);
+      }
     }
   }
 
@@ -3319,40 +3333,73 @@
     c.restore();
   }
 
+  function computeMarchUnitCssScale(zoom) {
+    const z = Math.max(0.34, Number(zoom) || 0.50);
+    // Escala amortecida em screen-space: no zoom padrão de celular (0.50) -> 1.00 (Herói ~62px, Carruagem ~58px, Tropas ~40-44px);
+    // no zoom afastado (0.36) -> ~0.91 (continua legível); no zoom próximo (1.42-1.85) -> ~1.34-1.45 (não fica gigante).
+    return clamp(Math.pow(z / 0.50, 0.28), 0.86, 1.52);
+  }
+
   function getMarchFormationSpec(m, info) {
     const tr = (m && m.troops && typeof m.troops === 'object') ? m.troops : {};
     const inf = safeInt(tr.infantry, 0, 0);
     const arc = safeInt(tr.archers, 0, 0);
     const cav = safeInt(tr.cavalry, 0, 0);
-    const heroId = (m && Array.isArray(m.heroes) && m.heroes.length > 0 && getHeroById(m.heroes[0])) ? m.heroes[0] : null;
-    const heroObj = heroId ? getHeroById(heroId) : null;
+    const heroIds = [];
+    const heroObjs = [];
+    if (m && Array.isArray(m.heroes)) {
+      for (let i = 0; i < m.heroes.length && heroIds.length < 2; i++) {
+        const hid = m.heroes[i];
+        const ho = getHeroById(hid);
+        if (ho && heroIds.indexOf(hid) === -1) {
+          heroIds.push(hid);
+          heroObjs.push(ho);
+        }
+      }
+    }
+    const heroId = heroIds[0] || null;
+    const heroObj = heroObjs[0] || null;
     const isGather = !!(m && m.type === 'gather');
     const isReturningLoot = !!(info && info.phase === 'returning' && info.carrying);
     const showWagon = isGather || isReturningLoot;
     const slots = [];
 
+    // Offsets (ox, oy) e alturas alvo (h) em pixels CSS na visão padrão do celular (zoom ~0.50)
     if (showWagon) {
-      slots.push({ kind: 'supply_wagon', ox: arc > 0 ? -74 : -54, oy: 6, w: 46, bobAmp: 1.2, bobSpd: 1.8 });
+      slots.push({ kind: 'supply_wagon', ox: arc > 0 ? -62 : -48, oy: 7, h: 40, bobAmp: 1.2, bobSpd: 1.8 });
     }
     if (arc > 0) {
-      slots.push({ kind: 'archers', ox: -48, oy: -4, w: 38, count: arc, bobAmp: 1.6, bobSpd: 1.0, phase: 2.1 });
+      slots.push({ kind: 'archers', ox: -40, oy: -16, h: 41, count: arc, bobAmp: 1.5, bobSpd: 1.0, phase: 2.1 });
     }
     if (inf > 0) {
-      slots.push({ kind: 'infantry', ox: -26, oy: 15, w: 40, count: inf, bobAmp: 1.8, bobSpd: 1.0, phase: 0.9 });
+      slots.push({ kind: 'infantry', ox: -31, oy: 18, h: 42, count: inf, bobAmp: 1.7, bobSpd: 1.0, phase: 0.9 });
     }
-    slots.push({ kind: 'chariot', ox: 0, oy: 5, w: 68, bobAmp: 1.4, bobSpd: 2.0, phase: 0 });
+    slots.push({ kind: 'chariot', ox: 0, oy: 3, h: 58, bobAmp: 1.4, bobSpd: 2.0, phase: 0 });
     if (cav > 0) {
-      slots.push({ kind: 'cavalry', ox: 28, oy: -10, w: 44, count: cav, bobAmp: 2.8, bobSpd: 1.45, phase: 1.4 });
+      slots.push({ kind: 'cavalry', ox: 22, oy: -19, h: 44, count: cav, bobAmp: 2.5, bobSpd: 1.45, phase: 1.4 });
     }
-    if (heroId) {
-      slots.push({ kind: 'hero', heroId, ox: 46, oy: 9, w: heroId === 'kael' ? 42 : 34, bobAmp: heroId === 'kael' ? 2.6 : 1.7, bobSpd: heroId === 'kael' ? 1.4 : 1.05, phase: 0.4 });
+    if (heroIds[1]) {
+      slots.push({
+        kind: 'hero', heroId: heroIds[1], heroObj: heroObjs[1], rank: 2,
+        ox: 30, oy: 21, h: 56,
+        bobAmp: heroIds[1] === 'kael' ? 2.4 : 1.7, bobSpd: heroIds[1] === 'kael' ? 1.4 : 1.05, phase: 1.2
+      });
+    }
+    if (heroIds[0]) {
+      slots.push({
+        kind: 'hero', heroId: heroIds[0], heroObj: heroObjs[0], rank: 1,
+        ox: heroIds[1] ? 56 : 46, oy: heroIds[1] ? 4 : 6, h: 62,
+        bobAmp: heroIds[0] === 'kael' ? 2.6 : 1.8, bobSpd: heroIds[0] === 'kael' ? 1.4 : 1.05, phase: 0.4
+      });
     }
     const total = inf + arc + cav;
     const parts = [];
     if (inf > 0) parts.push('I' + inf);
     if (arc > 0) parts.push('A' + arc);
     if (cav > 0) parts.push('C' + cav);
-    return { heroId, heroObj, troops: { infantry: inf, archers: arc, cavalry: cav }, total, summary: parts.length ? parts.join('/') : (total + 't'), showWagon, slots };
+    const summary = parts.length ? parts.join('/') : (total + 't');
+    const namesLabel = heroObjs.length >= 2 ? (heroObjs[0].name + ' & ' + heroObjs[1].name) : (heroObj ? heroObj.name : 'Marcha');
+    return { heroId, heroObj, heroIds, heroObjs, namesLabel, troops: { infantry: inf, archers: arc, cavalry: cav }, total, summary, showWagon, slots };
   }
 
   function showMarchTooltip(m) {
@@ -3360,74 +3407,89 @@
     const info = getMarchMotion(m, Date.now());
     const spec = getMarchFormationSpec(m, info);
     const spot = getSpotById(m.spotId);
-    const hName = spec.heroObj ? spec.heroObj.name : 'Sem Herói';
+    const hName = spec.heroObjs && spec.heroObjs.length ? spec.namesLabel : 'Sem Herói';
     const phLabel = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? (m.type === 'gather' ? 'Coletando' : (m.type === 'aid' ? 'Reforçando' : 'Em combate')) : 'Retornando');
     const detail = 'Inf:' + spec.troops.infantry + ' Arq:' + spec.troops.archers + ' Cav:' + spec.troops.cavalry;
     showToast(hName + ' • ' + (spot ? spot.short : 'Marcha') + ' (' + phLabel + ' ' + formatDuration(info.remSec) + ') • ' + detail, 'ok');
   }
 
   function drawHeroMarchBadge(c, x, y, spec, walking) {
-    const col = spec.heroObj ? spec.heroObj.color : '#facc15';
-    const name = spec.heroObj ? spec.heroObj.name : 'Marcha';
-    const sub = spec.summary;
-    const inv = clamp(0.76 / Math.max(0.42, cam.zoom), 0.86, 1.18);
-    const portrait = spec.heroId ? marchSprites.portraits[spec.heroId] : null;
-    const r = 11.5;
+    const heroes = (spec.heroObjs && spec.heroObjs.length) ? spec.heroObjs : [];
+    const primaryCol = heroes[0] ? heroes[0].color : '#facc15';
+    const secondaryCol = heroes[1] ? heroes[1].color : null;
+    const lineTxt = heroes.length ? (spec.namesLabel + ' • ' + spec.summary) : ('Marcha • ' + spec.summary);
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    // Escala real screen-space (~32px de diâmetro no zoom padrão 0.50; suave até ~37px ao dar zoom com Ir)
+    const bScale = clamp(1 / z, 0.72, 2.35) * clamp(Math.pow(z / 0.50, 0.12), 0.94, 1.15);
+    const r = 16; // 32px de diâmetro CSS!
+    const avatarCount = heroes.length >= 2 ? 2 : 1;
+    const gapAv = 3;
+    const avatarsW = avatarCount * (r * 2) + (avatarCount - 1) * gapAv;
 
     c.save();
-    c.translate(x, y + (walking ? Math.sin(simTime * 4.5) * 1.1 : 0));
-    c.scale(inv, inv);
+    c.translate(x, y + (walking ? Math.sin(simTime * 4.2) * (1.2 / z) : 0));
+    c.scale(bScale, bScale);
     c.font = '700 10.5px "Inter", system-ui, sans-serif';
-    const nameW = c.measureText(name).width;
-    c.font = '600 9px "Inter", system-ui, sans-serif';
-    const subW = c.measureText(sub).width;
-    const txtW = Math.max(nameW, subW);
-    const pw = Math.ceil(r * 2 + 12 + txtW);
-    const ph = 25;
+    const txtW = c.measureText(lineTxt).width;
+    const padL = 3, padR = 11, gapTxt = 7;
+    const pw = Math.ceil(padL + avatarsW + gapTxt + txtW + padR);
+    const ph = 38;
     const left = -pw * 0.5;
 
-    // Pílula escura translúcida com borda na cor do herói
-    c.fillStyle = 'rgba(10,15,28,0.92)';
-    c.strokeStyle = col;
-    c.lineWidth = 1.8;
+    // Pílula escura nítida com borda na cor do(s) herói(s)
+    c.fillStyle = 'rgba(9,14,26,0.94)';
+    if (secondaryCol && typeof c.createLinearGradient === 'function') {
+      const g = c.createLinearGradient(left, 0, left + pw, 0);
+      g.addColorStop(0, primaryCol);
+      g.addColorStop(0.55, secondaryCol);
+      g.addColorStop(1, primaryCol);
+      c.strokeStyle = g;
+    } else {
+      c.strokeStyle = primaryCol;
+    }
+    c.lineWidth = 2.0;
     rr(c, left, -ph * 0.5, pw, ph, ph * 0.5);
     c.fill();
     c.stroke();
 
-    // Retrato circular recortado (cabeça/busto do herói) ou emoji fallback
-    const px = left + r + 2;
-    c.save();
-    c.beginPath();
-    c.arc(px, 0, r - 1.2, 0, Math.PI * 2);
-    c.clip();
-    c.fillStyle = '#0f172a';
-    c.fillRect(px - r, -r, r * 2, r * 2);
-    if (portrait) {
-      c.drawImage(portrait, px - r + 1, -r + 1, (r - 1) * 2, (r - 1) * 2);
-    } else {
-      c.font = '12px system-ui, sans-serif';
-      c.textAlign = 'center';
-      c.textBaseline = 'middle';
-      c.fillText(spec.heroObj ? spec.heroObj.icon : '⚔️', px, 0.5);
+    // Retrato(s) circular(es) recortado(s) do busto/rosto de sprites-herois.png (~32px diâmetro)
+    for (let i = 0; i < avatarCount; i++) {
+      const ho = heroes[i] || null;
+      const col = ho ? ho.color : primaryCol;
+      const portrait = ho ? marchSprites.portraits[ho.id] : null;
+      const px = left + padL + r + i * (r * 2 + gapAv);
+      c.save();
+      c.beginPath();
+      c.arc(px, 0, r - 1.2, 0, Math.PI * 2);
+      c.clip();
+      c.fillStyle = '#0f172a';
+      c.fillRect(px - r, -r, r * 2, r * 2);
+      if (portrait) {
+        c.drawImage(portrait, px - r + 0.8, -r + 0.8, (r - 0.8) * 2, (r - 0.8) * 2);
+      } else {
+        c.font = '15px system-ui, sans-serif';
+        c.textAlign = 'center';
+        c.textBaseline = 'middle';
+        c.fillText(ho ? ho.icon : '⚔️', px, 0.5);
+      }
+      c.restore();
+      c.strokeStyle = col;
+      c.lineWidth = 2.0;
+      c.beginPath();
+      c.arc(px, 0, r - 1.2, 0, Math.PI * 2);
+      c.stroke();
     }
-    c.restore();
-    c.strokeStyle = col;
-    c.lineWidth = 1.5;
-    c.beginPath();
-    c.arc(px, 0, r - 1.2, 0, Math.PI * 2);
-    c.stroke();
 
-    // Nome curto + resumo discreto de tropas
-    const tx = left + r * 2 + 6;
+    // Nomes curtos + composição de tropas (ex.: Sir Alaric & Lyra • I9/A5)
+    const tx = left + padL + avatarsW + gapTxt;
     c.textAlign = 'left';
     c.textBaseline = 'middle';
     c.fillStyle = '#f8fafc';
-    c.font = '700 10px "Inter", system-ui, sans-serif';
-    c.fillText(name, tx, -4.5);
-    c.fillStyle = '#cbd5e1';
-    c.font = '600 8.5px "Inter", system-ui, sans-serif';
-    c.fillText(sub, tx, 5.5);
+    c.font = '700 10.5px "Inter", system-ui, sans-serif';
+    c.fillText(lineTxt, tx, 0.5);
     c.restore();
+
+    return { halfWWorld: (pw * 0.5) * bScale, halfHWorld: (ph * 0.5) * bScale };
   }
 
   function drawVectorChariotFallback(c, m, info, gallopCycle, wheelAngle, cabBounce, sheen, walking, fighting, hitF) {
@@ -3479,90 +3541,107 @@
     const dist = walking ? (squadDist[m.id] || 0) : (fighting ? simTime * 48 : 0);
     const wheelAngle = dist * 0.14;
     const gallopCycle = walking ? dist * 0.22 : (fighting ? simTime * 11 : simTime * 2.2);
-    const roadTilt = walking ? clamp((info.ty || 0) * 0.18, -0.16, 0.16) : 0;
+    const roadTilt = walking ? clamp((info.ty || 0) * 0.16, -0.14, 0.14) : 0;
     const cabBounce = walking ? Math.sin(gallopCycle * 2) * 1.4 : (fighting ? Math.sin(simTime * 12) * 1.5 : Math.sin(simTime * 3) * 0.5);
     const sheen = (Math.sin(simTime * 5.2) + 1) * 0.5;
-    const formScale = clamp(0.86 / Math.max(0.50, cam.zoom), 0.78, 1.06);
+    const z = Math.max(0.34, cam.zoom || 0.50);
+    const cssScale = computeMarchUnitCssScale(z);
+    // Converte altura alvo em CSS px para unidades do mundo (compensação amortecida de zoom)
+    const uScale = cssScale / z;
     const spec = getMarchFormationSpec(m, info);
 
-    // Compacta levemente o espaçamento horizontal quando a formação está parada/lutando para abraçar o alvo
-    const spread = walking ? 1.0 : 0.76;
+    // Compacta levemente o espaçamento horizontal na ponte de pedra ou durante o combate para não invadir bordas/castelos
+    const onBridge = Math.abs(info.x - BRIDGE_CX) < 115 && Math.abs(info.y - BRIDGE_Y) < 75;
+    const spreadX = onBridge ? 0.72 : (walking ? 0.94 : 0.76);
+    const spreadY = walking ? 0.88 : 0.78;
 
     c.save();
     c.translate(x, y);
 
     c.save();
     c.scale(info.dir < 0 ? -1 : 1, 1);
-    c.scale(formScale, formScale);
+    c.scale(uScale, uScale);
 
     // Ordena por Y (profundidade 2.5D: fundo -> frente)
     const sorted = spec.slots.slice().sort((a, b) => a.oy - b.oy);
     for (let i = 0; i < sorted.length; i++) {
       const sl = sorted[i];
-      const sx = sl.ox * spread;
-      const sy = sl.oy;
+      const sx = sl.ox * spreadX;
+      const sy = sl.oy * spreadY;
       const phase = gallopCycle * (sl.bobSpd || 1) + (sl.phase || 0);
       const bob = walking ? Math.abs(Math.sin(phase)) * -(sl.bobAmp || 1.4) : (fighting ? Math.sin(simTime * 10 + (sl.phase || 0)) * 1.2 : Math.sin(simTime * 2.6 + (sl.phase || 0)) * 0.45);
-      const tilt = sl.kind === 'chariot' ? roadTilt : (walking ? roadTilt * 0.55 : 0);
+      const tilt = sl.kind === 'chariot' ? roadTilt : (walking ? roadTilt * 0.45 : 0);
 
       // Sombra oval suave no chão sob cada unidade da coluna
-      const shRx = sl.kind === 'chariot' ? 31 : (sl.kind === 'supply_wagon' ? 21 : (sl.kind === 'hero' ? 14 : 18));
-      const shRy = sl.kind === 'chariot' ? 8.5 : 5.8;
+      const shRx = sl.kind === 'chariot' ? 30 : (sl.kind === 'supply_wagon' ? 22 : (sl.kind === 'hero' ? 18 : 19));
+      const shRy = sl.kind === 'chariot' ? 8.5 : 6.2;
       castShadow(c, sx + 1, sy + 12, shRx, shRy, 0.36);
 
       if (sl.kind === 'hero') {
-        const auraCol = spec.heroObj ? spec.heroObj.color : '#facc15';
-        glow(c, sx, sy + 9, 19, auraCol + '40', auraCol + '00');
+        const hObj = sl.heroObj || spec.heroObj;
+        const auraCol = hObj ? hObj.color : '#facc15';
+        // Halo/anel oval suave no chão na cor oficial do herói para destacar sobre estrada, grama e ponte
+        glow(c, sx, sy + 11, 26, auraCol + '48', auraCol + '00');
+        c.save();
+        c.strokeStyle = auraCol;
+        c.globalAlpha = 0.72 + Math.sin(simTime * 4.5 + (sl.phase || 0)) * 0.16;
+        c.lineWidth = 2.0;
+        c.beginPath();
+        c.ellipse(sx, sy + 11, 20, 7.6, 0, 0, Math.PI * 2);
+        c.stroke();
+        c.restore();
+
         const hImg = marchSprites.heroes[sl.heroId];
         if (hImg) {
-          drawSpriteFitted(c, hImg, sx, sy + 13 + bob, sl.w, { anchorBottom: true, rot: tilt, hitF });
+          drawSpriteFitted(c, hImg, sx, sy + 13 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt, hitF });
         } else {
-          circ(c, sx, sy - 6 + bob, 9, auraCol, '#0f172a', 1.6);
-          c.font = '11px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-          c.fillText(spec.heroObj ? spec.heroObj.icon : '👑', sx, sy - 5 + bob);
+          circ(c, sx, sy - 16 + bob, 14, auraCol, '#0f172a', 1.8);
+          c.font = '15px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+          c.fillText(hObj ? hObj.icon : '👑', sx, sy - 15 + bob);
         }
       } else if (sl.kind === 'chariot') {
         const chImg = marchSprites.chariot;
         if (chImg) {
-          drawSpriteFitted(c, chImg, sx, sy + 14 + bob, sl.w, { anchorBottom: true, rot: tilt, hitF });
+          drawSpriteFitted(c, chImg, sx, sy + 14 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt, hitF });
         } else {
-          c.save(); c.translate(sx, sy); c.rotate(tilt);
+          c.save(); c.translate(sx, sy + 2); c.rotate(tilt); c.scale(1.26, 1.26);
           drawVectorChariotFallback(c, m, info, gallopCycle, wheelAngle, cabBounce, sheen, walking, fighting, hitF > 0.25);
           c.restore();
         }
       } else {
         const tImg = marchSprites.troops[sl.kind];
         if (tImg) {
-          drawSpriteFitted(c, tImg, sx, sy + 12 + bob, sl.w, { anchorBottom: true, rot: tilt, hitF });
+          drawSpriteFitted(c, tImg, sx, sy + 12 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt, hitF });
         } else {
           const fallbackCol = sl.kind === 'cavalry' ? '#facc15' : (sl.kind === 'archers' ? '#4ade80' : (sl.kind === 'supply_wagon' ? '#d97706' : '#60a5fa'));
-          circ(c, sx, sy - 2 + bob, 7.5, fallbackCol, '#0f172a', 1.3);
+          circ(c, sx, sy - 6 + bob, 11, fallbackCol, '#0f172a', 1.5);
         }
       }
     }
 
     c.restore();
 
-    // Barra de HP em combate + Selo compacto do Herói acima da carruagem (fora do flip horizontal!)
+    // Barra de HP em combate + Medalhão de retrato duplo/simples acima da coluna (fora do flip horizontal!)
     if (fighting && rt) {
-      drawBar(c, 0, -48 * formScale, 68, 7.5, rt.playerHp, rt.playerHp > 0.45 ? '#22c55e' : '#f59e0b', rt.playerTrail);
+      drawBar(c, 0, -56 * uScale, Math.max(68, 72 * uScale), Math.max(7, 6.5 * uScale), rt.playerHp, rt.playerHp > 0.45 ? '#22c55e' : '#f59e0b', rt.playerTrail);
     }
-    const badgeY = fighting && rt ? -66 * formScale : -47 * formScale;
-    drawHeroMarchBadge(c, 0, badgeY, spec, walking);
+    const badgeY = (fighting && rt ? -82 : -68) * uScale;
+    const badgeBox = drawHeroMarchBadge(c, 0, badgeY, spec, walking);
+    const sideX = (badgeBox && badgeBox.halfWWorld ? badgeBox.halfWWorld : 56 * uScale) + 12 * uScale;
 
     if (info.carrying && info.phase === 'returning') {
       const lIcon = m.type === 'raid' || m.type === 'intercept' ? '🧰' : ((RES_LABELS[m.res] && RES_LABELS[m.res].icon) || '📦');
-      const lBob = Math.sin(simTime * 8) * 2.2;
-      circ(c, -40 * formScale, badgeY + lBob, 9.5, 'rgba(20,14,6,0.92)', '#fde047', 1.5);
-      c.font = '12px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(lIcon, -40 * formScale, badgeY + 0.5 + lBob);
+      const lBob = Math.sin(simTime * 8) * (2.2 / z);
+      circ(c, -sideX, badgeY + lBob, 9.5 / z * 0.95, 'rgba(20,14,6,0.92)', '#fde047', 1.5);
+      c.font = Math.round(12 / z * 0.95) + 'px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(lIcon, -sideX, badgeY + 0.5 + lBob);
     }
     if (working) {
-      const wBob = Math.sin(simTime * 7) * 2;
-      glow(c, 0, 0, 28, 'rgba(250,204,21,0.18)', 'rgba(250,204,21,0)');
-      circ(c, 40 * formScale, badgeY + wBob, 8.5, 'rgba(24,20,8,0.9)', '#fde047', 1.3);
-      c.font = '11px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText('⛏️', 40 * formScale, badgeY + 0.5 + wBob);
+      const wBob = Math.sin(simTime * 7) * (2 / z);
+      glow(c, 0, 0, 32 * uScale, 'rgba(250,204,21,0.18)', 'rgba(250,204,21,0)');
+      circ(c, sideX, badgeY + wBob, 8.8 / z * 0.95, 'rgba(24,20,8,0.9)', '#fde047', 1.3);
+      c.font = Math.round(11 / z * 0.95) + 'px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('⛏️', sideX, badgeY + 0.5 + wBob);
     }
     c.restore();
   }
@@ -3719,6 +3798,9 @@
     drawMapBackground(ctx);
     drawRiverAnimation(ctx);
     drawActiveTrails(ctx, now);
+    for (let i = 0; i < SPOTS.length; i++) {
+      if (SPOTS[i].kind === 'bot') drawBotPatrol(ctx, SPOTS[i], now);
+    }
     drawCastle(ctx);
     for (let i = 0; i < SPOTS.length; i++) {
       const s = SPOTS[i];
@@ -3730,9 +3812,6 @@
       else drawEnemySpot(ctx, s, m, info, now);
     }
     drawSearchHighlight(ctx, now);
-    for (let i = 0; i < SPOTS.length; i++) {
-      if (SPOTS[i].kind === 'bot') drawBotPatrol(ctx, SPOTS[i], now);
-    }
     drawInvader(ctx, now);
     for (let i = 0; i < state.marches.length; i++) {
       const m = state.marches[i], info = getMarchMotion(m, now);
@@ -3877,10 +3956,10 @@
       '.ts-we-ha-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(250,204,21,0.22); color: #fde047; font-size: 10px; line-height: 1; transition: transform 0.08s linear; }',
       '.ts-we-cbtn { width: 32px; height: 32px; border-radius: 9px; padding: 0; cursor: pointer; display: grid; place-items: center; background: rgba(11,18,32,0.9); color: #fef3c7; border: 1px solid rgba(217,178,74,0.6); font: 700 15px/1 system-ui, sans-serif; box-shadow: 0 3px 10px rgba(0,0,0,0.55); }',
       '.ts-we-cbtn:active { transform: scale(0.92); }',
-      '#' + SEARCH_BTN_ID + ' { position: absolute; left: 10px; bottom: 12px; z-index: 26; width: 40px; height: 40px; border-radius: 50%; padding: 0; cursor: pointer; display: grid; place-items: center; background: linear-gradient(145deg, rgba(28,39,62,0.95), rgba(10,16,28,0.96)); border: 1.5px solid rgba(217,178,74,0.82); color: #fef3c7; font-size: 18px; line-height: 1; box-shadow: 0 5px 16px rgba(0,0,0,0.62); }',
+      '#' + SEARCH_BTN_ID + ' { position: absolute; right: 8px; bottom: 10px; z-index: 26; width: 38px; height: 38px; border-radius: 50%; padding: 0; cursor: pointer; display: grid; place-items: center; background: linear-gradient(145deg, rgba(28,39,62,0.95), rgba(10,16,28,0.96)); border: 1.5px solid rgba(217,178,74,0.82); color: #fef3c7; font-size: 17px; line-height: 1; box-shadow: 0 5px 16px rgba(0,0,0,0.62); }',
       '#' + SEARCH_BTN_ID + ':active { transform: scale(0.92); }',
       '#' + SEARCH_BTN_ID + '.open { border-color: #fde047; box-shadow: 0 0 0 3px rgba(250,204,21,0.28), 0 5px 16px rgba(0,0,0,0.68); }',
-      '#' + SEARCH_PANEL_ID + ' { position: absolute; left: 10px; bottom: 60px; z-index: 30; width: min(334px, calc(100% - 20px)); max-height: min(326px, calc(100% - 140px)); display: none; flex-direction: column; overflow: hidden; border-radius: 14px; background: linear-gradient(180deg, rgba(19,29,48,0.97), rgba(10,16,28,0.98)); backdrop-filter: blur(8px); border: 1.5px solid rgba(217,178,74,0.78); box-shadow: 0 14px 36px rgba(0,0,0,0.78); color: #f1f5f9; font-family: "Inter", system-ui, sans-serif; }',
+      '#' + SEARCH_PANEL_ID + ' { position: absolute; right: 8px; bottom: 56px; z-index: 30; width: min(334px, calc(100% - 16px)); max-height: min(326px, calc(100% - 140px)); display: none; flex-direction: column; overflow: hidden; border-radius: 14px; background: linear-gradient(180deg, rgba(19,29,48,0.97), rgba(10,16,28,0.98)); backdrop-filter: blur(8px); border: 1.5px solid rgba(217,178,74,0.78); box-shadow: 0 14px 36px rgba(0,0,0,0.78); color: #f1f5f9; font-family: "Inter", system-ui, sans-serif; }',
       '.ts-we-sp-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; background: rgba(14,22,38,0.95); border-bottom: 1px solid rgba(217,178,74,0.28); }',
       '.ts-we-sp-head strong { font: 700 12.5px/1.1 "Cinzel", Georgia, serif; color: #fef3c7; }',
       '.ts-we-sp-close { width: 24px; height: 24px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.22); background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 12px; cursor: pointer; line-height: 1; }',
@@ -3985,7 +4064,7 @@
       '.ts-we-note.good { color: #86efac; } .ts-we-note.bad { color: #fca5a5; }',
       '.ts-we-mbar { height: 7px; background: rgba(255,255,255,0.12); border-radius: 999px; overflow: hidden; }',
       '.ts-we-mfill { height: 100%; background: linear-gradient(90deg,#facc15,#4ade80); } .ts-we-mfill.raid { background: linear-gradient(90deg,#f97316,#ef4444); }',
-      '#' + TOAST_ID + ' { position: fixed; top: 14px; left: 50%; transform: translateX(-50%) translateY(-16px); z-index: 1000016; opacity: 0; pointer-events: none; padding: 8px 14px; border-radius: 999px; max-width: calc(100vw - 24px); font: 700 11.5px/1.2 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.95); border: 1px solid rgba(217,178,74,0.68); box-shadow: 0 8px 24px rgba(0,0,0,0.6); transition: opacity 0.2s, transform 0.2s; }',
+      '#' + TOAST_ID + ' { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 96px); left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 1000016; opacity: 0; pointer-events: none; padding: 7px 13px; border-radius: 999px; max-width: calc(100vw - 24px); text-align: center; font: 700 11px/1.25 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.95); border: 1px solid rgba(217,178,74,0.68); box-shadow: 0 8px 24px rgba(0,0,0,0.6); transition: opacity 0.2s, transform 0.2s; }',
       '#' + TOAST_ID + '.show { opacity: 1; transform: translateX(-50%) translateY(0); } #' + TOAST_ID + '.win { border-color: #86efac; color: #dcfce7; } #' + TOAST_ID + '.err { border-color: #f87171; color: #fee2e2; }',
       '@media (max-width: 410px) { #' + HUD_ID + ' { padding: 4px 5px; font-size: 9.2px; gap: 3px; } .ts-we-hud-left { gap: 4px; } .ts-we-hbtn { padding: 4px 5px; font-size: 9px; } body.' + WORLD_BODY_CLS + ' #tdso-fab, body.' + WORLD_BODY_CLS + ' #ts-lo-btn, body.' + WORLD_BODY_CLS + ' #ts-al-btn, body.' + WORLD_BODY_CLS + ' #ts-rg-btn { font-size: 9px !important; padding: 0 2px !important; } .ts-we-hslots { gap: 5px; } .ts-we-hslot { padding: 6px 7px; } .ts-we-metrics { gap: 4px; } .ts-we-metric strong { font-size: 10.6px; } }'
     ].join('\n');
@@ -3998,6 +4077,13 @@
       toastEl.setAttribute('role', 'status'); toastEl.setAttribute('aria-live', 'polite');
       document.body.appendChild(toastEl);
     }
+    try {
+      const topHud = document.querySelector('.hud-top');
+      if (topHud && typeof topHud.getBoundingClientRect === 'function') {
+        const r = topHud.getBoundingClientRect();
+        if (r && r.bottom > 20) toastEl.style.top = Math.round(r.bottom + 6) + 'px';
+      }
+    } catch (_) {}
     toastEl.textContent = String(msg || '');
     toastEl.className = 'show' + (tone === 'err' ? ' err' : (tone === 'win' ? ' win' : ''));
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { if (toastEl) toastEl.className = ''; }, 2800);
@@ -4102,7 +4188,7 @@
           '<div class="ts-we-tr-row"><span class="ts-we-tr-name">' + ic + ' ' + esc(nm) + '</span>' +
           '<span class="ts-we-tr-status">' + esc(st) + '</span></div>' +
           '<div class="ts-we-tr-row"><span class="ts-we-tr-time" data-tr-time="' + esc(m.id) + '">' + formatClockHMS(info.remSec) + '</span>' +
-          '<span style="font-size:8.8px;color:#94a3b8;">Ir</span></div>' +
+          '<span style="font-size:8.8px;font-weight:800;color:#fde68a;background:rgba(250,204,21,0.16);border:1px solid rgba(250,204,21,0.42);border-radius:999px;padding:1px 6px;">Ir ↗</span></div>' +
           '<div class="ts-we-tr-bar"><div class="ts-we-tr-fill" data-tr-fill="' + esc(m.id) + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
           '</button>';
       }).join('');
@@ -4114,7 +4200,7 @@
           const found = state.marches.find((x) => x.id === mid);
           if (found) {
             const liveInfo = getMarchMotion(found, Date.now());
-            focusOnWorld(liveInfo.x, liveInfo.y, Math.max(cam.zoom, 0.92));
+            focusOnWorld(liveInfo.x, liveInfo.y, Math.max(cam.zoom, 1.42));
           }
         });
       });
@@ -5008,7 +5094,7 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true,
     spritesStatus,
     worldSize: { w: WORLD_W, h: WORLD_H },
     bridge: { x1: BRIDGE_X1, x2: BRIDGE_X2, cx: BRIDGE_CX, y: BRIDGE_Y },
@@ -5020,6 +5106,7 @@
       const failed = keys.filter((k) => !!(worldSprites[k] && worldSprites[k].failed));
       return { base: WORLD_SPRITE_BASE, files: Object.assign({}, WORLD_SPRITE_FILES), total: keys.length, ready, failed };
     },
+    computeMarchUnitCssScale,
     getMarchFormationSpec,
     getRoutes: () => Object.assign({}, ROUTE_DEFS),
     open: handleWorldOpen, getState: () => state, closeModal,

@@ -19,6 +19,7 @@ const entries = [
   'realtime-alliance.js',
   'ranking-global.js',
   'visual-juice.js',
+  'world-rpg-systems.js',
   'world-expeditions.js',
   'online-client.js',
   'ui-hud-layout.js',

@@ -18,6 +18,7 @@ const entries = [
   'liveops-events.js',
   'realtime-alliance.js',
   'ranking-global.js',
+  'visual-juice.js',
   'online-client.js',
   'manifest.json',
   'sw.js',

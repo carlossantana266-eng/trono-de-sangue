@@ -150,6 +150,7 @@
           <div id="speedup-bar" class="speedup-bar" hidden>
             <button id="btn-use-speedup15" class="mini-gold-btn">Acelerar -15s (<span id="inv-speedup15">0</span>)</button>
             <button id="btn-use-finish" class="mini-gold-btn">Concluir Agora (<span id="inv-finish">0</span>)</button>
+            <button id="btn-open-speedups" class="mini-gold-btn" style="grid-column: 1 / -1; background: linear-gradient(180deg,#facc15,#ca8a04); color:#1a1203; font-weight:800;">⚡ Acelerar Obra (Mochila)</button>
           </div>
         </div>
       </div>
@@ -268,12 +269,13 @@
     </button>
   </nav>
 
-  <script src="game.js?v=15"></script>
+  <script src="game.js?v=16"></script>
   <script src="extras.js?v=5"></script>
   <script src="loja-extra.js?v=1"></script>
   <script src="reino-expansao.js?v=2"></script>
 <script src="cronicas-pack.js?v=2"></script>
-  <script src="salvage-system.js?v=1"></script>
+  <script src="salvage-system.js?v=2"></script>
+  <script src="speedups.js?v=1"></script>
  <script>
   window.TDS_SUPABASE_URL = "https://wvlughonfwgptxhnwycr.supabase.co";
   window.TDS_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind2bHVnaG9uZndncHR4aG53eWNyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MjcxMDcsImV4cCI6MjExNDAwMzEwN30.69SdoQEhLkgwThrrSrpvqYMEZL7NjgRu2Rupt01P7qE";
@@ -282,12 +284,12 @@
   <script src="realtime-alliance.js?v=1"></script>
   <script src="ranking-global.js?v=2"></script> 
   <script src="visual-juice.js?v=1"></script>
-  <script src="world-expeditions.js?v=14"></script>
+  <script src="world-expeditions.js?v=15"></script>
   <script src="salvage-combat.js?v=1"></script>
   <script src="online-client.js?v=7"></script>
 <script src="ui-hud-layout.js?v=1"></script>
 <script src="citadel-live.js?v=3"></script>
-<script src="citadel-systems.js?v=2"></script>
+<script src="citadel-systems.js?v=3"></script>
   <script> 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(function () {});

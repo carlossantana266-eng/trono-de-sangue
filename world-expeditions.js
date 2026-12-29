@@ -1,19 +1,20 @@
-/* Trono de Sangue — Motor 2D HTML5 Canvas sobre Arte Ilustrada v11 (world-expeditions.js)
- * 100% isolado: não altera game.js, extras.js, ui-hud-layout.js, ranking-global.js ou index.html.
+/* Trono de Sangue — Motor 2D HTML5 Canvas com Sprites Ilustrados v12 (world-expeditions.js)
+ * 100% isolado: não altera game.js, extras.js, ui-hud-layout.js, ranking-global.js, citadel-systems.js ou citadel-live.js.
  *
- * Novidades v11:
- * - Substitui o cenário geométrico plano (grama vetorial, árvores triangulares, rio e estradas lisas)
- *   pela arte ilustrada 1798563308190.jpg (com fallback automático para mundo-bg.jpg e assets/mapa-mundo-bg.webp).
- * - Mundo 1200x1600 (proporção 3:4 fiel à arte 1728x2304) com pan/zoom suave sem bordas vazias.
- * - Realinha Castelo, 4 Recursos, 3 Incursões, 5 Feras/Saqueadores, 5 Reinos Bots, travessia da ponte de pedra
- *   e todas as rotas/patrulhas sobre as clareiras, estradas e pontes reais da ilustração.
- * - Mantém 100% intactos: Energia, Tela de Seleção de Marcha, Heróis, 3 Quartéis, Hospital, Ciência,
- *   Rastreador de Marchas, Seta do Castelo, Invasões, Bots, Lupa de Busca Tática e Carruagem estilo Faraó.
+ * Novidades v12:
+ * - Substitui os desenhos vetoriais de castelos, acampamentos, feras e recursos pelos 12 sprites PNG
+ *   transparentes recortados em assets/world/ (com fallback vetorial automático se algum PNG falhar).
+ * - Mantém sombras ovais suaves no chão, escala proporcional ao zoom, respiração/flutuação nas feras,
+ *   pulso de seleção/marcha ativa, flash aditivo de dano e brilho nas fogueiras/braseiros/lanterna.
+ * - Corrige margem/clamping de rótulos para evitar corte na borda esquerda ([LUA] Lady Lyra Nv.2) e
+ *   melhora nitidez/espaçamento de [FER] Barão Draco Nv.5.
+ * - Mantém 100% intactos: fundo 1798563308190.jpg, Carruagem Faraó, Energia, Seleção de Marcha, Heróis,
+ *   3 Quartéis, Hospital, Ciência, Rastreador, Seta do Castelo, Invasões, 5 Bots e Lupa de Busca Tática.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v11) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v12) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -36,6 +37,21 @@
   const WORLD_BODY_CLS = 'ts-we-world-active';
 
   const MAP_BG_CANDIDATES = ['./1798563308190.jpg', './mundo-bg.jpg', './assets/mapa-mundo-bg.webp'];
+  const WORLD_SPRITE_BASE = './assets/world/';
+  const WORLD_SPRITE_FILES = {
+    castle_player:  'castelo-jogador.png',
+    bot_ally:       'castelo-aliado.png',
+    bot_rival:      'castelo-rival.png',
+    camp:           'acampamento.png',
+    beast_wolf:     'fera-lobo.png',
+    beast_scorpion: 'fera-escorpiao.png',
+    beast_lion:     'fera-leao.png',
+    beast_dragon:   'fera-dragao.png',
+    res_food:       'rec-campo.png',
+    res_wood:       'rec-floresta.png',
+    res_stone:      'rec-montanha.png',
+    res_iron:       'rec-mina.png'
+  };
 
   const WORLD_W = 1200;
   const WORLD_H = 1600;
@@ -160,7 +176,7 @@
     { id: 'raider_horde',   kind: 'monster',  icon: '🏴', short: 'Horda',        name: 'Horda de Saqueadores',        level: 5, power: 720, gold: 320, bonusRes: 'iron',  bonusAmt: 210, respawnSec: 24, combatMs: 6800, energyCost: 24, archetype: 'raider_horde',   isRaider: true, x: 348,  y: 248,  hitR: 72 },
     { id: 'beast_lion',     kind: 'monster',  icon: '🦁', short: 'Leão Sangue',  name: 'Leão de Sangue (Fera)',       level: 6, power: 880, gold: 430, bonusRes: 'iron',  bonusAmt: 240, respawnSec: 26, combatMs: 7200, energyCost: 28, archetype: 'beast_lion',     isBeast: true, x: 744,  y: 1368, hitR: 74 },
     // Bots de Reinos Vivos v8 (2 Aliados + 3 Rivais/Neutros)
-    { id: 'bot_lyra',  kind: 'bot', relation: 'ally',  tag: 'LUA',  icon: '🏰', short: 'Lady Lyra',    name: '[LUA] Lady Lyra',    level: 2, power: 240, helpGold: 50, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#2563eb', trimCol: '#fde047', patrolTarget: 'raider_camp',    x: 156,  y: 416,  hitR: 72 },
+    { id: 'bot_lyra',  kind: 'bot', relation: 'ally',  tag: 'LUA',  icon: '🏰', short: 'Lady Lyra',    name: '[LUA] Lady Lyra',    level: 2, power: 240, helpGold: 50, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#2563eb', trimCol: '#fde047', patrolTarget: 'raider_camp',    x: 186,  y: 416,  hitR: 72 },
     { id: 'bot_kael',  kind: 'bot', relation: 'ally',  tag: 'SOL',  icon: '🏰', short: 'Lorde Kael',   name: '[SOL] Lorde Kael',   level: 3, power: 390, helpGold: 70, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#0284c7', trimCol: '#facc15', patrolTarget: 'beast_wolf',     x: 516,  y: 1424, hitR: 72 },
     { id: 'bot_morv',  kind: 'bot', relation: 'rival', tag: 'UMBR', icon: '🏯', short: 'Duque Morvath',name: '[UMBR] Duque Morvath',level: 4, power: 510, gold: 195, bonusRes: 'stone', bonusAmt: 165, respawnSec: 40, combatMs: 6400, energyCost: 22, bannerCol: '#7e22ce', trimCol: '#e879f9', patrolTarget: 'mob_west',       x: 516,  y: 536,  hitR: 72 },
     { id: 'bot_draco', kind: 'bot', relation: 'rival', tag: 'FER',  icon: '🏯', short: 'Barão Draco',  name: '[FER] Barão Draco',  level: 5, power: 680, gold: 295, bonusRes: 'iron',  bonusAmt: 195, respawnSec: 45, combatMs: 6800, energyCost: 25, bannerCol: '#b91c1c', trimCol: '#fb923c', patrolTarget: 'mob_dragon',     x: 708,  y: 376,  hitR: 74 },
@@ -196,7 +212,7 @@
     raider_horde:   ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 588, y: 312 }, { x: 468, y: 288 }, { x: 396, y: 262 }]),
     beast_lion:     [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 588, y: 1248 }, { x: 624, y: 1312 }, { x: 696, y: 1352 }],
     // Bots margem oeste
-    bot_lyra:       ROUTE_TO_HUB.concat([{ x: 516, y: 716 }, { x: 408, y: 668 }, { x: 312, y: 628 }, { x: 336, y: 520 }, { x: 264, y: 452 }, { x: 204, y: 430 }]),
+    bot_lyra:       ROUTE_TO_HUB.concat([{ x: 516, y: 716 }, { x: 408, y: 668 }, { x: 312, y: 628 }, { x: 336, y: 520 }, { x: 264, y: 452 }, { x: 228, y: 430 }]),
     bot_kael:       [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 588, y: 1248 }, { x: 612, y: 1328 }, { x: 552, y: 1392 }],
     bot_morv:       ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 576, y: 548 }, { x: 548, y: 540 }]),
     bot_draco:      ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 676, y: 378 }])
@@ -204,7 +220,7 @@
 
   // Patrulhas autônomas locais dos Bots (mantidas na mesma margem do rio)
   const BOT_PATROL_ROUTES = {
-    bot_lyra:  [{ x: 186, y: 424 },  { x: 264, y: 452 },  { x: 320, y: 536 },  { x: 268, y: 588 }],
+    bot_lyra:  [{ x: 214, y: 424 },  { x: 264, y: 452 },  { x: 320, y: 536 },  { x: 268, y: 588 }],
     bot_kael:  [{ x: 492, y: 1408 }, { x: 432, y: 1360 }, { x: 344, y: 1336 }, { x: 294, y: 1326 }],
     bot_morv:  [{ x: 548, y: 540 },  { x: 642, y: 576 },  { x: 668, y: 668 },  { x: 702, y: 704 }],
     bot_draco: [{ x: 684, y: 372 },  { x: 624, y: 348 },  { x: 668, y: 274 },  { x: 778, y: 214 }],
@@ -261,6 +277,7 @@
   let state = null;
   let frameEl = null, stageEl = null, canvasEl = null, ctx = null;
   let mapBgImg = null, mapBgReady = false, mapBgSrc = '', mapBgStarted = false;
+  let worldSprites = Object.create(null), worldSpritesStarted = false;
   let hudEl = null, invAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, overlayEl = null, toastEl = null;
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
@@ -2160,6 +2177,31 @@
     tryNext();
   }
 
+  function loadWorldSprites() {
+    if (worldSpritesStarted || typeof Image !== 'function') return;
+    worldSpritesStarted = true;
+    Object.keys(WORLD_SPRITE_FILES).forEach((key) => {
+      const src = WORLD_SPRITE_BASE + WORLD_SPRITE_FILES[key];
+      const rec = { img: null, ready: false, failed: false, src };
+      worldSprites[key] = rec;
+      const img = new Image();
+      img.decoding = 'async';
+      img.onload = () => {
+        if ((img.naturalWidth || img.width || 0) > 0) {
+          rec.img = img;
+          rec.ready = true;
+          if (isWorldTabActive()) renderCanvas();
+        } else {
+          rec.failed = true;
+        }
+      };
+      img.onerror = () => {
+        rec.failed = true;
+      };
+      img.src = src;
+    });
+  }
+
   function drawMapBackground(c) {
     if (mapBgReady && mapBgImg) {
       const iw = mapBgImg.naturalWidth || mapBgImg.width || WORLD_W;
@@ -2314,61 +2356,115 @@
     }
   }
 
+  function getWorldSprite(key) {
+    const rec = worldSprites[key];
+    return (rec && rec.ready && rec.img) ? rec.img : null;
+  }
+
+  function drawSpriteFitted(c, img, cx, cy, targetW, opts) {
+    const iw = img.naturalWidth || img.width || targetW;
+    const ih = img.naturalHeight || img.height || targetW;
+    const dw = targetW;
+    const dh = targetW * (ih / Math.max(1, iw));
+    const o = opts || {};
+    const sx = o.scaleX !== undefined ? o.scaleX : 1;
+    const sy = o.scaleY !== undefined ? o.scaleY : 1;
+    const rot = o.rot || 0;
+    const hitF = o.hitF || 0;
+    const dy = o.anchorBottom ? -dh : -dh * 0.5;
+
+    c.save();
+    c.translate(cx, cy);
+    if (rot) c.rotate(rot);
+    if (sx !== 1 || sy !== 1) c.scale(sx, sy);
+    c.drawImage(img, -dw * 0.5, dy, dw, dh);
+    if (hitF > 0.02) {
+      c.save();
+      c.globalCompositeOperation = 'lighter';
+      c.globalAlpha = Math.min(0.68, hitF * 0.68);
+      c.drawImage(img, -dw * 0.5, dy, dw, dh);
+      c.restore();
+    }
+    c.restore();
+    return { w: dw, h: dh };
+  }
+
+  function drawActivePulseRing(c, x, y, rx, ry, col) {
+    const p = 0.45 + Math.sin(simTime * 5.2) * 0.25;
+    c.save();
+    c.globalAlpha = p;
+    c.strokeStyle = col || '#fde047';
+    c.lineWidth = 2.6;
+    c.beginPath();
+    c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
+  }
+
   function drawBotCastle(c, bot, march, info, now) {
     const x = bot.x, y = bot.y, lv = getSpotLevel(bot);
     const isAlly = bot.relation === 'ally';
-    const hitF = spotFlash[bot.id] > 0;
+    const rt = march && combatRuntime[march.id];
+    const lungeX = rt && march.type === 'raid' ? -rt.lungeE * 10 : 0;
+    const hitF = spotFlash[bot.id] || 0;
     const cdLeft = getBotCooldownLeft(bot.id, now);
     const onCd = !march && cdLeft > 0;
     const wallMain = isAlly ? '#cbd5e1' : '#334155';
     const wallDark = isAlly ? '#64748b' : '#1e293b';
     const roofLit = isAlly ? '#2563eb' : (bot.bannerCol || '#b91c1c');
     const roofDark = isAlly ? '#1e3a8a' : '#3b0764';
+    const sp = getWorldSprite(isAlly ? 'bot_ally' : 'bot_rival');
 
     c.save();
-    if (onCd && !isAlly) c.globalAlpha = 0.62;
-    castShadow(c, x + 6, y + 18, 56, 23, 0.38);
-    if (isAlly) glow(c, x, y + 2, 64, 'rgba(56,189,248,0.18)', 'rgba(56,189,248,0)');
-    else glow(c, x, y + 2, 62, 'rgba(190,24,93,0.16)', 'rgba(190,24,93,0)');
+    if (onCd && !isAlly) c.globalAlpha = 0.64;
+    if (march && info && info.phase !== 'ready') {
+      drawActivePulseRing(c, x, y + 18, 56, 25, isAlly ? '#60a5fa' : '#fb7185');
+    }
+    castShadow(c, x + 5, y + 20, sp ? 58 : 56, sp ? 24 : 23, 0.36);
+    if (isAlly) glow(c, x, y + 2, 68, 'rgba(56,189,248,0.18)', 'rgba(56,189,248,0)');
+    else glow(c, x, y + 2, 66, 'rgba(190,24,93,0.17)', 'rgba(190,24,93,0)');
 
-    // Muralha externa 2.5D
-    c.fillStyle = hitF ? '#fef08a' : wallDark; c.strokeStyle = '#090d16'; c.lineWidth = 2.2;
-    rr(c, x - 40, y - 16, 80, 34, 5); c.fill(); c.stroke();
-    c.fillStyle = hitF ? '#fff7ed' : wallMain;
-    rr(c, x - 40, y - 28, 80, 19, 5); c.fill(); c.stroke();
-    // Portão
-    c.fillStyle = '#0f172a'; rr(c, x - 11, y - 4, 22, 20, 6); c.fill();
-    glow(c, x, y + 6, 16, isAlly ? 'rgba(250,204,21,0.36)' : 'rgba(244,63,94,0.32)', 'rgba(0,0,0,0)');
-
-    // 2 torres laterais
-    [x - 38, x + 38].forEach((tx, idx) => {
-      circ(c, tx, y - 20, 11.5, wallMain, '#090d16', 1.8);
-      polyPath(c, [[tx - 11, y - 22], [tx, y - 40], [tx, y - 18]], roofLit, '#090d16', 1.2);
-      polyPath(c, [[tx, y - 40], [tx + 11, y - 22], [tx, y - 18]], roofDark, '#090d16', 1.2);
-      drawBanner(c, tx, y - 40, 11, 13, bot.bannerCol, bot.trimCol, idx * 1.9 + 0.5);
-    });
-
-    // Keep central
-    c.fillStyle = hitF ? '#fef08a' : wallMain;
-    c.fillRect(x - 16, y - 40, 17, 30); c.strokeRect(x - 16, y - 40, 17, 30);
-    c.fillStyle = hitF ? '#fde68a' : wallDark;
-    c.fillRect(x + 1, y - 40, 15, 30); c.strokeRect(x + 1, y - 40, 15, 30);
-    polyPath(c, [[x - 21, y - 40], [x, y - 64], [x, y - 37]], roofLit, '#090d16', 1.6);
-    polyPath(c, [[x, y - 64], [x + 21, y - 40], [x, y - 37]], roofDark, '#090d16', 1.6);
-    drawBanner(c, x, y - 64, 19, 21, bot.bannerCol, bot.trimCol, 0.7);
+    if (sp) {
+      drawSpriteFitted(c, sp, x + lungeX, y + 36, isAlly ? 136 : 140, { anchorBottom: true, hitF });
+      if (!isAlly && !onCd) {
+        const bp = 0.28 + Math.sin(simTime * 8.5 + x * 0.05) * 0.12;
+        glow(c, x + lungeX - 38, y - 14, 16, 'rgba(251,146,60,' + bp.toFixed(2) + ')', 'rgba(251,146,60,0)');
+        glow(c, x + lungeX + 38, y - 12, 16, 'rgba(251,146,60,' + bp.toFixed(2) + ')', 'rgba(251,146,60,0)');
+      }
+    } else {
+      // Fallback vetorial caso PNG falhe
+      c.fillStyle = hitF > 0 ? '#fef08a' : wallDark; c.strokeStyle = '#090d16'; c.lineWidth = 2.2;
+      rr(c, x - 40, y - 16, 80, 34, 5); c.fill(); c.stroke();
+      c.fillStyle = hitF > 0 ? '#fff7ed' : wallMain;
+      rr(c, x - 40, y - 28, 80, 19, 5); c.fill(); c.stroke();
+      c.fillStyle = '#0f172a'; rr(c, x - 11, y - 4, 22, 20, 6); c.fill();
+      glow(c, x, y + 6, 16, isAlly ? 'rgba(250,204,21,0.36)' : 'rgba(244,63,94,0.32)', 'rgba(0,0,0,0)');
+      [x - 38, x + 38].forEach((tx, idx) => {
+        circ(c, tx, y - 20, 11.5, wallMain, '#090d16', 1.8);
+        polyPath(c, [[tx - 11, y - 22], [tx, y - 40], [tx, y - 18]], roofLit, '#090d16', 1.2);
+        polyPath(c, [[tx, y - 40], [tx + 11, y - 22], [tx, y - 18]], roofDark, '#090d16', 1.2);
+        drawBanner(c, tx, y - 40, 11, 13, bot.bannerCol, bot.trimCol, idx * 1.9 + 0.5);
+      });
+      c.fillStyle = hitF > 0 ? '#fef08a' : wallMain;
+      c.fillRect(x - 16, y - 40, 17, 30); c.strokeRect(x - 16, y - 40, 17, 30);
+      c.fillStyle = hitF > 0 ? '#fde68a' : wallDark;
+      c.fillRect(x + 1, y - 40, 15, 30); c.strokeRect(x + 1, y - 40, 15, 30);
+      polyPath(c, [[x - 21, y - 40], [x, y - 64], [x, y - 37]], roofLit, '#090d16', 1.6);
+      polyPath(c, [[x, y - 64], [x + 21, y - 40], [x, y - 37]], roofDark, '#090d16', 1.6);
+      drawBanner(c, x, y - 64, 19, 21, bot.bannerCol, bot.trimCol, 0.7);
+    }
     c.restore();
 
-    if (march && info && info.phase === 'acting' && march.type === 'raid') {
-      const rt = combatRuntime[march.id];
-      if (rt) drawBar(c, x, y - 70, 74, 8.5, rt.enemyHp, '#ef4444', rt.enemyTrail);
+    if (march && info && info.phase === 'acting' && march.type === 'raid' && rt) {
+      drawBar(c, x, y - (sp ? 86 : 70), 76, 8.5, rt.enemyHp, '#ef4444', rt.enemyTrail);
     }
 
     const border = isAlly ? '#60a5fa' : (bot.trimCol || '#f43f5e');
-    const bg = isAlly ? 'rgba(12,28,58,0.92)' : 'rgba(42,10,32,0.92)';
-    const txt = isAlly ? '#dbeafe' : '#fce7f3';
-    const lblY = y + 36;
+    const bg = isAlly ? 'rgba(10,24,52,0.94)' : 'rgba(38,10,28,0.94)';
+    const txt = isAlly ? '#e0f2fe' : '#fce7f3';
+    const lblY = y + (sp ? 46 : 36);
     if (onCd) {
-      drawLabelPill(c, x, lblY, (isAlly ? '🤝 ' : '🛡️ ') + formatDuration(cdLeft / 1000), '#94a3b8', 'rgba(15,23,42,0.86)', '#cbd5e1', true);
+      drawLabelPill(c, x, lblY, (isAlly ? '🤝 ' : '🛡️ ') + formatDuration(cdLeft / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
     } else if (march && info) {
       const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? (march.type === 'aid' ? 'Reforço' : 'Cerco') : 'Volta');
       drawLabelPill(c, x, lblY, ph + ' ' + formatDuration(info.remSec), border, bg, txt, true);
@@ -2386,7 +2482,6 @@
     c.save(); c.translate(info.x, info.y);
     ell(c, 1, 7, 13, 4.5, 'rgba(0,0,0,0.34)');
     c.save(); c.scale(info.dir < 0 ? -1 : 1, 1);
-    // Pequena dupla de batedores/cavalaria do bot (leve p/ manter 60 FPS)
     [-6, 6].forEach((ox, idx) => {
       const oy = idx === 0 ? -1 : 1;
       const b = oy + (idx === 0 ? bob : -bob * 0.6);
@@ -2407,20 +2502,17 @@
     if (!im) return;
     const pulse = 0.45 + Math.sin(simTime * 8) * 0.25;
     c.save(); c.translate(im.x, im.y);
-    // Aura vermelha de ameaça no chão
     glow(c, 0, 4, 34, 'rgba(239,68,68,' + (pulse * 0.55).toFixed(2) + ')', 'rgba(239,68,68,0)');
     castShadow(c, 2, 10, 22, 8, 0.45);
     c.save(); c.scale(im.dir < 0 ? -1 : 1, 1);
     const bob = Math.abs(Math.sin(simTime * 11)) * -3;
     if (inv.isBeast) {
-      // Fera Alfa invasora compacta
       const fur = inv.archetype === 'beast_scorpion' ? '#b45309' : (inv.archetype === 'beast_lion' ? '#dc2626' : '#475569');
       ell(c, 0, bob, 16, 9, fur, -0.05);
       c.strokeStyle = '#0f172a'; c.lineWidth = 1.6; c.stroke();
       circ(c, 11, bob - 5, 7, inv.archetype === 'beast_lion' ? '#991b1b' : fur, '#0f172a', 1.4);
       circ(c, 14, bob - 6, 2.2, '#facc15');
     } else {
-      // Grupo de Saqueadores invasores
       [-9, 2, 11].forEach((ox, idx) => {
         const b = bob * (idx % 2 === 0 ? 1 : 0.7);
         c.fillStyle = '#7f1d1d'; c.strokeStyle = '#090d16'; c.lineWidth = 1.1;
@@ -2439,20 +2531,46 @@
       const hpRatio = clamp((inv.fightEndsAt - now) / INVASION_FIGHT_MS, 0, 1);
       drawBar(c, 0, -36, 56, 7.5, hpRatio, '#ef4444');
     }
-    drawLabelPill(c, 0, 26, '⚠️ ' + (im.phase === 'marching' ? formatDuration(im.remSec) : (im.phase === 'fighting' ? 'Combate!' : 'Portão!')), '#ef4444', 'rgba(69,10,10,0.94)', '#fecaca', true);
+    drawLabelPill(c, 0, 26, '⚠️ ' + (im.phase === 'marching' ? formatDuration(im.remSec) : (im.phase === 'fighting' ? 'Combate!' : 'Portão!')), '#ef4444', 'rgba(69,10,10,0.94)', '#fecaca', true, true);
     c.restore();
   }
 
-  function drawLabelPill(c, x, y, text, border, bg, textColor, small) {
+  function drawLabelPill(c, x, y, text, border, bg, textColor, small, noClamp) {
     c.save();
-    const inv = clamp(0.84 / Math.max(0.35, cam.zoom), 0.92, 1.38);
-    c.translate(x, y); c.scale(inv, inv);
-    c.font = '700 ' + (small ? 12 : 13) + 'px "Inter", system-ui, sans-serif';
-    const pw = c.measureText(text).width + 18, ph = small ? 22 : 24;
-    c.fillStyle = bg || 'rgba(11,17,30,0.92)'; c.strokeStyle = border || '#d9b24a'; c.lineWidth = 1.9;
-    rr(c, -pw / 2, -ph / 2, pw, ph, ph / 2); c.fill(); c.stroke();
-    c.fillStyle = textColor || '#fef3c7'; c.textAlign = 'center'; c.textBaseline = 'middle';
-    c.fillText(text, 0, 0.5); c.restore();
+    const inv = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
+    c.font = '700 ' + (small ? 11.5 : 12.5) + 'px "Inter", system-ui, sans-serif';
+    const pw = Math.ceil(c.measureText(text).width) + 16;
+    const ph = small ? 21 : 23;
+    let drawX = x;
+    let drawY = y;
+    if (!noClamp) {
+      const halfWorldW = (pw * inv) * 0.5;
+      const halfWorldH = (ph * inv) * 0.5;
+      drawX = clamp(drawX, halfWorldW + 10, WORLD_W - halfWorldW - 10);
+      drawY = clamp(drawY, halfWorldH + 10, WORLD_H - halfWorldH - 10);
+      // Mantém rótulos próximos à borda visível inteiros (evita cortar [LUA] Lady Lyra Nv.2 na abertura)
+      const visHalfW = (viewW * 0.5) / Math.max(0.34, cam.zoom);
+      const visLeft = cam.x - visHalfW;
+      const visRight = cam.x + visHalfW;
+      if (visRight - visLeft > pw * inv + 24 && x >= visLeft - 48 && x <= visRight + 48) {
+        drawX = clamp(drawX, visLeft + halfWorldW + 8, visRight - halfWorldW - 8);
+      }
+    }
+    c.translate(drawX, drawY);
+    c.scale(inv, inv);
+    c.fillStyle = bg || 'rgba(10,15,28,0.94)';
+    c.strokeStyle = border || '#d9b24a';
+    c.lineWidth = 1.8;
+    rr(c, -pw / 2, -ph / 2, pw, ph, ph / 2);
+    c.fill();
+    c.stroke();
+    c.fillStyle = textColor || '#fef3c7';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.shadowColor = 'rgba(0,0,0,0.72)';
+    c.shadowBlur = 2;
+    c.fillText(text, 0, 0.5);
+    c.restore();
   }
 
   function drawBar(c, x, y, w, h, ratio, fill, trailRatio) {
@@ -2486,68 +2604,79 @@
 
   function drawCastle(c) {
     const x = CASTLE_POS.x, y = CASTLE_POS.y, pending = totalPendingLoot();
+    const sp = getWorldSprite('castle_player');
     c.save();
     if (explorePulse > 0) {
       c.strokeStyle = 'rgba(250,204,21,' + (explorePulse * 0.78).toFixed(2) + ')';
-      c.lineWidth = 5; c.beginPath(); c.arc(x, y - 10, 70 + (1 - explorePulse) * 260, 0, Math.PI * 2); c.stroke();
+      c.lineWidth = 5; c.beginPath(); c.arc(x, y - 10, 74 + (1 - explorePulse) * 260, 0, Math.PI * 2); c.stroke();
     }
-    // Sombra projetada longa a Sudeste
-    castShadow(c, x + 8, y + 20, 82, 34, 0.42);
-    // Muralha externa 2.5D (frente sombreada + topo iluminado)
-    c.fillStyle = '#475569'; c.strokeStyle = '#0f172a'; c.lineWidth = 2.5;
-    rr(c, x - 58, y - 22, 116, 46, 6); c.fill(); c.stroke();
-    c.fillStyle = '#94a3b8'; rr(c, x - 58, y - 38, 116, 26, 6); c.fill(); c.stroke();
-    c.fillStyle = '#334155'; c.fillRect(x - 46, y - 26, 92, 32);
-    // Ameias ao longo da muralha frontal
-    for (let mx = x - 44; mx <= x + 36; mx += 16) {
-      c.fillStyle = '#cbd5e1'; c.fillRect(mx, y + 12, 9, 8); c.strokeRect(mx, y + 12, 9, 8);
+    castShadow(c, x + 6, y + 24, sp ? 76 : 82, sp ? 30 : 34, 0.38);
+    glow(c, x, y + 4, 90, pending > 0 ? 'rgba(74,222,128,0.22)' : 'rgba(250,204,21,0.16)', 'rgba(0,0,0,0)');
+
+    if (sp) {
+      drawSpriteFitted(c, sp, x, y + 48, 164, { anchorBottom: true });
+      const tg = 0.45 + Math.sin(simTime * 8.5) * 0.14;
+      glow(c, x + 22, y - 8, 20, 'rgba(251,191,36,' + tg.toFixed(2) + ')', 'rgba(251,146,60,0)');
+    } else {
+      // Fallback vetorial caso PNG falhe
+      c.fillStyle = '#475569'; c.strokeStyle = '#0f172a'; c.lineWidth = 2.5;
+      rr(c, x - 58, y - 22, 116, 46, 6); c.fill(); c.stroke();
+      c.fillStyle = '#94a3b8'; rr(c, x - 58, y - 38, 116, 26, 6); c.fill(); c.stroke();
+      c.fillStyle = '#334155'; c.fillRect(x - 46, y - 26, 92, 32);
+      for (let mx = x - 44; mx <= x + 36; mx += 16) {
+        c.fillStyle = '#cbd5e1'; c.fillRect(mx, y + 12, 9, 8); c.strokeRect(mx, y + 12, 9, 8);
+      }
+      c.fillStyle = '#1e293b'; rr(c, x - 16, y - 48, 32, 26, 9); c.fill();
+      c.fillStyle = '#78350f'; rr(c, x - 11, y - 44, 22, 20, 6); c.fill();
+      glow(c, x, y - 32, 30, 'rgba(251,191,36,' + (0.34 + Math.sin(simTime * 8) * 0.08).toFixed(2) + ')', 'rgba(251,146,60,0)');
+      [[x - 56, y - 36], [x + 56, y - 36], [x - 56, y + 18], [x + 56, y + 18]].forEach((t) => {
+        ell(c, t[0] + 10, t[1] + 9, 16, 8, 'rgba(0,0,0,0.34)');
+        circ(c, t[0], t[1], 15, '#94a3b8', '#0f172a', 2);
+        polyPath(c, [[t[0] - 14, t[1] - 2], [t[0], t[1] - 25], [t[0], t[1] + 2]], '#2563eb', '#0f172a', 1.4);
+        polyPath(c, [[t[0], t[1] - 25], [t[0] + 14, t[1] - 2], [t[0], t[1] + 2]], '#1e3a8a', '#0f172a', 1.4);
+        circ(c, t[0], t[1] - 26, 2.6, '#fde047');
+      });
+      drawBanner(c, x - 56, y - 61, 14, 16, '#b91c1c', '#fde047', 1.1);
+      drawBanner(c, x + 56, y - 61, 14, 16, '#b91c1c', '#fde047', 2.8);
+      ell(c, x + 16, y - 6, 30, 14, 'rgba(0,0,0,0.32)');
+      c.fillStyle = '#e2e8f0'; c.strokeStyle = '#1e293b'; c.lineWidth = 2.4;
+      c.fillRect(x - 25, y - 50, 26, 44); c.strokeRect(x - 25, y - 50, 26, 44);
+      c.fillStyle = '#94a3b8';
+      c.fillRect(x + 1, y - 50, 24, 44); c.strokeRect(x + 1, y - 50, 24, 44);
+      [-12, 10].forEach((ox) => { c.fillStyle = '#facc15'; rr(c, x + ox - 3, y - 36, 6, 10, 3); c.fill(); });
+      polyPath(c, [[x - 32, y - 50], [x, y - 88], [x, y - 46]], '#2563eb', '#0f172a', 1.8);
+      polyPath(c, [[x, y - 88], [x + 32, y - 50], [x, y - 46]], '#172554', '#0f172a', 1.8);
+      drawBanner(c, x, y - 88, 26, 26, '#dc2626', '#fde047', 0);
+      const tg = 0.6 + Math.sin(simTime * 9.5) * 0.16;
+      [x - 20, x + 20].forEach((tx) => glow(c, tx, y - 34, 15, 'rgba(251,191,36,' + tg.toFixed(2) + ')', 'rgba(251,146,60,0)'));
     }
-    // Portão arqueado iluminado ao norte
-    c.fillStyle = '#1e293b'; rr(c, x - 16, y - 48, 32, 26, 9); c.fill();
-    c.fillStyle = '#78350f'; rr(c, x - 11, y - 44, 22, 20, 6); c.fill();
-    glow(c, x, y - 32, 30, 'rgba(251,191,36,' + (0.34 + Math.sin(simTime * 8) * 0.08).toFixed(2) + ')', 'rgba(251,146,60,0)');
-
-    // 4 Torres de canto com profundidade e sombra lateral
-    [[x - 56, y - 36, 0.2], [x + 56, y - 36, 1.4], [x - 56, y + 18, 2.1], [x + 56, y + 18, 3.0]].forEach((t) => {
-      ell(c, t[0] + 10, t[1] + 9, 16, 8, 'rgba(0,0,0,0.34)');
-      circ(c, t[0], t[1], 15, '#94a3b8', '#0f172a', 2);
-      // Lado direito sombreado do telhado vs esquerdo iluminado
-      polyPath(c, [[t[0] - 14, t[1] - 2], [t[0], t[1] - 25], [t[0], t[1] + 2]], '#2563eb', '#0f172a', 1.4);
-      polyPath(c, [[t[0], t[1] - 25], [t[0] + 14, t[1] - 2], [t[0], t[1] + 2]], '#1e3a8a', '#0f172a', 1.4);
-      circ(c, t[0], t[1] - 26, 2.6, '#fde047');
-    });
-    // Bandeiras laterais vermelhas/douradas
-    drawBanner(c, x - 56, y - 61, 14, 16, '#b91c1c', '#fde047', 1.1);
-    drawBanner(c, x + 56, y - 61, 14, 16, '#b91c1c', '#fde047', 2.8);
-
-    // Torre central (Keep) 2.5D
-    ell(c, x + 16, y - 6, 30, 14, 'rgba(0,0,0,0.32)');
-    c.fillStyle = '#e2e8f0'; c.strokeStyle = '#1e293b'; c.lineWidth = 2.4;
-    c.fillRect(x - 25, y - 50, 26, 44); c.strokeRect(x - 25, y - 50, 26, 44);
-    c.fillStyle = '#94a3b8';
-    c.fillRect(x + 1, y - 50, 24, 44); c.strokeRect(x + 1, y - 50, 24, 44);
-    // Janelas douradas quentes
-    [-12, 10].forEach((ox) => { c.fillStyle = '#facc15'; rr(c, x + ox - 3, y - 36, 6, 10, 3); c.fill(); });
-    polyPath(c, [[x - 32, y - 50], [x, y - 88], [x, y - 46]], '#2563eb', '#0f172a', 1.8);
-    polyPath(c, [[x, y - 88], [x + 32, y - 50], [x, y - 46]], '#172554', '#0f172a', 1.8);
-    drawBanner(c, x, y - 88, 26, 26, '#dc2626', '#fde047', 0);
-
-    // Tochas gêmeas no portão
-    const tg = 0.6 + Math.sin(simTime * 9.5) * 0.16;
-    [x - 20, x + 20].forEach((tx) => glow(c, tx, y - 34, 15, 'rgba(251,191,36,' + tg.toFixed(2) + ')', 'rgba(251,146,60,0)'));
     c.restore();
 
-    drawLabelPill(c, x, y + 50, pending > 0 ? '🎁 Aplicar Saque!' : '🏰 Seu Castelo', pending > 0 ? '#86efac' : '#facc15', pending > 0 ? 'rgba(20,83,45,0.95)' : 'rgba(15,23,42,0.92)', pending > 0 ? '#fff' : '#fef3c7', false);
+    drawLabelPill(c, x, y + (sp ? 58 : 50), pending > 0 ? '🎁 Aplicar Saque!' : '🏰 Seu Castelo', pending > 0 ? '#86efac' : '#facc15', pending > 0 ? 'rgba(20,83,45,0.95)' : 'rgba(12,18,32,0.94)', pending > 0 ? '#fff' : '#fef3c7', false);
   }
 
   function drawResourceSpot(c, spot, march, info, now) {
     const x = spot.x, y = spot.y, lv = getSpotLevel(spot);
     const respawnAt = getSpotRespawnAt(spot.id), onCd = !march && respawnAt > now;
-    c.save(); if (onCd) c.globalAlpha = 0.55;
-    castShadow(c, x + 4, y + 14, 44, 19, 0.32);
+    const spKey = spot.id; // res_wood, res_food, res_stone, res_iron
+    const sp = getWorldSprite(spKey);
 
-    if (spot.id === 'res_wood') {
-      // Cabana rústica 2.5D + chaminé + toras empilhadas
+    c.save(); if (onCd) c.globalAlpha = 0.56;
+    if (march && info && info.phase !== 'ready') {
+      drawActivePulseRing(c, x, y + 18, 52, 23, '#fde047');
+    }
+    castShadow(c, x + 4, y + 16, sp ? 52 : 44, sp ? 21 : 19, 0.30);
+
+    if (sp) {
+      drawSpriteFitted(c, sp, x, y + 34, 128, { anchorBottom: true });
+      if (spot.id === 'res_iron' && !onCd) {
+        const lg = 0.52 + Math.sin(simTime * 7.2) * 0.16;
+        glow(c, x - 20, y - 10, 18, 'rgba(250,204,21,' + lg.toFixed(2) + ')', 'rgba(250,204,21,0)');
+      } else if (spot.id === 'res_food' && !onCd) {
+        const wg = 0.14 + Math.sin(simTime * 2.5) * 0.05;
+        glow(c, x + 16, y + 4, 42, 'rgba(250,204,21,' + wg.toFixed(2) + ')', 'rgba(250,204,21,0)');
+      }
+    } else if (spot.id === 'res_wood') {
       c.fillStyle = '#92400e'; c.strokeStyle = '#291507'; c.lineWidth = 2;
       c.fillRect(x - 26, y - 18, 18, 26); c.strokeRect(x - 26, y - 18, 18, 26);
       c.fillStyle = '#6c2e0a'; c.fillRect(x - 8, y - 18, 14, 26); c.strokeRect(x - 8, y - 18, 14, 26);
@@ -2559,7 +2688,6 @@
         ell(c, x + 35, y - 7.5 + i * 7, 3, 3.5, '#fde68a');
       }
     } else if (spot.id === 'res_food') {
-      // Campo dourado com leve brilho de vento + moinho 2.5D com sombra das pás
       c.fillStyle = '#ca8a04'; c.strokeStyle = '#713f12'; c.lineWidth = 2;
       rr(c, x - 46, y - 15, 92, 36, 9); c.fill(); c.stroke();
       const windShift = Math.sin(simTime * 2.4) * 3;
@@ -2579,7 +2707,6 @@
       }
       c.restore();
     } else if (spot.id === 'res_stone') {
-      // Pedreira facetada 2.5D com guindaste
       polyPath(c, [[x - 44, y + 12], [x - 28, y - 24], [x + 8, y - 32], [x + 4, y + 12]], '#94a3b8', '#1e293b', 2);
       polyPath(c, [[x + 8, y - 32], [x + 40, y - 10], [x + 44, y + 12], [x + 4, y + 12]], '#475569', '#1e293b', 2);
       c.fillStyle = '#e2e8f0'; c.fillRect(x - 22, y - 4, 18, 12); c.strokeRect(x - 22, y - 4, 18, 12);
@@ -2589,7 +2716,6 @@
       c.strokeStyle = '#e2e8f0'; c.lineWidth = 1.2;
       c.beginPath(); c.moveTo(x - 5, y - 40); c.lineTo(x - 5, y - 16); c.stroke();
     } else if (spot.id === 'res_iron') {
-      // Mina de ferro com lanterna oscilando e vagoneta
       c.fillStyle = '#64748b'; c.strokeStyle = '#0f172a'; c.lineWidth = 2.2;
       c.beginPath(); c.arc(x, y + 6, 38, Math.PI, 0); c.lineTo(x + 40, y + 16); c.lineTo(x - 40, y + 16); c.closePath(); c.fill(); c.stroke();
       c.fillStyle = '#090d16'; rr(c, x - 18, y - 18, 36, 32, 10); c.fill();
@@ -2602,58 +2728,102 @@
     }
     c.restore();
 
-    const lblY = y + 38;
-    if (onCd) drawLabelPill(c, x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(15,23,42,0.85)', '#cbd5e1', true);
+    const lblY = y + (sp ? 44 : 38);
+    if (onCd) drawLabelPill(c, x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(15,23,42,0.88)', '#cbd5e1', true);
     else if (march && info) {
       const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Coleta' : 'Volta');
-      drawLabelPill(c, x, lblY, spot.icon + ' ' + ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(28,22,8,0.92)', '#fef08a', true);
+      drawLabelPill(c, x, lblY, spot.icon + ' ' + ph + ' ' + formatDuration(info.remSec), '#fde047', 'rgba(28,22,8,0.94)', '#fef08a', true);
       drawBar(c, x, lblY + 15, 78, 6, info.progress / 100, info.phase === 'returning' ? '#4ade80' : '#facc15');
     } else {
-      drawLabelPill(c, x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, '#d9b24a', 'rgba(11,17,30,0.9)', '#fef3c7', true);
+      drawLabelPill(c, x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, '#d9b24a', 'rgba(10,15,28,0.92)', '#fef3c7', true);
     }
+  }
+
+  function resolveEnemySpriteKey(spot) {
+    if (spot.isBoss) return 'beast_dragon';
+    if (spot.archetype === 'beast_wolf') return 'beast_wolf';
+    if (spot.archetype === 'beast_scorpion') return 'beast_scorpion';
+    if (spot.archetype === 'beast_lion') return 'beast_lion';
+    return 'camp'; // mob_west, mob_east, raider_camp, raider_horde
   }
 
   function drawEnemySpot(c, spot, march, info, now) {
     const rt = march && combatRuntime[march.id];
     const lungeX = rt ? -rt.lungeE * 13 : 0;
-    const hitF = spotFlash[spot.id] > 0;
+    const hitF = spotFlash[spot.id] || 0;
     const x = spot.x + lungeX, y = spot.y, lv = getSpotLevel(spot);
     const respawnAt = getSpotRespawnAt(spot.id), onCd = !march && respawnAt > now;
+    const spKey = resolveEnemySpriteKey(spot);
+    const sp = getWorldSprite(spKey);
 
     c.save(); if (onCd) c.globalAlpha = 0.45;
-    castShadow(c, spot.x + 6, spot.y + 18, spot.isBoss ? 64 : 44, spot.isBoss ? 24 : 18, 0.40);
+    if (march && info && info.phase !== 'ready') {
+      drawActivePulseRing(c, spot.x, spot.y + 18, spot.isBoss ? 66 : 52, spot.isBoss ? 27 : 22, spot.isBoss ? '#ef4444' : '#f59e0b');
+    }
+    castShadow(c, spot.x + 5, spot.y + 20, spot.isBoss ? 66 : 48, spot.isBoss ? 26 : 20, 0.36);
 
-    if (spot.id === 'mob_west') {
-      // Paliçada + tendas detalhadas 2.5D + fogueira iluminando o acampamento
+    if (sp) {
+      if (spot.isBoss) {
+        const lavaPulse = 0.28 + Math.sin(simTime * 3.1) * 0.14;
+        glow(c, spot.x, spot.y + 4, 118, 'rgba(249,115,22,' + lavaPulse.toFixed(2) + ')', 'rgba(239,68,68,0)');
+        const bob = onCd ? 0 : Math.sin(simTime * (rt ? 5.6 : 2.9)) * (rt ? 5 : 3.2);
+        const breath = onCd ? 1 : (1 + Math.sin(simTime * (rt ? 6.0 : 2.6)) * 0.035);
+        drawSpriteFitted(c, sp, x, y + 40 + bob, 166, { anchorBottom: true, scaleX: breath, scaleY: 1 + (breath - 1) * 0.9, hitF });
+        const fireJaw = rt ? rt.fireAnim : 0;
+        if (fireJaw > 0.1 && !onCd) glow(c, x - 34, y - 34 + bob, 24, 'rgba(254,240,138,' + (fireJaw * 0.9).toFixed(2) + ')', 'rgba(249,115,22,0)');
+      } else if (spot.archetype === 'beast_lion') {
+        const aura = 0.22 + Math.sin(simTime * 3.6) * 0.1;
+        glow(c, spot.x, spot.y + 4, 72, 'rgba(220,38,38,' + aura.toFixed(2) + ')', 'rgba(220,38,38,0)');
+        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.1) * 0.03);
+        const bob = onCd ? 0 : Math.sin(simTime * 3.1) * 2;
+        drawSpriteFitted(c, sp, x, y + 36 + bob, 132, { anchorBottom: true, scaleX: breath, scaleY: 1 / Math.max(0.96, breath * 0.99), hitF });
+      } else if (spot.archetype === 'beast_scorpion') {
+        const tilt = onCd ? 0 : Math.sin(simTime * 2.8) * 0.024;
+        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.4) * 0.025);
+        drawSpriteFitted(c, sp, x, y + 36, 126, { anchorBottom: true, rot: tilt, scaleX: breath, scaleY: breath, hitF });
+      } else if (spot.archetype === 'beast_wolf') {
+        const bob = onCd ? 0 : Math.sin(simTime * 3.6) * 1.8;
+        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.6) * 0.026);
+        drawSpriteFitted(c, sp, x, y + 32 + bob, 120, { anchorBottom: true, scaleX: breath, scaleY: breath, hitF });
+      } else {
+        // Acampamentos hostis (Bandidos, Saqueadores, Renegados, Horda)
+        const campW = spot.archetype === 'raider_horde' ? 140 : (spot.id === 'mob_east' ? 136 : 126);
+        drawSpriteFitted(c, sp, x, y + 34, campW, { anchorBottom: true, hitF });
+        if (!onCd) {
+          const flk = 0.42 + Math.sin(simTime * 11.5 + spot.x * 0.03) * 0.16;
+          glow(c, x - 2, y - 4, 28, 'rgba(251,146,60,' + flk.toFixed(2) + ')', 'rgba(239,68,68,0)');
+          if (spot.id === 'mob_east' || spot.archetype === 'raider_horde') {
+            glow(c, x + 28, y - 22, 18, 'rgba(249,115,22,' + (flk * 0.85).toFixed(2) + ')', 'rgba(239,68,68,0)');
+          }
+        }
+      }
+    } else if (spot.id === 'mob_west') {
       c.strokeStyle = '#5c3a21'; c.lineWidth = 3.2;
       for (let k = -3; k <= 3; k++) { c.beginPath(); c.moveTo(spot.x + k * 12, spot.y - 24); c.lineTo(spot.x + k * 12, spot.y - 11); c.stroke(); }
-      polyPath(c, [[x - 38, y + 6], [x - 16, y - 26], [x - 14, y + 6]], hitF ? '#fff7ed' : '#b91c1c', '#291010', 1.8);
-      polyPath(c, [[x - 16, y - 26], [x + 6, y + 6], [x - 14, y + 6]], hitF ? '#fde68a' : '#7f1d1d', '#291010', 1.8);
-      polyPath(c, [[x + 6, y + 10], [x + 25, y - 18], [x + 27, y + 10]], hitF ? '#fff7ed' : '#c2410c', '#291010', 1.8);
-      polyPath(c, [[x + 25, y - 18], [x + 44, y + 10], [x + 27, y + 10]], hitF ? '#fde68a' : '#7c2d12', '#291010', 1.8);
+      polyPath(c, [[x - 38, y + 6], [x - 16, y - 26], [x - 14, y + 6]], hitF > 0 ? '#fff7ed' : '#b91c1c', '#291010', 1.8);
+      polyPath(c, [[x - 16, y - 26], [x + 6, y + 6], [x - 14, y + 6]], hitF > 0 ? '#fde68a' : '#7f1d1d', '#291010', 1.8);
+      polyPath(c, [[x + 6, y + 10], [x + 25, y - 18], [x + 27, y + 10]], hitF > 0 ? '#fff7ed' : '#c2410c', '#291010', 1.8);
+      polyPath(c, [[x + 25, y - 18], [x + 44, y + 10], [x + 27, y + 10]], hitF > 0 ? '#fde68a' : '#7c2d12', '#291010', 1.8);
       if (!onCd) {
         const flk = Math.sin(simTime * 13) * 3;
         glow(c, x + 2, y + 12, 34, 'rgba(251,146,60,0.58)', 'rgba(239,68,68,0)');
         polyPath(c, [[x - 5, y + 16], [x + 2, y + 1 + flk * 0.6], [x + 9, y + 16]], '#f97316');
         circ(c, x + 2, y + 12, 3.6, '#fef08a');
-        // 2 bandidos ociosos respirando
         const bBob = Math.sin(simTime * 4) * 1.6;
         circ(c, x - 24, y + 11 + bBob, 4.2, '#451a03', '#0f172a', 1);
         circ(c, x + 24, y + 12 - bBob, 4.2, '#451a03', '#0f172a', 1);
       }
     } else if (spot.id === 'mob_east') {
-      // Forte Renegado 2.5D com braseiros, portão de ferro e estandarte sombrio
-      c.fillStyle = hitF ? '#fca5a5' : '#1e293b'; c.strokeStyle = '#090d16'; c.lineWidth = 2.4;
+      c.fillStyle = hitF > 0 ? '#fca5a5' : '#1e293b'; c.strokeStyle = '#090d16'; c.lineWidth = 2.4;
       rr(c, x - 40, y - 16, 80, 34, 4); c.fill(); c.stroke();
-      c.fillStyle = hitF ? '#fecaca' : '#475569'; rr(c, x - 40, y - 30, 80, 20, 4); c.fill(); c.stroke();
+      c.fillStyle = hitF > 0 ? '#fecaca' : '#475569'; rr(c, x - 40, y - 30, 80, 20, 4); c.fill(); c.stroke();
       c.fillStyle = '#0f172a'; rr(c, x - 12, y - 4, 24, 22, 6); c.fill();
       [x - 38, x + 38].forEach((tx) => {
-        circ(c, tx, y - 22, 13.5, hitF ? '#fecaca' : '#475569', '#090d16', 2);
+        circ(c, tx, y - 22, 13.5, hitF > 0 ? '#fecaca' : '#475569', '#090d16', 2);
         if (!onCd) glow(c, tx, y - 35, 18, 'rgba(249,115,22,0.88)', 'rgba(249,115,22,0)');
       });
       drawBanner(c, x, y - 28, 21, 24, '#991b1b', '#f87171', 1.6);
     } else if (spot.isBoss) {
-      // Reflexo pulsante de lava nas rochas da cratera + Dragão animado
       const lavaPulse = 0.28 + Math.sin(simTime * 3.1) * 0.14;
       glow(c, spot.x, spot.y + 4, 118, 'rgba(249,115,22,' + lavaPulse.toFixed(2) + ')', 'rgba(239,68,68,0)');
       if (!onCd) {
@@ -2661,27 +2831,19 @@
         const breath = 1 + Math.sin(simTime * 2.8) * 0.045;
         const bob = Math.sin(simTime * 3.2) * 4;
         const fireJaw = rt ? rt.fireAnim : 0;
-
-        // Sombra projetada dinâmica das asas no chão vulcânico
         ell(c, x + 12, y + 28, 48 + Math.abs(wingFlap) * 14, 16, 'rgba(0,0,0,0.40)');
-
         c.save(); c.translate(x, y - 10 + bob); c.scale(breath, breath);
-        // Asa traseira
-        c.fillStyle = hitF ? '#fef08a' : '#7f1d1d'; c.strokeStyle = '#1c0707'; c.lineWidth = 2;
+        c.fillStyle = hitF > 0 ? '#fef08a' : '#7f1d1d'; c.strokeStyle = '#1c0707'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(4, -6); c.quadraticCurveTo(38, -58 + wingFlap * 20, 68, -28 + wingFlap * 26); c.quadraticCurveTo(40, -10 + wingFlap * 8, 12, 4); c.closePath(); c.fill(); c.stroke();
-        // Cauda com espinhos
         const tw = Math.sin(simTime * 4) * 9;
-        c.strokeStyle = hitF ? '#fef08a' : '#991b1b'; c.lineWidth = 9.5; c.lineCap = 'round';
+        c.strokeStyle = hitF > 0 ? '#fef08a' : '#991b1b'; c.lineWidth = 9.5; c.lineCap = 'round';
         c.beginPath(); c.moveTo(14, 12); c.quadraticCurveTo(46, 22 + tw, 64, 8 + tw); c.stroke();
-        // Corpo e ventre dourado
-        ell(c, 0, 2, 28, 18, hitF ? '#fde047' : '#b91c1c', -0.15);
+        ell(c, 0, 2, 28, 18, hitF > 0 ? '#fde047' : '#b91c1c', -0.15);
         c.strokeStyle = '#2a0808'; c.lineWidth = 2.4; c.stroke();
         ell(c, -4, 9, 15, 7.5, '#f59e0b', -0.1);
-        // Asa frontal translúcida
-        c.fillStyle = hitF ? '#fef08a' : '#991b1b';
+        c.fillStyle = hitF > 0 ? '#fef08a' : '#991b1b';
         c.beginPath(); c.moveTo(-6, -4); c.quadraticCurveTo(-24, -56 - wingFlap * 18, 18, -46 - wingFlap * 20); c.quadraticCurveTo(4, -14 - wingFlap * 6, 4, 2); c.closePath(); c.fill(); c.stroke();
-        // Cabeça e pescoço voltados para o pelotão
-        polyPath(c, [[-16, -4], [-40, -24], [-54, -14], [-44 - fireJaw * 4, -2 + fireJaw * 6], [-20, 7]], hitF ? '#fef08a' : '#dc2626', '#2a0808', 2.2);
+        polyPath(c, [[-16, -4], [-40, -24], [-54, -14], [-44 - fireJaw * 4, -2 + fireJaw * 6], [-20, 7]], hitF > 0 ? '#fef08a' : '#dc2626', '#2a0808', 2.2);
         if (fireJaw > 0.1) glow(c, -48, -6, 18, 'rgba(254,240,138,' + (fireJaw * 0.9).toFixed(2) + ')', 'rgba(249,115,22,0)');
         c.strokeStyle = '#fef3c7'; c.lineWidth = 2.5;
         c.beginPath(); c.moveTo(-36, -22); c.lineTo(-26, -36); c.moveTo(-32, -20); c.lineTo(-18, -32); c.stroke();
@@ -2689,7 +2851,6 @@
         c.restore();
       }
     } else if (spot.archetype === 'raiders' || spot.archetype === 'raider_horde') {
-      // Acampamento hostil de Saqueadores / Horda com barricadas, tendas, fogueira/braseiros, estandartes e guardas
       const isHorde = spot.archetype === 'raider_horde';
       c.strokeStyle = '#4a2c16'; c.lineWidth = 3.6;
       const spikes = isHorde ? 5 : 4;
@@ -2697,15 +2858,12 @@
         const sx = spot.x + k * 10.5;
         c.beginPath(); c.moveTo(sx, spot.y - (isHorde ? 30 : 25)); c.lineTo(sx, spot.y - 12); c.stroke();
       }
-      // Tenda principal
       const tw = isHorde ? 30 : 24, th = isHorde ? 34 : 28;
-      polyPath(c, [[x - tw, y + 6], [x - 2, y - th], [x, y + 6]], hitF ? '#fff7ed' : (isHorde ? '#1f2937' : '#991b1b'), '#0f0a0a', 1.8);
-      polyPath(c, [[x - 2, y - th], [x + tw, y + 6], [x, y + 6]], hitF ? '#fde68a' : (isHorde ? '#7f1d1d' : '#450a0a'), '#0f0a0a', 1.8);
-      // Listras de clã
+      polyPath(c, [[x - tw, y + 6], [x - 2, y - th], [x, y + 6]], hitF > 0 ? '#fff7ed' : (isHorde ? '#1f2937' : '#991b1b'), '#0f0a0a', 1.8);
+      polyPath(c, [[x - 2, y - th], [x + tw, y + 6], [x, y + 6]], hitF > 0 ? '#fde68a' : (isHorde ? '#7f1d1d' : '#450a0a'), '#0f0a0a', 1.8);
       polyPath(c, [[x - 6, y + 6], [x - 2, y - th + 8], [x + 4, y + 6]], isHorde ? '#dc2626' : '#f59e0b');
-      // Tenda lateral
-      polyPath(c, [[x + 12, y + 12], [x + 28, y - 16], [x + 30, y + 12]], hitF ? '#fff7ed' : '#7c2d12', '#1c0a06', 1.6);
-      polyPath(c, [[x + 28, y - 16], [x + 45, y + 12], [x + 30, y + 12]], hitF ? '#fde68a' : '#431407', '#1c0a06', 1.6);
+      polyPath(c, [[x + 12, y + 12], [x + 28, y - 16], [x + 30, y + 12]], hitF > 0 ? '#fff7ed' : '#7c2d12', '#1c0a06', 1.6);
+      polyPath(c, [[x + 28, y - 16], [x + 45, y + 12], [x + 30, y + 12]], hitF > 0 ? '#fde68a' : '#431407', '#1c0a06', 1.6);
       if (!onCd) {
         if (isHorde) {
           [x - 24, x + 24].forEach((bx) => {
@@ -2721,132 +2879,40 @@
           circ(c, x + 1, y + 13, 3.2, '#fef08a');
           drawBanner(c, x - 26, y - 16, 16, 20, '#991b1b', '#facc15', 1.4);
         }
-        // Guardas saqueadores patrulhando/respirando
-        const guardsPos = isHorde ? [-30, -2, 30] : [-20, 22];
-        guardsPos.forEach((gox, idx) => {
-          const bBob = Math.sin(simTime * 4.5 + idx * 1.7) * 1.6;
-          const gx = x + gox, gy = y + 12 + bBob;
-          circ(c, gx, gy - 8, 4.4, '#e2e8f0', '#0f172a', 1.1); // capacete
-          c.fillStyle = isHorde ? '#111827' : '#7f1d1d'; c.fillRect(gx - 4, gy - 3, 8, 9);
-          c.strokeStyle = '#cbd5e1'; c.lineWidth = 1.6;
-          c.beginPath(); c.moveTo(gx + 4, gy + 2); c.lineTo(gx + 9, gy - 11); c.stroke();
-        });
       }
     } else if (spot.archetype === 'beast_wolf') {
-      // Toca rochosa + Lobo Alfa (volume, pelo prateado/escuro, cauda, olhos âmbar)
       polyPath(c, [[spot.x - 36, spot.y + 8], [spot.x - 16, spot.y - 24], [spot.x + 22, spot.y - 22], [spot.x + 38, spot.y + 8]], '#334155', '#0f172a', 2);
       ell(c, spot.x - 4, spot.y - 2, 16, 11, '#090d16');
       if (!onCd) {
         const breath = 1 + Math.sin(simTime * 3.8) * 0.05;
-        const prowl = Math.sin(simTime * 2.6) * 2.2;
-        const tailW = Math.sin(simTime * 6.5) * 5;
-        c.save(); c.translate(x + prowl, y + 6); c.scale(breath, breath);
-        // Sombra do lobo
-        ell(c, 4, 15, 22, 7, 'rgba(0,0,0,0.38)');
-        // Cauda felpuda
-        c.strokeStyle = hitF ? '#fef08a' : '#475569'; c.lineWidth = 6.5; c.lineCap = 'round';
-        c.beginPath(); c.moveTo(12, 0); c.quadraticCurveTo(26, -6 + tailW, 31, 4 + tailW); c.stroke();
-        // Patas
-        c.strokeStyle = '#1e293b'; c.lineWidth = 4;
-        c.beginPath(); c.moveTo(-12, 6); c.lineTo(-14, 16); c.moveTo(-4, 7); c.lineTo(-4, 16);
-        c.moveTo(8, 6); c.lineTo(10, 16); c.moveTo(14, 5); c.lineTo(16, 15); c.stroke();
-        // Corpo e peitoral claro
-        ell(c, 0, 1, 18, 10, hitF ? '#fef08a' : '#64748b', -0.06);
-        c.strokeStyle = '#0f172a'; c.lineWidth = 1.6; c.stroke();
-        ell(c, -8, 2, 9, 7, hitF ? '#fff7ed' : '#cbd5e1', -0.2);
-        // Cabeça e orelhas pontudas viradas à esquerda (frente p/ carruagem)
-        polyPath(c, [[-10, -4], [-22, -14], [-32, -5], [-26, 2], [-14, 4]], hitF ? '#fde047' : '#94a3b8', '#0f172a', 1.6);
-        polyPath(c, [[-18, -11], [-16, -21], [-11, -11]], '#475569', '#0f172a', 1.2);
-        polyPath(c, [[-14, -10], [-10, -19], [-7, -9]], '#64748b', '#0f172a', 1.2);
+        c.save(); c.translate(x, y + 6); c.scale(breath, breath);
+        ell(c, 0, 1, 18, 10, hitF > 0 ? '#fef08a' : '#64748b', -0.06);
         circ(c, -22, -6, 2.2, '#facc15');
-        circ(c, -31, -4, 1.8, '#0f172a'); // focinho
         c.restore();
       }
     } else if (spot.archetype === 'beast_scorpion') {
-      // Escorpião Gigante blindado com pinças animadas e ferrão venenoso brilhante
       polyPath(c, [[spot.x - 38, spot.y + 10], [spot.x - 18, spot.y - 16], [spot.x + 28, spot.y - 14], [spot.x + 40, spot.y + 10]], '#854d0e', '#422006', 1.8);
       if (!onCd) {
-        const snap = Math.sin(simTime * 5.2) * 3.5;
-        const tailSway = Math.sin(simTime * 3.5) * 6;
-        c.save(); c.translate(x, y + 6);
-        ell(c, 4, 14, 29, 9, 'rgba(0,0,0,0.38)');
-        // 4 pares de patas articuladas
-        c.strokeStyle = '#451a03'; c.lineWidth = 2.6; c.lineCap = 'round';
-        for (let l = -1; l <= 2; l++) {
-          const lx = l * 7;
-          const wiggle = Math.sin(simTime * 6 + l * 1.4) * 2;
-          c.beginPath(); c.moveTo(lx, 3); c.lineTo(lx - 4, 11 + wiggle); c.lineTo(lx - 1, 16 + wiggle);
-          c.moveTo(lx + 4, 2); c.lineTo(lx + 9, 10 - wiggle); c.lineTo(lx + 12, 15 - wiggle); c.stroke();
-        }
-        // Corpo segmentado âmbar/bronze
-        for (let s = 2; s >= -1; s--) {
-          ell(c, s * 8, 1, 9.5 - Math.abs(s) * 1.1, 7.5, hitF ? '#fef08a' : (s % 2 === 0 ? '#b45309' : '#78350f'));
-          c.strokeStyle = '#291203'; c.lineWidth = 1.4; c.stroke();
-        }
-        // Cauda curvada erguida com ferrão venenoso verde-limão
-        c.strokeStyle = hitF ? '#fef08a' : '#d97706'; c.lineWidth = 6.5;
-        c.beginPath();
-        c.moveTo(19, 0);
-        c.bezierCurveTo(36, -12, 34, -36 + tailSway * 0.4, 8 + tailSway * 0.6, -34 + tailSway * 0.5);
-        c.stroke();
-        c.strokeStyle = '#451a03'; c.lineWidth = 1.6; c.stroke();
-        const stX = 8 + tailSway * 0.6, stY = -34 + tailSway * 0.5;
-        polyPath(c, [[stX + 2, stY - 4], [stX - 10, stY + 5], [stX + 2, stY + 6]], '#a3e635', '#1a2e05', 1.2);
-        glow(c, stX - 7, stY + 4, 12, 'rgba(163,230,53,0.65)', 'rgba(163,230,53,0)');
-        // Pinças frontais
-        c.strokeStyle = hitF ? '#fef08a' : '#d97706'; c.lineWidth = 4.5;
-        c.beginPath(); c.moveTo(-12, -2); c.lineTo(-26, -10 - snap * 0.4); c.lineTo(-34, -4 - snap * 0.7);
-        c.moveTo(-12, 5); c.lineTo(-27, 10 + snap * 0.4); c.lineTo(-35, 5 + snap * 0.7); c.stroke();
-        polyPath(c, [[-30, -8 - snap * 0.5], [-40, -13 - snap * 0.6], [-34, -2 - snap * 0.4]], '#92400e', '#291203', 1.2);
-        polyPath(c, [[-30, 8 + snap * 0.5], [-41, 13 + snap * 0.6], [-35, 3 + snap * 0.4]], '#92400e', '#291203', 1.2);
-        circ(c, -16, -2, 2, '#facc15');
-        c.restore();
+        ell(c, x, y + 6, 16, 9, hitF > 0 ? '#fef08a' : '#b45309');
+        circ(c, -16, 2, 2, '#facc15');
       }
     } else if (spot.archetype === 'beast_lion') {
-      // Leão de Sangue (Fera Épica Nv.6) com juba carmesim flamejante, aura e sombra
-      const aura = 0.22 + Math.sin(simTime * 3.6) * 0.1;
-      glow(c, spot.x, spot.y + 4, 70, 'rgba(220,38,38,' + aura.toFixed(2) + ')', 'rgba(220,38,38,0)');
       polyPath(c, [[spot.x - 42, spot.y + 12], [spot.x - 26, spot.y - 8], [spot.x + 28, spot.y - 10], [spot.x + 42, spot.y + 12]], '#573626', '#29140e', 1.8);
       if (!onCd) {
-        const breath = 1 + Math.sin(simTime * 3.1) * 0.05;
-        const maneW = Math.sin(simTime * 5.2) * 2.5;
-        const tailW = Math.sin(simTime * 4.6) * 8;
-        c.save(); c.translate(x, y - 1); c.scale(breath, breath);
-        ell(c, 5, 19, 30, 10, 'rgba(0,0,0,0.42)');
-        // Cauda com tufo carmesim
-        c.strokeStyle = '#d97706'; c.lineWidth = 4; c.lineCap = 'round';
-        c.beginPath(); c.moveTo(20, 1); c.quadraticCurveTo(36, -6 + tailW, 42, 6 + tailW); c.stroke();
-        circ(c, 42, 6 + tailW, 5, '#991b1b', '#450a0a', 1.2);
-        // Patas musculosas
-        c.strokeStyle = '#b45309'; c.lineWidth = 6;
-        c.beginPath(); c.moveTo(-14, 8); c.lineTo(-18, 20); c.moveTo(-5, 9); c.lineTo(-6, 20);
-        c.moveTo(12, 8); c.lineTo(14, 20); c.moveTo(19, 7); c.lineTo(22, 19); c.stroke();
-        // Corpo dourado/leonino
-        ell(c, 4, 2, 23, 12.5, hitF ? '#fef08a' : '#f59e0b', -0.05);
-        c.strokeStyle = '#451a03'; c.lineWidth = 1.8; c.stroke();
-        ell(c, 2, 7, 15, 5.5, '#fde68a', -0.05);
-        // Juba espessa carmesim / sangue
-        circ(c, -15, -4, 15.5 + maneW * 0.25, hitF ? '#fde047' : '#991b1b', '#450a0a', 1.8);
-        circ(c, -13, -7 + maneW * 0.3, 10, '#b91c1c');
-        circ(c, -17, 2 - maneW * 0.2, 9.5, '#7f1d1d');
-        // Rosto feroz voltado p/ esquerda
-        polyPath(c, [[-14, -10], [-28, -8], [-32, -1], [-24, 5], [-14, 3]], hitF ? '#fff7ed' : '#fbbf24', '#451a03', 1.5);
-        circ(c, -21, -4, 2.5, '#ef4444');
-        circ(c, -21, -4, 1.1, '#fef08a');
-        circ(c, -30, -2, 2, '#1c0a06');
-        c.restore();
+        ell(c, x, y, 22, 12, hitF > 0 ? '#fef08a' : '#f59e0b');
+        circ(c, -14, -4, 14, '#991b1b');
       }
     }
     c.restore();
 
     if (march && info && info.phase === 'acting' && rt) {
-      drawBar(c, spot.x, spot.y - (spot.isBoss ? 72 : 56), spot.isBoss ? 98 : 74, 8.5, rt.enemyHp, '#ef4444', rt.enemyTrail);
+      drawBar(c, spot.x, spot.y - (spot.isBoss ? 104 : (sp ? 76 : 56)), spot.isBoss ? 98 : 76, 8.5, rt.enemyHp, '#ef4444', rt.enemyTrail);
     }
-    const lblY = spot.y + (spot.isBoss ? 46 : 41);
+    const lblY = spot.y + (spot.isBoss ? 50 : (sp ? 44 : 41));
     const pillBorder = spot.isBoss ? '#ef4444' : (spot.isBeast ? '#f59e0b' : '#f87171');
-    const pillBg = spot.isBeast && !spot.isBoss ? 'rgba(42,24,10,0.92)' : 'rgba(38,12,16,0.92)';
+    const pillBg = spot.isBeast && !spot.isBoss ? 'rgba(42,24,10,0.94)' : 'rgba(38,12,16,0.94)';
     const pillTxt = spot.isBeast && !spot.isBoss ? '#fef3c7' : '#fee2e2';
-    if (onCd) drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(20,14,18,0.86)', '#cbd5e1', true);
+    if (onCd) drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(20,14,18,0.88)', '#cbd5e1', true);
     else if (march && info) {
       const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Caçando' : 'Retornando');
       drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + ph + ' ' + formatDuration(info.remSec), pillBorder, 'rgba(42,12,16,0.94)', '#fecaca', true);
@@ -4452,6 +4518,7 @@
     if (!isWorldTabActive()) { stopLoop(); return; }
     if (!ensureEngineDom()) return;
     loadMapBackground();
+    loadWorldSprites();
     if (!clouds.length) generateDynamicProps();
     resizeCanvas();
     const r = frameEl ? frameEl.getBoundingClientRect() : null;
@@ -4462,7 +4529,7 @@
   }
 
   function init() {
-    injectStyles(); loadState(); generateDynamicProps(); loadMapBackground();
+    injectStyles(); loadState(); generateDynamicProps(); loadMapBackground(); loadWorldSprites();
     let shouldReopen = false;
     try { if (sessionStorage.getItem(REOPEN_FLAG) === '1') { sessionStorage.removeItem(REOPEN_FLAG); shouldReopen = true; } } catch (_) {}
 
@@ -4497,11 +4564,17 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true,
     worldSize: { w: WORLD_W, h: WORLD_H },
     bridge: { x1: BRIDGE_X1, x2: BRIDGE_X2, cx: BRIDGE_CX, y: BRIDGE_Y },
     getCastlePos: () => ({ x: CASTLE_POS.x, y: CASTLE_POS.y }),
     getMapBackgroundInfo: () => ({ src: mapBgSrc, ready: mapBgReady, candidates: MAP_BG_CANDIDATES.slice() }),
+    getWorldSpritesInfo: () => {
+      const keys = Object.keys(WORLD_SPRITE_FILES);
+      const ready = keys.filter((k) => !!(worldSprites[k] && worldSprites[k].ready));
+      const failed = keys.filter((k) => !!(worldSprites[k] && worldSprites[k].failed));
+      return { base: WORLD_SPRITE_BASE, files: Object.assign({}, WORLD_SPRITE_FILES), total: keys.length, ready, failed };
+    },
     getRoutes: () => Object.assign({}, ROUTE_DEFS),
     open: handleWorldOpen, getState: () => state, closeModal,
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),

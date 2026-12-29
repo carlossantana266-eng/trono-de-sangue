@@ -1,0 +1,1032 @@
+/* Trono de Sangue — Sistema Completo de Aceleradores v1 (speedups.js)
+ * 100% isolado: persistência própria em localStorage ('trono_aceleradores_v1'),
+ * sem sobrescrever trono_de_sangue_v2, trono_mundo_exp_v2, trono_citadel_systems_v1
+ * ou qualquer outra chave existente.
+ *
+ * Categorias:
+ * - general  (vale para Construção, Treino, Cura e Pesquisa)
+ * - build    (Obras na Cidadela / Castelos)
+ * - train    (3 Quartéis simultâneos: Infantaria, Arqueiros e Cavalaria)
+ * - heal     (Hospital / Enfermaria Militar)
+ * - research (Ciência / Academia)
+ * - march    (Marchas ativas no mapa Mundo: -25% e -50% do tempo restante)
+ */
+(function () {
+  'use strict';
+
+  if (window.TDS_SPEEDUPS && window.TDS_SPEEDUPS.__v1) return;
+
+  const STORE_KEY = 'trono_aceleradores_v1';
+  const SAVE_KEY = 'trono_de_sangue_v2';
+  const STYLE_ID = 'ts-sp-styles';
+  const OVERLAY_ID = 'ts-sp-overlay';
+  const TOAST_ID = 'ts-sp-toast';
+  const SHOP_BAR_ID = 'ts-sp-shop-tabs';
+  const SHOP_PANEL_ID = 'ts-sp-shop-panel';
+  const CITADEL_SHORTCUT_ID = 'ts-sp-citadel-btn';
+
+  const origSetItem = Storage.prototype.setItem;
+
+  const CATEGORIES = [
+    { id: 'general',  name: 'Geral',      short: 'Geral',      color: '#facc15', bg: '#3b2e10', desc: 'Obras, treino, cura e pesquisa' },
+    { id: 'build',    name: 'Construção', short: 'Obra',       color: '#fb923c', bg: '#3d2210', desc: 'Melhorias da Cidadela' },
+    { id: 'train',    name: 'Treino',     short: 'Treino',     color: '#60a5fa', bg: '#132a47', desc: 'Infantaria, Arqueiros e Cavalaria' },
+    { id: 'heal',     name: 'Cura',       short: 'Cura',       color: '#4ade80', bg: '#123322', desc: 'Hospital Militar' },
+    { id: 'research', name: 'Pesquisa',   short: 'Ciência',    color: '#38bdf8', bg: '#102d42', desc: 'Árvore de Ciência na Academia' },
+    { id: 'march',    name: 'Marcha',     short: 'Marcha',     color: '#f472b6', bg: '#3a162b', desc: 'Reduz % do tempo restante no Mundo' }
+  ];
+
+  const TIME_TIERS = [
+    { id: '1m',  label: '1m',  ms: 60 * 1000,          genCost: 16,   specCost: 12 },
+    { id: '5m',  label: '5m',  ms: 5 * 60 * 1000,      genCost: 60,   specCost: 45 },
+    { id: '15m', label: '15m', ms: 15 * 60 * 1000,     genCost: 145,  specCost: 110 },
+    { id: '30m', label: '30m', ms: 30 * 60 * 1000,     genCost: 250,  specCost: 195 },
+    { id: '1h',  label: '1h',  ms: 60 * 60 * 1000,     genCost: 430,  specCost: 340 },
+    { id: '3h',  label: '3h',  ms: 3 * 60 * 60 * 1000, genCost: 1020, specCost: 820 },
+    { id: '8h',  label: '8h',  ms: 8 * 60 * 60 * 1000, genCost: 2280, specCost: 1850 }
+  ];
+
+  const CAT_PREFIX = {
+    general: 'gen', build: 'bld', train: 'trn', heal: 'hel', research: 'res', march: 'march'
+  };
+
+  const CATALOG = [];
+  const CATALOG_MAP = Object.create(null);
+
+  ['general', 'build', 'train', 'heal', 'research'].forEach((cat) => {
+    const meta = CATEGORIES.find((c) => c.id === cat);
+    const pfx = CAT_PREFIX[cat];
+    TIME_TIERS.forEach((t) => {
+      const id = pfx + '_' + t.id;
+      const item = {
+        id, cat, tier: t.id, label: t.label,
+        name: 'Acelerador ' + meta.short + ' ' + t.label,
+        ms: t.ms, pct: 0,
+        goldCost: cat === 'general' ? t.genCost : t.specCost,
+        color: meta.color, bg: meta.bg
+      };
+      CATALOG.push(item);
+      CATALOG_MAP[id] = item;
+    });
+  });
+
+  [
+    { id: 'march_25', tier: '25%', label: '25%', pct: 0.25, goldCost: 55,  name: 'Acelerador Marcha 25%' },
+    { id: 'march_50', tier: '50%', label: '50%', pct: 0.50, goldCost: 100, name: 'Acelerador Marcha 50%' }
+  ].forEach((m) => {
+    const meta = CATEGORIES.find((c) => c.id === 'march');
+    const item = {
+      id: m.id, cat: 'march', tier: m.tier, label: m.label, name: m.name,
+      ms: 0, pct: m.pct, goldCost: m.goldCost, color: meta.color, bg: meta.bg
+    };
+    CATALOG.push(item);
+    CATALOG_MAP[item.id] = item;
+  });
+
+  // Kit inicial único de boas-vindas (concedido apenas 1 vez via welcomeGranted)
+  const WELCOME_KIT = {
+    gen_1m: 5, gen_5m: 3, gen_15m: 2, gen_1h: 1,
+    bld_5m: 2, trn_5m: 2, hel_5m: 2, res_5m: 2,
+    march_25: 3, march_50: 1
+  };
+
+  function getCatIconSvg(cat, label) {
+    const meta = CATEGORIES.find((c) => c.id === cat) || CATEGORIES[0];
+    const col = meta.color;
+    const glyph =
+      cat === 'build'    ? '<path d="M9 19l8-8M14 7l5 5-2 2-5-5 2-2zM7 17l3 3-2 2-3-3 2-2z" stroke="' + col + '" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' :
+      cat === 'train'    ? '<path d="M8 20L19 9m0 0l-4-.5M19 9l.5 4M7 13l6 6M9 19l-2 2" stroke="' + col + '" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>' :
+      cat === 'heal'     ? '<path d="M13 7v12M7 13h12" stroke="' + col + '" stroke-width="3" stroke-linecap="round"/>' :
+      cat === 'research' ? '<path d="M10 6h6m-4 0v5l-4 7a1.5 1.5 0 0 0 1.3 2.2h7.4A1.5 1.5 0 0 0 18 18l-4-7V6" stroke="' + col + '" stroke-width="1.9" fill="none" stroke-linejoin="round"/><path d="M9.5 16h7" stroke="' + col + '" stroke-width="1.8" stroke-linecap="round"/>' :
+      cat === 'march'    ? '<path d="M6 15l5-6 3 4 4-6 3 8H6z" stroke="' + col + '" stroke-width="1.9" fill="none" stroke-linejoin="round"/><path d="M5 19h14" stroke="' + col + '" stroke-width="1.9" stroke-linecap="round"/>' :
+                           '<path d="M8 6h10M8 20h10M9 6c0 4 4 5.5 4 7s-4 3-4 7M17 6c0 4-4 5.5-4 7s4 3 4 7" stroke="' + col + '" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+    return '<svg viewBox="0 0 26 26" width="28" height="28" aria-hidden="true">' +
+      '<rect x="1.5" y="1.5" width="23" height="23" rx="6" fill="' + meta.bg + '" stroke="' + col + '" stroke-width="1.5"/>' +
+      glyph +
+      (label ? '<rect x="3" y="17.5" width="20" height="7" rx="3" fill="rgba(8,12,22,0.88)"/><text x="13" y="22.8" text-anchor="middle" fill="#fef3c7" font-size="6.4" font-weight="800" font-family="Inter,system-ui,sans-serif">' + esc(label) + '</text>' : '') +
+      '</svg>';
+  }
+
+  function safeInt(v, fb, mn, mx) {
+    const n = Math.floor(Number(v));
+    if (!Number.isFinite(n)) return fb;
+    let out = mn !== undefined ? Math.max(mn, n) : n;
+    if (mx !== undefined) out = Math.min(mx, out);
+    return out;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function formatNum(n) {
+    return safeInt(n, 0, 0).toLocaleString('pt-BR');
+  }
+
+  function formatClock(ms) {
+    const total = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
+    const h = Math.floor(total / 3600);
+    const m = Math.floor((total % 3600) / 60);
+    const s = total % 60;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+
+  function formatShortMs(ms) {
+    const sec = Math.max(0, Math.round(ms / 1000));
+    if (sec >= 3600) {
+      const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+      return h + 'h' + (m > 0 ? (' ' + m + 'm') : '');
+    }
+    if (sec >= 60) {
+      const m = Math.floor(sec / 60), s = sec % 60;
+      return m + 'm' + (s > 0 ? (' ' + s + 's') : '');
+    }
+    return sec + 's';
+  }
+
+  // ===== Estado Persistido (trono_aceleradores_v1) =====
+  function createDefaultState() {
+    const inv = {};
+    CATALOG.forEach((it) => { inv[it.id] = 0; });
+    Object.keys(WELCOME_KIT).forEach((k) => { inv[k] = WELCOME_KIT[k]; });
+    return {
+      version: 1,
+      welcomeGranted: true,
+      inv,
+      history: [],
+      stats: { used: 0, bought: 0, dropped: 0 }
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORE_KEY);
+      if (!raw) {
+        const fresh = createDefaultState();
+        saveStateObj(fresh);
+        return fresh;
+      }
+      const p = JSON.parse(raw);
+      if (!p || typeof p !== 'object') {
+        const fresh = createDefaultState();
+        saveStateObj(fresh);
+        return fresh;
+      }
+      const inv = {};
+      CATALOG.forEach((it) => {
+        inv[it.id] = safeInt(p.inv && p.inv[it.id], 0, 0, 999999);
+      });
+      let welcomeGranted = !!p.welcomeGranted;
+      if (!welcomeGranted) {
+        Object.keys(WELCOME_KIT).forEach((k) => { inv[k] = safeInt(inv[k], 0, 0) + WELCOME_KIT[k]; });
+        welcomeGranted = true;
+      }
+      const out = {
+        version: 1,
+        welcomeGranted,
+        inv,
+        history: Array.isArray(p.history) ? p.history.slice(-40) : [],
+        stats: {
+          used: safeInt(p.stats && p.stats.used, 0, 0),
+          bought: safeInt(p.stats && p.stats.bought, 0, 0),
+          dropped: safeInt(p.stats && p.stats.dropped, 0, 0)
+        }
+      };
+      if (!p.welcomeGranted) saveStateObj(out);
+      return out;
+    } catch (_) {
+      return createDefaultState();
+    }
+  }
+
+  function saveStateObj(obj) {
+    try {
+      origSetItem.call(localStorage, STORE_KEY, JSON.stringify(obj));
+    } catch (_) {}
+  }
+
+  let state = loadState();
+  function saveState() { saveStateObj(state); syncCitadelCount(); }
+
+  // ===== Bridge Segura de Ouro (prioriza window.TDS_GAME) =====
+  function getGold() {
+    try {
+      if (window.TDS_GAME && typeof window.TDS_GAME.getGold === 'function') {
+        return safeInt(window.TDS_GAME.getGold(), 0, 0);
+      }
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (raw) {
+        const p = JSON.parse(raw);
+        return safeInt(p && p.resources && p.resources.gold, 0, 0);
+      }
+    } catch (_) {}
+    return 0;
+  }
+
+  function spendGold(amount) {
+    const amt = safeInt(amount, 0, 0);
+    if (amt <= 0) return true;
+    try {
+      if (window.TDS_GAME && typeof window.TDS_GAME.spendGold === 'function') {
+        return !!window.TDS_GAME.spendGold(amt);
+      }
+      const raw = localStorage.getItem(SAVE_KEY);
+      if (!raw) return false;
+      const p = JSON.parse(raw);
+      if (!p || !p.resources || safeInt(p.resources.gold, 0, 0) < amt) return false;
+      p.resources.gold = safeInt(p.resources.gold, 0, 0) - amt;
+      origSetItem.call(localStorage, SAVE_KEY, JSON.stringify(p));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function addItem(itemId, qty, source) {
+    const it = CATALOG_MAP[itemId];
+    const n = safeInt(qty, 0, 0, 9999);
+    if (!it || n <= 0) return false;
+    state.inv[itemId] = safeInt(state.inv[itemId], 0, 0, 999999) + n;
+    if (source === 'drop') state.stats.dropped += n;
+    saveState();
+    return true;
+  }
+
+  function getQty(itemId) {
+    return safeInt(state.inv && state.inv[itemId], 0, 0);
+  }
+
+  function getTotalCount() {
+    let sum = 0;
+    CATALOG.forEach((it) => { sum += getQty(it.id); });
+    return sum;
+  }
+
+  function getCategoryCount(cat) {
+    let sum = 0;
+    CATALOG.forEach((it) => { if (it.cat === cat) sum += getQty(it.id); });
+    return sum;
+  }
+
+  function getCompatibleItems(cat) {
+    if (cat === 'march') {
+      return CATALOG.filter((it) => it.cat === 'march');
+    }
+    const spec = CATALOG.filter((it) => it.cat === cat);
+    const gen = CATALOG.filter((it) => it.cat === 'general');
+    return spec.concat(gen);
+  }
+
+  // ===== Consulta / Aplicação em Todas as 5 Filas =====
+  function getTargetInfo(target) {
+    if (!target || !target.type) return null;
+    const now = Date.now();
+    if (target.type === 'build') {
+      const g = window.TDS_GAME;
+      if (g && typeof g.getBuildTask === 'function') {
+        const t = g.getBuildTask();
+        if (!t) return null;
+        return {
+          type: 'build', cat: 'build', title: 'Construção: ' + t.name,
+          startedAt: t.startedAt, endsAt: t.endsAt,
+          durationMs: Math.max(1000, t.durationMs || (t.endsAt - t.startedAt)),
+          remMs: Math.max(0, t.endsAt - now)
+        };
+      }
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return null;
+        const p = JSON.parse(raw);
+        if (!p || !p.buildQueue) return null;
+        const bq = p.buildQueue;
+        return {
+          type: 'build', cat: 'build', title: 'Construção: ' + bq.id,
+          startedAt: bq.startedAt || (now - 1000), endsAt: bq.endsAt,
+          durationMs: Math.max(1000, bq.endsAt - (bq.startedAt || (now - 1000))),
+          remMs: Math.max(0, bq.endsAt - now)
+        };
+      } catch (_) { return null; }
+    }
+    if (target.type === 'train') {
+      const cs = window.TDS_CITADEL_SYS;
+      if (!cs || typeof cs.getState !== 'function') return null;
+      const st = cs.getState();
+      const b = st && st.barracks && st.barracks[target.cat || 'infantry'];
+      const q = b && b.queue;
+      if (!q) return null;
+      const def = cs.getBarracksDefs ? cs.getBarracksDefs()[target.cat || 'infantry'] : null;
+      return {
+        type: 'train', cat: 'train', sub: target.cat || 'infantry',
+        title: (def ? def.short : 'Quartel') + ': ' + q.qty + '× ' + q.name,
+        startedAt: q.startedAt, endsAt: q.endsAt,
+        durationMs: Math.max(1000, q.durationMs || (q.endsAt - q.startedAt)),
+        remMs: Math.max(0, q.endsAt - now)
+      };
+    }
+    if (target.type === 'heal') {
+      const cs = window.TDS_CITADEL_SYS;
+      if (!cs || typeof cs.getState !== 'function') return null;
+      const q = cs.getState().hospital && cs.getState().hospital.queue;
+      if (!q) return null;
+      return {
+        type: 'heal', cat: 'heal',
+        title: 'Hospital: Curando ' + q.total + ' tropas',
+        startedAt: q.startedAt, endsAt: q.endsAt,
+        durationMs: Math.max(1000, q.durationMs || (q.endsAt - q.startedAt)),
+        remMs: Math.max(0, q.endsAt - now)
+      };
+    }
+    if (target.type === 'research') {
+      const cs = window.TDS_CITADEL_SYS;
+      if (!cs || typeof cs.getState !== 'function') return null;
+      const q = cs.getState().science && cs.getState().science.queue;
+      if (!q) return null;
+      return {
+        type: 'research', cat: 'research',
+        title: 'Ciência: ' + q.name + ' → Nv.' + q.targetLv,
+        startedAt: q.startedAt, endsAt: q.endsAt,
+        durationMs: Math.max(1000, q.durationMs || (q.endsAt - q.startedAt)),
+        remMs: Math.max(0, q.endsAt - now)
+      };
+    }
+    if (target.type === 'march') {
+      const we = window.TDS_WORLD_EXP;
+      if (!we || typeof we.getMarchInfo !== 'function') return null;
+      const mi = we.getMarchInfo(target.marchId);
+      if (!mi) return null;
+      const ph = mi.phase === 'outbound' ? 'Indo' : (mi.phase === 'acting' ? (mi.type === 'gather' ? 'Coleta' : (mi.type === 'aid' ? 'Reforço' : 'Combate')) : 'Voltando');
+      return {
+        type: 'march', cat: 'march', marchId: target.marchId,
+        phase: mi.phase,
+        title: 'Marcha (' + ph + '): ' + (mi.spotName || 'Alvo'),
+        startedAt: mi.phaseStartAt, endsAt: mi.phaseEndAt,
+        durationMs: Math.max(1000, mi.phaseEndAt - mi.phaseStartAt),
+        remMs: Math.max(0, mi.remMs)
+      };
+    }
+    return null;
+  }
+
+  function dispatchReduction(target, msOrPct, isPct) {
+    if (target.type === 'build') {
+      const ms = isPct ? 0 : Math.max(0, Math.round(msOrPct));
+      if (window.TDS_GAME && typeof window.TDS_GAME.applyBuildSpeedup === 'function') {
+        return !!window.TDS_GAME.applyBuildSpeedup(ms);
+      }
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (!raw) return false;
+        const p = JSON.parse(raw);
+        if (!p || !p.buildQueue) return false;
+        p.buildQueue.endsAt -= ms;
+        origSetItem.call(localStorage, SAVE_KEY, JSON.stringify(p));
+        return true;
+      } catch (_) { return false; }
+    }
+    if (target.type === 'train') {
+      return !!(window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.speedupTraining === 'function' && window.TDS_CITADEL_SYS.speedupTraining(target.cat || 'infantry', msOrPct));
+    }
+    if (target.type === 'heal') {
+      return !!(window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.speedupHealing === 'function' && window.TDS_CITADEL_SYS.speedupHealing(msOrPct));
+    }
+    if (target.type === 'research') {
+      return !!(window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.speedupScience === 'function' && window.TDS_CITADEL_SYS.speedupScience(msOrPct));
+    }
+    if (target.type === 'march') {
+      return !!(window.TDS_WORLD_EXP && typeof window.TDS_WORLD_EXP.speedupMarch === 'function' && window.TDS_WORLD_EXP.speedupMarch(target.marchId, isPct ? msOrPct : 0, isPct ? 0 : msOrPct));
+    }
+    return false;
+  }
+
+  function needsWasteConfirm(item, remMs) {
+    if (!item || item.cat === 'march' || remMs <= 0) return false;
+    const wasted = item.ms - remMs;
+    return wasted >= 5 * 60 * 1000;
+  }
+
+  function useItemOnTarget(itemId, target, forceConfirm) {
+    const item = CATALOG_MAP[itemId];
+    if (!item) return { ok: false, msg: 'Acelerador inválido.' };
+    const info = getTargetInfo(target);
+    if (!info || info.remMs <= 0) return { ok: false, msg: 'Nenhuma tarefa ativa para acelerar.' };
+    if (info.cat === 'march' && item.cat !== 'march') return { ok: false, msg: 'Use aceleradores de Marcha aqui.' };
+    if (info.cat !== 'march' && item.cat !== info.cat && item.cat !== 'general') {
+      return { ok: false, msg: 'Categoria incompatível.' };
+    }
+    if (getQty(itemId) <= 0) return { ok: false, msg: 'Saldo insuficiente. Compre com Ouro!' };
+    if (!forceConfirm && needsWasteConfirm(item, info.remMs)) {
+      return { ok: false, confirmWaste: true, wastedMs: item.ms - info.remMs, remMs: info.remMs };
+    }
+
+    const ok = dispatchReduction(target, item.cat === 'march' ? item.pct : item.ms, item.cat === 'march');
+    if (!ok) return { ok: false, msg: 'Não foi possível aplicar agora.' };
+
+    state.inv[itemId] = Math.max(0, getQty(itemId) - 1);
+    state.stats.used += 1;
+    state.history.push({
+      ts: Date.now(),
+      cat: item.cat,
+      itemId: item.id,
+      target: info.title,
+      appliedMs: item.cat === 'march' ? Math.round(info.remMs * item.pct) : Math.min(info.remMs, item.ms)
+    });
+    if (state.history.length > 40) state.history = state.history.slice(-40);
+    saveState();
+
+    const after = getTargetInfo(target);
+    const done = !after || after.remMs <= 0;
+    const msg = done
+      ? '⚡ ' + item.name + ' usado — tarefa concluída!'
+      : '⚡ ' + item.name + ' aplicado! Falta ' + formatClock(after.remMs) + '.';
+    return { ok: true, done, msg, remMs: after ? after.remMs : 0 };
+  }
+
+  // Combo automático "Completar": usa específicos menores primeiro, depois gerais (sem desperdício extremo)
+  function autoCompleteTarget(target) {
+    const info0 = getTargetInfo(target);
+    if (!info0 || info0.remMs <= 0) return { ok: false, msg: 'Tarefa já está concluída.' };
+
+    if (info0.cat === 'march') {
+      // Para marchas, aplica 50% e/ou 25% disponíveis (no máximo 2 itens por clique para evitar queimar inventário inteiro)
+      const order = ['march_50', 'march_25'];
+      let usedCount = 0;
+      const usedNames = [];
+      for (let step = 0; step < 2; step++) {
+        const cur = getTargetInfo(target);
+        if (!cur || cur.remMs <= 500) break;
+        const pick = order.find((id) => getQty(id) > 0);
+        if (!pick) break;
+        const r = useItemOnTarget(pick, target, true);
+        if (!r.ok) break;
+        usedCount++;
+        usedNames.push(CATALOG_MAP[pick].label);
+      }
+      if (!usedCount) return { ok: false, msg: 'Sem aceleradores de Marcha disponíveis.' };
+      return { ok: true, usedCount, msg: '⚡ Marcha acelerada (' + usedNames.join(' + ') + ')!' };
+    }
+
+    const pool = getCompatibleItems(info0.cat).slice().sort((a, b) => {
+      const aSpec = a.cat === info0.cat ? 0 : 1;
+      const bSpec = b.cat === info0.cat ? 0 : 1;
+      if (aSpec !== bSpec) return aSpec - bSpec;
+      return a.ms - b.ms;
+    });
+
+    const used = [];
+    let guard = 0;
+    while (guard++ < 60) {
+      const cur = getTargetInfo(target);
+      if (!cur || cur.remMs <= 0) break;
+      const rem = cur.remMs;
+      // 1) Tenta maior específico que NÃO desperdice (<= rem); senão menor específico disponível; depois o mesmo com Geral
+      const avail = pool.filter((it) => getQty(it.id) > 0);
+      if (!avail.length) break;
+
+      const specAvail = avail.filter((it) => it.cat === info0.cat);
+      const genAvail = avail.filter((it) => it.cat === 'general');
+      const specNoWaste = specAvail.filter((it) => it.ms <= rem).sort((a, b) => b.ms - a.ms);
+      const genNoWaste = genAvail.filter((it) => it.ms <= rem).sort((a, b) => b.ms - a.ms);
+      const pick = specNoWaste[0]
+        || genNoWaste[0]
+        || specAvail.slice().sort((a, b) => a.ms - b.ms)[0]
+        || genAvail.slice().sort((a, b) => a.ms - b.ms)[0];
+      if (!pick) break;
+      const r = useItemOnTarget(pick.id, target, true);
+      if (!r.ok) break;
+      used.push(pick.label);
+      if (r.done) break;
+    }
+    if (!used.length) return { ok: false, msg: 'Você não tem aceleradores compatíveis. Compre na Loja!' };
+    const end = getTargetInfo(target);
+    const done = !end || end.remMs <= 0;
+    return {
+      ok: true,
+      done,
+      usedCount: used.length,
+      msg: done
+        ? '⚡ Concluído com ' + used.length + ' acelerador(es)!'
+        : '⚡ ' + used.length + ' usado(s)! Restam ' + formatClock(end.remMs) + '.'
+    };
+  }
+
+  function buyItem(itemId, qty) {
+    const item = CATALOG_MAP[itemId];
+    const count = safeInt(qty, 1, 1, 99);
+    if (!item) return { ok: false, msg: 'Pacote inválido.' };
+    const totalGold = item.goldCost * count;
+    if (getGold() < totalGold) {
+      return { ok: false, msg: 'Ouro insuficiente! Precisa de ' + formatNum(totalGold) + ' Ouro.' };
+    }
+    if (!spendGold(totalGold)) {
+      return { ok: false, msg: 'Não foi possível debitar Ouro agora.' };
+    }
+    state.inv[itemId] = safeInt(state.inv[itemId], 0, 0, 999999) + count;
+    state.stats.bought += count;
+    saveState();
+    try {
+      if (window.TDS_GAME && typeof window.TDS_GAME.refreshUI === 'function') window.TDS_GAME.refreshUI();
+    } catch (_) {}
+    refreshShopPanel();
+    return { ok: true, msg: 'Comprou ' + count + '× ' + item.name + ' por ' + formatNum(totalGold) + ' Ouro!' };
+  }
+
+  // Drops naturais ao vencer feras, acampamentos e bots no mapa Mundo
+  function rollBattleDrop(spot) {
+    const isHigh = !!(spot && (spot.isBoss || spot.kind === 'bot' || (spot.level || 1) >= 5));
+    const chance = isHigh ? 0.78 : 0.56;
+    if (Math.random() > chance) return null;
+    const table = isHigh
+      ? [
+          { id: 'gen_15m', w: 20 }, { id: 'gen_5m', w: 26 },
+          { id: 'march_25', w: 20 }, { id: 'trn_5m', w: 12 },
+          { id: 'bld_5m', w: 10 }, { id: 'hel_5m', w: 6 }, { id: 'res_5m', w: 6 }
+        ]
+      : [
+          { id: 'gen_1m', w: 32 }, { id: 'gen_5m', w: 22 },
+          { id: 'march_25', w: 16 }, { id: 'trn_5m', w: 9 },
+          { id: 'bld_5m', w: 8 }, { id: 'hel_5m', w: 7 }, { id: 'res_5m', w: 6 }
+        ];
+    const totalW = table.reduce((s, x) => s + x.w, 0);
+    let r = Math.random() * totalW;
+    let chosenId = table[0].id;
+    for (let i = 0; i < table.length; i++) {
+      r -= table[i].w;
+      if (r <= 0) { chosenId = table[i].id; break; }
+    }
+    const item = CATALOG_MAP[chosenId];
+    if (!item) return null;
+    addItem(chosenId, 1, 'drop');
+    showToast('🎁 Drop: +1 ' + item.name + '!', 'win');
+    return item;
+  }
+
+  // ===== Estilos & Toast abaixo da barra de recursos (.hud-top) =====
+  let overlayEl = null, drawerEl = null, toastEl = null, toastTimer = null;
+  let activeView = null; // { mode: 'target', target } | { mode: 'backpack', cat }
+  let pendingConfirmId = null;
+  let tickTimer = null;
+  let shopSubTab = 'classic'; // 'classic' | 'speedups'
+  let shopCatFilter = 'all';
+
+  function injectStyles() {
+    if (document.getElementById(STYLE_ID)) return;
+    const style = document.createElement('style');
+    style.id = STYLE_ID;
+    style.textContent = [
+      '#' + OVERLAY_ID + ' { position: fixed; inset: 0; z-index: 1000018; display: none; align-items: flex-end; justify-content: center; background: rgba(2,6,16,0.78); backdrop-filter: blur(4px); padding: 0; box-sizing: border-box; }',
+      '.ts-sp-drawer { width: 100%; max-width: 440px; max-height: 82dvh; display: flex; flex-direction: column; overflow: hidden; border-radius: 18px 18px 0 0; background: linear-gradient(180deg, #162238 0%, #0b1220 100%); border-top: 2px solid rgba(217,178,74,0.82); border-left: 1px solid rgba(217,178,74,0.38); border-right: 1px solid rgba(217,178,74,0.38); box-shadow: 0 -14px 40px rgba(0,0,0,0.78); color: #f1f5f9; font-family: "Inter", system-ui, sans-serif; box-sizing: border-box; padding-bottom: env(safe-area-inset-bottom, 8px); }',
+      '.ts-sp-handle { width: 38px; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.25); margin: 8px auto 2px; flex-shrink: 0; }',
+      '.ts-sp-head { flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 13px 9px; border-bottom: 1px solid rgba(217,178,74,0.26); }',
+      '.ts-sp-head h3 { margin: 0; font: 700 14px/1.2 "Cinzel", Georgia, serif; color: #fef3c7; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.ts-sp-x { width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.24); background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 13px; cursor: pointer; flex-shrink: 0; }',
+      '.ts-sp-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding: 10px 12px 14px; display: flex; flex-direction: column; gap: 8px; }',
+      '.ts-sp-task { background: rgba(10,16,28,0.82); border: 1px solid rgba(217,178,74,0.34); border-radius: 12px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; }',
+      '.ts-sp-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }',
+      '.ts-sp-clock { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 14px; color: #fde047; flex-shrink: 0; }',
+      '.ts-sp-bar { width: 100%; height: 7px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; }',
+      '.ts-sp-fill { height: 100%; background: linear-gradient(90deg, #facc15, #4ade80); transition: width 0.18s linear; }',
+      '.ts-sp-btn { border: 1px solid rgba(254,240,138,0.72); border-radius: 9px; padding: 8px 11px; background: linear-gradient(180deg, #facc15, #ca8a04); color: #1a1203; font: 800 11.5px/1 "Inter", system-ui, sans-serif; cursor: pointer; white-space: nowrap; }',
+      '.ts-sp-btn:active { transform: scale(0.95); }',
+      '.ts-sp-btn.green { background: linear-gradient(180deg, #4ade80, #16a34a); border-color: #bbf7d0; color: #052e16; }',
+      '.ts-sp-btn.blue { background: linear-gradient(180deg, #38bdf8, #0284c7); border-color: #bae6fd; color: #082f49; }',
+      '.ts-sp-btn.ghost { background: rgba(255,255,255,0.08); border-color: rgba(217,178,74,0.42); color: #fef3c7; }',
+      '.ts-sp-btn.red { background: linear-gradient(180deg, #ef4444, #991b1b); border-color: #fca5a5; color: #fff; }',
+      '.ts-sp-btn.sm { padding: 6px 9px; font-size: 10.5px; }',
+      '.ts-sp-btn:disabled { opacity: 0.45; cursor: not-allowed; }',
+      '.ts-sp-warn { background: rgba(127,29,29,0.45); border: 1px solid rgba(248,113,113,0.75); border-radius: 10px; padding: 8px 10px; font-size: 11px; color: #fee2e2; display: flex; flex-direction: column; gap: 6px; }',
+      '.ts-sp-sec { font-size: 10.5px; font-weight: 800; letter-spacing: 0.03em; color: #fde68a; text-transform: uppercase; margin: 4px 0 0; }',
+      '.ts-sp-item { display: flex; align-items: center; gap: 8px; padding: 7px 8px; border-radius: 11px; background: rgba(255,255,255,0.045); border: 1px solid rgba(217,178,74,0.22); min-width: 0; }',
+      '.ts-sp-ico { flex-shrink: 0; width: 32px; height: 32px; display: grid; place-items: center; }',
+      '.ts-sp-info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }',
+      '.ts-sp-name { font-size: 11.4px; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.ts-sp-meta { font-size: 10px; color: #94a3b8; font-variant-numeric: tabular-nums; }',
+      '.ts-sp-meta strong { color: #fde68a; }',
+      '.ts-sp-tabs { display: flex; gap: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; scrollbar-width: none; }',
+      '.ts-sp-tabs::-webkit-scrollbar { display: none; }',
+      '.ts-sp-tab { flex: 0 0 auto; border: 1px solid rgba(217,178,74,0.32); background: rgba(12,19,32,0.8); color: #cbd5e1; border-radius: 8px; padding: 6px 8px; font: 700 10.5px/1 "Inter", system-ui, sans-serif; cursor: pointer; white-space: nowrap; }',
+      '.ts-sp-tab.active { background: linear-gradient(180deg, #facc15, #ca8a04); color: #191103; border-color: #fef08a; }',
+      '.ts-sp-bp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }',
+      '.ts-sp-bp-card { background: rgba(10,16,28,0.82); border: 1px solid rgba(217,178,74,0.24); border-radius: 10px; padding: 7px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; }',
+      '.ts-sp-bp-card.empty { opacity: 0.46; }',
+      '.ts-sp-shop-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 10px; }',
+      '.ts-sp-shop-panel { display: flex; flex-direction: column; gap: 8px; }',
+      '.ts-sp-shop-card { background: rgba(17,26,44,0.94); border: 1px solid rgba(217,178,74,0.28); border-radius: 12px; padding: 9px 10px; display: flex; align-items: center; gap: 8px; min-width: 0; }',
+      '.ts-sp-shop-acts { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }',
+      '.ts-sp-citadel-btn { margin-top: 8px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid rgba(217,178,74,0.52); border-radius: 10px; padding: 8px 10px; background: linear-gradient(180deg, rgba(44,34,14,0.92), rgba(20,16,8,0.95)); color: #fde68a; font: 700 11.5px/1 "Inter", system-ui, sans-serif; cursor: pointer; }',
+      '.ts-sp-citadel-btn:active { transform: scale(0.97); }',
+      '#' + TOAST_ID + ' { position: fixed; top: calc(env(safe-area-inset-top, 0px) + 96px); left: 50%; transform: translateX(-50%) translateY(-10px); z-index: 1000024; opacity: 0; pointer-events: none; padding: 7px 13px; border-radius: 999px; max-width: calc(100vw - 24px); text-align: center; font: 700 11px/1.25 "Inter", system-ui, sans-serif; color: #fef3c7; background: rgba(15,23,42,0.96); border: 1px solid rgba(217,178,74,0.72); box-shadow: 0 8px 24px rgba(0,0,0,0.62); transition: opacity 0.2s, transform 0.2s; }',
+      '#' + TOAST_ID + '.show { opacity: 1; transform: translateX(-50%) translateY(0); }',
+      '#' + TOAST_ID + '.win { border-color: #86efac; color: #dcfce7; }',
+      '#' + TOAST_ID + '.err { border-color: #f87171; color: #fee2e2; }'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(style);
+  }
+
+  function showToast(msg, tone) {
+    if (!toastEl) {
+      toastEl = document.createElement('div');
+      toastEl.id = TOAST_ID;
+      toastEl.setAttribute('role', 'status');
+      toastEl.setAttribute('aria-live', 'polite');
+      document.body.appendChild(toastEl);
+    }
+    try {
+      const topHud = document.querySelector('.hud-top');
+      if (topHud && typeof topHud.getBoundingClientRect === 'function') {
+        const r = topHud.getBoundingClientRect();
+        if (r && r.bottom > 20) toastEl.style.top = Math.round(r.bottom + 6) + 'px';
+      }
+    } catch (_) {}
+    toastEl.textContent = String(msg || '');
+    toastEl.className = 'show' + (tone === 'err' ? ' err' : (tone === 'win' ? ' win' : ''));
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { if (toastEl) toastEl.className = ''; }, 2900);
+  }
+
+  // ===== Gaveta / Modal de Aceleradores =====
+  function ensureOverlay() {
+    if (overlayEl) return;
+    overlayEl = document.createElement('div');
+    overlayEl.id = OVERLAY_ID;
+    overlayEl.setAttribute('role', 'dialog');
+    overlayEl.setAttribute('aria-modal', 'true');
+    drawerEl = document.createElement('div');
+    drawerEl.className = 'ts-sp-drawer';
+    overlayEl.appendChild(drawerEl);
+    overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) close(); });
+    document.body.appendChild(overlayEl);
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && activeView) close(); });
+  }
+
+  function open(target) {
+    injectStyles();
+    ensureOverlay();
+    pendingConfirmId = null;
+    activeView = { mode: 'target', target: Object.assign({}, target) };
+    overlayEl.style.display = 'flex';
+    renderDrawer();
+    startTick();
+  }
+
+  function openBackpack(cat) {
+    injectStyles();
+    ensureOverlay();
+    pendingConfirmId = null;
+    activeView = { mode: 'backpack', cat: cat || 'all' };
+    overlayEl.style.display = 'flex';
+    renderDrawer();
+  }
+
+  function close() {
+    activeView = null;
+    pendingConfirmId = null;
+    if (tickTimer) { clearInterval(tickTimer); tickTimer = null; }
+    if (overlayEl) overlayEl.style.display = 'none';
+  }
+
+  function startTick() {
+    if (tickTimer) clearInterval(tickTimer);
+    tickTimer = setInterval(() => {
+      if (!activeView || activeView.mode !== 'target' || !overlayEl || overlayEl.style.display !== 'flex') return;
+      const info = getTargetInfo(activeView.target);
+      if (!info || info.remMs <= 0) {
+        renderDrawer();
+        return;
+      }
+      const cl = drawerEl.querySelector('#ts-sp-clock');
+      const fl = drawerEl.querySelector('#ts-sp-fill');
+      if (cl) cl.textContent = formatClock(info.remMs);
+      if (fl) {
+        const pct = Math.max(0, Math.min(100, ((info.durationMs - info.remMs) / Math.max(1, info.durationMs)) * 100));
+        fl.style.width = pct.toFixed(1) + '%';
+      }
+    }, 250);
+  }
+
+  function renderItemRow(item, remMs, isTargetMode) {
+    const qty = getQty(item.id);
+    const subTxt = item.cat === 'march'
+      ? ('Reduz <strong>' + item.label + '</strong> do tempo restante')
+      : ('Reduz <strong>' + formatShortMs(item.ms) + '</strong>');
+    let actHtml = '';
+    if (isTargetMode) {
+      if (qty > 0) {
+        actHtml = '<button type="button" class="ts-sp-btn sm" data-sp-use="' + item.id + '">Usar</button>';
+      } else {
+        actHtml = '<button type="button" class="ts-sp-btn ghost sm" data-sp-buy-use="' + item.id + '">🪙 ' + formatNum(item.goldCost) + '</button>';
+      }
+    }
+    return '<div class="ts-sp-item">' +
+      '<div class="ts-sp-ico">' + getCatIconSvg(item.cat, item.label) + '</div>' +
+      '<div class="ts-sp-info">' +
+        '<span class="ts-sp-name">' + esc(item.name) + '</span>' +
+        '<span class="ts-sp-meta">' + subTxt + ' • Na mochila: <strong>×' + qty + '</strong></span>' +
+      '</div>' +
+      actHtml +
+    '</div>';
+  }
+
+  function renderDrawer() {
+    if (!activeView || !drawerEl) return;
+    if (activeView.mode === 'backpack') {
+      const cat = activeView.cat || 'all';
+      drawerEl.innerHTML =
+        '<div class="ts-sp-handle"></div>' +
+        '<div class="ts-sp-head"><h3>⚡ Mochila de Aceleradores (' + formatNum(getTotalCount()) + ')</h3><button type="button" class="ts-sp-x" id="ts-sp-x">✕</button></div>' +
+        '<div class="ts-sp-body">' + renderBackpackHtml(cat) + '</div>';
+      drawerEl.querySelector('#ts-sp-x').addEventListener('click', close);
+      bindBackpackEvents(drawerEl, (nextCat) => { activeView.cat = nextCat; renderDrawer(); });
+      return;
+    }
+
+    const info = getTargetInfo(activeView.target);
+    const gold = getGold();
+    if (!info || info.remMs <= 0) {
+      drawerEl.innerHTML =
+        '<div class="ts-sp-handle"></div>' +
+        '<div class="ts-sp-head"><h3>⚡ Acelerar Tarefa</h3><button type="button" class="ts-sp-x" id="ts-sp-x">✕</button></div>' +
+        '<div class="ts-sp-body">' +
+          '<div class="ts-sp-task" style="text-align:center;align-items:center;padding:18px 12px;">' +
+            '<strong style="color:#86efac;font-size:14px;">✅ Tarefa concluída!</strong>' +
+            '<span class="ts-sp-meta">Nenhum tempo restante nessa fila.</span>' +
+            '<button type="button" class="ts-sp-btn green" id="ts-sp-done-close">Fechar</button>' +
+          '</div>' +
+        '</div>';
+      drawerEl.querySelector('#ts-sp-x').addEventListener('click', close);
+      const dc = drawerEl.querySelector('#ts-sp-done-close');
+      if (dc) dc.addEventListener('click', close);
+      return;
+    }
+
+    const pct = Math.max(0, Math.min(100, ((info.durationMs - info.remMs) / Math.max(1, info.durationMs)) * 100));
+    const list = getCompatibleItems(info.cat);
+    const specList = info.cat === 'march' ? list : list.filter((x) => x.cat === info.cat);
+    const genList = info.cat === 'march' ? [] : list.filter((x) => x.cat === 'general');
+    const confirmItem = pendingConfirmId ? CATALOG_MAP[pendingConfirmId] : null;
+    const catMeta = CATEGORIES.find((c) => c.id === info.cat) || CATEGORIES[0];
+
+    drawerEl.innerHTML =
+      '<div class="ts-sp-handle"></div>' +
+      '<div class="ts-sp-head"><h3>⚡ Acelerar ' + esc(catMeta.short) + '</h3><button type="button" class="ts-sp-x" id="ts-sp-x">✕</button></div>' +
+      '<div class="ts-sp-body">' +
+        '<div class="ts-sp-task">' +
+          '<div class="ts-sp-row"><strong style="font-size:12px;color:#fef3c7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(info.title) + '</strong><span class="ts-sp-clock" id="ts-sp-clock">' + formatClock(info.remMs) + '</span></div>' +
+          '<div class="ts-sp-bar"><div class="ts-sp-fill" id="ts-sp-fill" style="width:' + pct.toFixed(1) + '%;"></div></div>' +
+          '<div class="ts-sp-row"><span class="ts-sp-meta">🪙 Seu Ouro: <strong>' + formatNum(gold) + '</strong></span><button type="button" class="ts-sp-btn green sm" id="ts-sp-auto">⚡ Completar</button></div>' +
+        '</div>' +
+        (confirmItem && needsWasteConfirm(confirmItem, info.remMs)
+          ? '<div class="ts-sp-warn">' +
+              '<span>⚠️ Usar <strong>' + esc(confirmItem.name) + '</strong> desperdiça <strong>' + formatShortMs(confirmItem.ms - info.remMs) + '</strong> (restam apenas ' + formatShortMs(info.remMs) + '). Confirmar?</span>' +
+              '<div class="ts-sp-row" style="justify-content:flex-end;">' +
+                '<button type="button" class="ts-sp-btn ghost sm" id="ts-sp-cancel-w">Cancelar</button>' +
+                '<button type="button" class="ts-sp-btn red sm" id="ts-sp-confirm-w">Usar mesmo assim</button>' +
+              '</div>' +
+            '</div>'
+          : '') +
+        '<div class="ts-sp-sec">' + (info.cat === 'march' ? 'Aceleradores de Marcha' : ('Específicos de ' + esc(catMeta.name))) + '</div>' +
+        specList.map((it) => renderItemRow(it, info.remMs, true)).join('') +
+        (genList.length
+          ? '<div class="ts-sp-sec">Aceleradores Gerais</div>' + genList.map((it) => renderItemRow(it, info.remMs, true)).join('')
+          : '') +
+      '</div>';
+
+    drawerEl.querySelector('#ts-sp-x').addEventListener('click', close);
+    const autoBtn = drawerEl.querySelector('#ts-sp-auto');
+    if (autoBtn) autoBtn.addEventListener('click', () => {
+      pendingConfirmId = null;
+      const r = autoCompleteTarget(activeView.target);
+      showToast(r.msg, r.ok ? 'win' : 'err');
+      renderDrawer();
+    });
+    const cw = drawerEl.querySelector('#ts-sp-cancel-w');
+    if (cw) cw.addEventListener('click', () => { pendingConfirmId = null; renderDrawer(); });
+    const okw = drawerEl.querySelector('#ts-sp-confirm-w');
+    if (okw) okw.addEventListener('click', () => {
+      const id = pendingConfirmId;
+      pendingConfirmId = null;
+      const r = useItemOnTarget(id, activeView.target, true);
+      showToast(r.msg, r.ok ? 'win' : 'err');
+      renderDrawer();
+    });
+    drawerEl.querySelectorAll('[data-sp-use]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-sp-use');
+        const r = useItemOnTarget(id, activeView.target, false);
+        if (r.confirmWaste) { pendingConfirmId = id; renderDrawer(); return; }
+        pendingConfirmId = null;
+        showToast(r.msg, r.ok ? 'win' : 'err');
+        renderDrawer();
+      });
+    });
+    drawerEl.querySelectorAll('[data-sp-buy-use]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-sp-buy-use');
+        const r = buyItem(id, 1);
+        showToast(r.msg, r.ok ? 'win' : 'err');
+        renderDrawer();
+      });
+    });
+  }
+
+  // ===== Mochila agrupada por categoria (Espólios + Modal) =====
+  function renderBackpackHtml(selectedCat) {
+    const active = selectedCat || 'all';
+    const tabs = '<div class="ts-sp-tabs">' +
+      '<button type="button" class="ts-sp-tab' + (active === 'all' ? ' active' : '') + '" data-sp-bp-cat="all">Todos (' + getTotalCount() + ')</button>' +
+      CATEGORIES.map((c) => '<button type="button" class="ts-sp-tab' + (active === c.id ? ' active' : '') + '" data-sp-bp-cat="' + c.id + '">' + esc(c.short) + ' (' + getCategoryCount(c.id) + ')</button>').join('') +
+    '</div>';
+    const catsToShow = active === 'all' ? CATEGORIES : CATEGORIES.filter((c) => c.id === active);
+    const sections = catsToShow.map((c) => {
+      const items = CATALOG.filter((it) => it.cat === c.id);
+      const cards = items.map((it) => {
+        const q = getQty(it.id);
+        return '<div class="ts-sp-bp-card' + (q === 0 ? ' empty' : '') + '">' +
+          getCatIconSvg(it.cat, it.label) +
+          '<span style="font-size:10px;font-weight:700;color:#f8fafc;">' + esc(it.label) + '</span>' +
+          '<span style="font-size:11px;font-weight:800;color:' + (q > 0 ? '#fde047' : '#64748b') + ';">×' + formatNum(q) + '</span>' +
+        '</div>';
+      }).join('');
+      return '<div class="ts-sp-sec">' + esc(c.name) + ' — <span style="color:#94a3b8;font-weight:600;text-transform:none;">' + esc(c.desc) + '</span></div>' +
+        '<div class="ts-sp-bp-grid">' + cards + '</div>';
+    }).join('');
+    return tabs + sections +
+      '<div class="ts-sp-row" style="margin-top:6px;"><span class="ts-sp-meta">🪙 Ouro: <strong>' + formatNum(getGold()) + '</strong></span><button type="button" class="ts-sp-btn ghost sm" data-sp-goto-shop="1">Comprar na Loja →</button></div>';
+  }
+
+  function bindBackpackEvents(container, onSwitchCat) {
+    if (!container) return;
+    container.querySelectorAll('[data-sp-bp-cat]').forEach((btn) => {
+      btn.addEventListener('click', () => onSwitchCat(btn.getAttribute('data-sp-bp-cat')));
+    });
+    const go = container.querySelector('[data-sp-goto-shop]');
+    if (go) go.addEventListener('click', () => {
+      close();
+      if (window.TDS_SALVAGE && typeof window.TDS_SALVAGE.close === 'function') {
+        try { window.TDS_SALVAGE.close(); } catch (_) {}
+      }
+      const shopNav = document.querySelector('.nav-btn[data-tab="shop"]');
+      if (shopNav && typeof shopNav.click === 'function') shopNav.click();
+      shopSubTab = 'speedups';
+      syncShopSubTabs();
+    });
+  }
+
+  // ===== Sub-aba Aceleradores na Loja (sem remover itens originais!) =====
+  function mountShopIntegration() {
+    const shopTab = document.getElementById('tab-shop');
+    const shopGrid = document.getElementById('shop-grid');
+    if (!shopTab || !shopGrid || document.getElementById(SHOP_BAR_ID)) return;
+
+    const bar = document.createElement('div');
+    bar.id = SHOP_BAR_ID;
+    bar.className = 'ts-sp-shop-bar';
+    bar.innerHTML =
+      '<button type="button" class="ts-sp-tab active" data-sp-stab="classic">🛍️ Itens Reais</button>' +
+      '<button type="button" class="ts-sp-tab" data-sp-stab="speedups">⚡ Aceleradores</button>';
+    shopGrid.parentNode.insertBefore(bar, shopGrid);
+
+    const panel = document.createElement('div');
+    panel.id = SHOP_PANEL_ID;
+    panel.className = 'ts-sp-shop-panel';
+    panel.style.display = 'none';
+    shopGrid.parentNode.insertBefore(panel, shopGrid.nextSibling);
+
+    bar.querySelectorAll('[data-sp-stab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        shopSubTab = btn.getAttribute('data-sp-stab');
+        syncShopSubTabs();
+      });
+    });
+    syncShopSubTabs();
+  }
+
+  function syncShopSubTabs() {
+    const bar = document.getElementById(SHOP_BAR_ID);
+    const shopGrid = document.getElementById('shop-grid');
+    const panel = document.getElementById(SHOP_PANEL_ID);
+    if (!bar || !shopGrid || !panel) return;
+    bar.querySelectorAll('[data-sp-stab]').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-sp-stab') === shopSubTab);
+    });
+    if (shopSubTab === 'speedups') {
+      shopGrid.style.display = 'none';
+      panel.style.display = 'flex';
+      refreshShopPanel();
+    } else {
+      shopGrid.style.display = '';
+      panel.style.display = 'none';
+    }
+  }
+
+  function refreshShopPanel() {
+    const panel = document.getElementById(SHOP_PANEL_ID);
+    if (!panel || panel.style.display === 'none') return;
+    const gold = getGold();
+    const list = shopCatFilter === 'all' ? CATALOG : CATALOG.filter((it) => it.cat === shopCatFilter);
+    panel.innerHTML =
+      '<div class="ts-sp-row"><span class="ts-sp-meta">🪙 Seu Ouro: <strong>' + formatNum(gold) + '</strong></span><span class="ts-sp-meta">Mochila: <strong>' + formatNum(getTotalCount()) + '</strong></span></div>' +
+      '<div class="ts-sp-tabs">' +
+        '<button type="button" class="ts-sp-tab' + (shopCatFilter === 'all' ? ' active' : '') + '" data-sp-scat="all">Todos</button>' +
+        CATEGORIES.map((c) => '<button type="button" class="ts-sp-tab' + (shopCatFilter === c.id ? ' active' : '') + '" data-sp-scat="' + c.id + '">' + esc(c.short) + '</button>').join('') +
+      '</div>' +
+      list.map((it) => {
+        const q = getQty(it.id);
+        const c1 = it.goldCost, c5 = it.goldCost * 5;
+        return '<div class="ts-sp-shop-card">' +
+          '<div class="ts-sp-ico">' + getCatIconSvg(it.cat, it.label) + '</div>' +
+          '<div class="ts-sp-info">' +
+            '<span class="ts-sp-name">' + esc(it.name) + '</span>' +
+            '<span class="ts-sp-meta">Mochila: <strong>×' + formatNum(q) + '</strong> • ' + (it.cat === 'march' ? ('-' + it.label + ' restante') : ('-' + formatShortMs(it.ms))) + '</span>' +
+          '</div>' +
+          '<div class="ts-sp-shop-acts">' +
+            '<button type="button" class="ts-sp-btn sm" data-sp-buy="' + it.id + '" data-qty="1"' + (gold < c1 ? ' disabled' : '') + '>×1 · ' + formatNum(c1) + '</button>' +
+            '<button type="button" class="ts-sp-btn ghost sm" data-sp-buy="' + it.id + '" data-qty="5"' + (gold < c5 ? ' disabled' : '') + '>×5 · ' + formatNum(c5) + '</button>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+
+    panel.querySelectorAll('[data-sp-scat]').forEach((b) => {
+      b.addEventListener('click', () => { shopCatFilter = b.getAttribute('data-sp-scat'); refreshShopPanel(); });
+    });
+    panel.querySelectorAll('[data-sp-buy]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const r = buyItem(b.getAttribute('data-sp-buy'), safeInt(b.getAttribute('data-qty'), 1, 1, 99));
+        showToast(r.msg, r.ok ? 'win' : 'err');
+      });
+    });
+  }
+
+  // Atalho discreto na Cidadela (abaixo do card de Fila de Construção) para abrir a mochila
+  function mountCitadelShortcut() {
+    if (document.getElementById(CITADEL_SHORTCUT_ID)) return;
+    const dash = document.querySelector('#tab-citadel .kingdom-dashboard');
+    if (!dash) return;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = CITADEL_SHORTCUT_ID;
+    btn.className = 'ts-sp-citadel-btn';
+    btn.innerHTML = '⚡ Mochila de Aceleradores (<span id="ts-sp-citadel-cnt">' + formatNum(getTotalCount()) + '</span>)';
+    btn.addEventListener('click', () => openBackpack('all'));
+    dash.appendChild(btn);
+  }
+
+  function syncCitadelCount() {
+    const el = document.getElementById('ts-sp-citadel-cnt');
+    if (el) el.textContent = formatNum(getTotalCount());
+  }
+
+  function init() {
+    injectStyles();
+    mountShopIntegration();
+    mountCitadelShortcut();
+
+    // Atualiza contador na Cidadela e sub-aba Loja se o jogador trocar de aba
+    document.querySelectorAll('.nav-btn[data-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setTimeout(() => {
+          syncCitadelCount();
+          if (btn.getAttribute('data-tab') === 'shop') refreshShopPanel();
+        }, 30);
+      });
+    });
+  }
+
+  window.TDS_SPEEDUPS = {
+    __v1: true,
+    STORE_KEY,
+    CATEGORIES,
+    TIME_TIERS,
+    CATALOG,
+    getState: () => state,
+    getQty,
+    getTotalCount,
+    getCategoryCount,
+    getCompatibleItems,
+    addItem,
+    buyItem,
+    useItemOnTarget,
+    autoCompleteTarget,
+    needsWasteConfirm,
+    rollBattleDrop,
+    getTargetInfo,
+    getIconSvg: getCatIconSvg,
+    renderBackpackHtml,
+    bindBackpackEvents,
+    open,
+    openBackpack,
+    openShopTab: () => {
+      const shopNav = document.querySelector('.nav-btn[data-tab="shop"]');
+      if (shopNav && typeof shopNav.click === 'function') shopNav.click();
+      shopSubTab = 'speedups';
+      syncShopSubTabs();
+    },
+    close,
+    refreshShopPanel,
+    toast: showToast
+  };
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+  else init();
+})();

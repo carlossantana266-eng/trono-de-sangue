@@ -1,25 +1,24 @@
-/* Trono de Sangue — Sistema Completo de Aceleradores v2 (speedups.js)
+/* Trono de Sangue — Sistema Completo de Aceleradores v3 (speedups.js)
  * 100% isolado: persistência própria em localStorage ('trono_aceleradores_v1'),
  * sem sobrescrever trono_de_sangue_v2, trono_mundo_exp_v2, trono_citadel_systems_v1
  * ou qualquer outra chave existente.
+ *
+ * v3:
+ * - Contagens ao vivo por categoria nos filtros da Loja (Todos/Geral/Obra/Treino/Cura/Ciência/Marcha),
+ *   destaque visual claro para cartões com estoque (×N verde vs ×0 apagado) e migração defensiva de aliases.
+ * - Sincronização de Ouro em tempo real (in-place, sem recriar DOM) no painel Aceleradores e na gaveta
+ *   Acelerar, atualizando também o estado disabled dos botões ×1/×5 conforme o Ouro muda.
+ * - Oculta #ts-le-embedded (Empório Real) enquanto a sub-aba Aceleradores estiver ativa.
  *
  * v2: Ícones ilustrados 3x2 de assets/world/sprites-aceleradores.png (fallback automático
  *     para assets/world/1798574600033.png e SVGs inline caso falhe), com recorte único em
  *     canvas offscreen, flood-fill branco apenas pelas bordas quando opaco, trim da bounding
  *     box e miniaturas em cache (dataURL) para Modal, Loja, Mochila/Espólios e drops.
- *
- * Categorias:
- * - general  (vale para Construção, Treino, Cura e Pesquisa)
- * - build    (Obras na Cidadela / Castelos)
- * - train    (3 Quartéis simultâneos: Infantaria, Arqueiros e Cavalaria)
- * - heal     (Hospital / Enfermaria Militar)
- * - research (Ciência / Academia)
- * - march    (Marchas ativas no mapa Mundo: -25% e -50% do tempo restante)
  */
 (function () {
   'use strict';
 
-  if (window.TDS_SPEEDUPS && window.TDS_SPEEDUPS.__v2) return;
+  if (window.TDS_SPEEDUPS && window.TDS_SPEEDUPS.__v3) return;
 
   const STORE_KEY = 'trono_aceleradores_v1';
   const SAVE_KEY = 'trono_de_sangue_v2';
@@ -428,10 +427,34 @@
         saveStateObj(fresh);
         return fresh;
       }
+      const ALIAS_PREFIX = {
+        geral: 'gen', general: 'gen',
+        obra: 'bld', build: 'bld',
+        treino: 'trn', train: 'trn',
+        cura: 'hel', heal: 'hel',
+        ciencia: 'res', research: 'res'
+      };
       const inv = {};
       CATALOG.forEach((it) => {
         inv[it.id] = safeInt(p.inv && p.inv[it.id], 0, 0, 999999);
       });
+      let migratedAlias = false;
+      if (p.inv && typeof p.inv === 'object') {
+        Object.keys(p.inv).forEach((rawKey) => {
+          if (CATALOG_MAP[rawKey]) return;
+          const m = /^([a-z]+)_(.+)$/i.exec(rawKey);
+          if (!m) return;
+          const pfx = ALIAS_PREFIX[m[1].toLowerCase()];
+          if (!pfx) return;
+          const canon = pfx + '_' + m[2].toLowerCase();
+          if (!CATALOG_MAP[canon]) return;
+          const extra = safeInt(p.inv[rawKey], 0, 0, 999999);
+          if (extra > 0) {
+            inv[canon] = Math.min(999999, inv[canon] + extra);
+            migratedAlias = true;
+          }
+        });
+      }
       let welcomeGranted = !!p.welcomeGranted;
       if (!welcomeGranted) {
         Object.keys(WELCOME_KIT).forEach((k) => { inv[k] = safeInt(inv[k], 0, 0) + WELCOME_KIT[k]; });
@@ -448,7 +471,7 @@
           dropped: safeInt(p.stats && p.stats.dropped, 0, 0)
         }
       };
-      if (!p.welcomeGranted) saveStateObj(out);
+      if (!p.welcomeGranted || migratedAlias) saveStateObj(out);
       return out;
     } catch (_) {
       return createDefaultState();
@@ -462,7 +485,7 @@
   }
 
   let state = loadState();
-  function saveState() { saveStateObj(state); syncCitadelCount(); }
+  function saveState() { saveStateObj(state); syncCitadelCount(); syncShopGold(); }
 
   // ===== Bridge Segura de Ouro (prioriza window.TDS_GAME) =====
   function getGold() {
@@ -863,14 +886,18 @@
       '.ts-sp-meta strong { color: #fde68a; }',
       '.ts-sp-tabs { display: flex; gap: 4px; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 2px; scrollbar-width: none; }',
       '.ts-sp-tabs::-webkit-scrollbar { display: none; }',
-      '.ts-sp-tab { flex: 0 0 auto; border: 1px solid rgba(217,178,74,0.32); background: rgba(12,19,32,0.8); color: #cbd5e1; border-radius: 8px; padding: 6px 8px; font: 700 10.5px/1 "Inter", system-ui, sans-serif; cursor: pointer; white-space: nowrap; }',
+      '.ts-sp-tab { flex: 0 0 auto; border: 1px solid rgba(217,178,74,0.32); background: rgba(12,19,32,0.8); color: #cbd5e1; border-radius: 8px; padding: 6px 7px; font: 700 10px/1 "Inter", system-ui, sans-serif; cursor: pointer; white-space: nowrap; }',
       '.ts-sp-tab.active { background: linear-gradient(180deg, #facc15, #ca8a04); color: #191103; border-color: #fef08a; }',
       '.ts-sp-bp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }',
       '.ts-sp-bp-card { background: rgba(10,16,28,0.82); border: 1px solid rgba(217,178,74,0.24); border-radius: 10px; padding: 7px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; }',
       '.ts-sp-bp-card.empty { opacity: 0.46; }',
       '.ts-sp-shop-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 10px; }',
-      '.ts-sp-shop-panel { display: flex; flex-direction: column; gap: 8px; }',
-      '.ts-sp-shop-card { background: rgba(17,26,44,0.94); border: 1px solid rgba(217,178,74,0.28); border-radius: 12px; padding: 9px 10px; display: flex; align-items: center; gap: 9px; min-width: 0; }',
+      '.ts-sp-shop-panel { display: flex; flex-direction: column; gap: 8px; padding-bottom: 22px; }',
+      '.ts-sp-shop-card { background: rgba(17,26,44,0.94); border: 1px solid rgba(217,178,74,0.24); border-radius: 12px; padding: 9px 10px; display: flex; align-items: center; gap: 9px; min-width: 0; }',
+      '.ts-sp-shop-card.has-stock { background: linear-gradient(90deg, rgba(22,52,38,0.72), rgba(17,26,44,0.96)); border-color: rgba(134,239,172,0.58); box-shadow: inset 3px 0 0 #4ade80; }',
+      '.ts-sp-qty-badge { font-weight: 800; }',
+      '.ts-sp-qty-badge.has { color: #86efac; }',
+      '.ts-sp-qty-badge.zero { color: #64748b; }',
       '.ts-sp-shop-acts { display: flex; flex-direction: column; gap: 4px; flex-shrink: 0; }',
       '.ts-sp-citadel-btn { margin-top: 8px; width: 100%; display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid rgba(217,178,74,0.52); border-radius: 10px; padding: 8px 10px; background: linear-gradient(180deg, rgba(44,34,14,0.92), rgba(20,16,8,0.95)); color: #fde68a; font: 700 11.5px/1 "Inter", system-ui, sans-serif; cursor: pointer; }',
       '.ts-sp-citadel-btn:active { transform: scale(0.97); }',
@@ -960,7 +987,9 @@
       }
       const cl = drawerEl.querySelector('#ts-sp-clock');
       const fl = drawerEl.querySelector('#ts-sp-fill');
+      const dg = drawerEl.querySelector('#ts-sp-drawer-gold');
       if (cl) cl.textContent = formatClock(info.remMs);
+      if (dg) dg.textContent = formatNum(getGold());
       if (fl) {
         const pct = Math.max(0, Math.min(100, ((info.durationMs - info.remMs) / Math.max(1, info.durationMs)) * 100));
         fl.style.width = pct.toFixed(1) + '%';
@@ -1037,7 +1066,7 @@
         '<div class="ts-sp-task">' +
           '<div class="ts-sp-row"><strong style="font-size:12px;color:#fef3c7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">' + esc(info.title) + '</strong><span class="ts-sp-clock" id="ts-sp-clock">' + formatClock(info.remMs) + '</span></div>' +
           '<div class="ts-sp-bar"><div class="ts-sp-fill" id="ts-sp-fill" style="width:' + pct.toFixed(1) + '%;"></div></div>' +
-          '<div class="ts-sp-row"><span class="ts-sp-meta">🪙 Seu Ouro: <strong>' + formatNum(gold) + '</strong></span><button type="button" class="ts-sp-btn green sm" id="ts-sp-auto">⚡ Completar</button></div>' +
+          '<div class="ts-sp-row"><span class="ts-sp-meta">🪙 Seu Ouro: <strong id="ts-sp-drawer-gold">' + formatNum(gold) + '</strong></span><button type="button" class="ts-sp-btn green sm" id="ts-sp-auto">⚡ Completar</button></div>' +
         '</div>' +
         (confirmItem && needsWasteConfirm(confirmItem, info.remMs)
           ? '<div class="ts-sp-warn">' +
@@ -1166,42 +1195,103 @@
   }
 
   function syncShopSubTabs() {
+    const shopTab = document.getElementById('tab-shop');
     const bar = document.getElementById(SHOP_BAR_ID);
     const shopGrid = document.getElementById('shop-grid');
     const panel = document.getElementById(SHOP_PANEL_ID);
     if (!bar || !shopGrid || !panel) return;
+    if (shopTab) shopTab.setAttribute('data-sp-subtab', shopSubTab);
     bar.querySelectorAll('[data-sp-stab]').forEach((b) => {
       b.classList.toggle('active', b.getAttribute('data-sp-stab') === shopSubTab);
     });
+    const emporio = document.getElementById('ts-le-embedded');
     if (shopSubTab === 'speedups') {
       shopGrid.style.display = 'none';
+      if (emporio) emporio.style.display = 'none';
       panel.style.display = 'flex';
       refreshShopPanel();
     } else {
       shopGrid.style.display = '';
+      if (emporio) emporio.style.display = '';
       panel.style.display = 'none';
+    }
+    if (window.TDS_LOJA_EXTRA) {
+      if (typeof window.TDS_LOJA_EXTRA.syncVisibility === 'function') window.TDS_LOJA_EXTRA.syncVisibility();
+      if (shopSubTab === 'classic' && typeof window.TDS_LOJA_EXTRA.syncGold === 'function') window.TDS_LOJA_EXTRA.syncGold();
+    }
+  }
+
+  function syncShopGold() {
+    const panel = document.getElementById(SHOP_PANEL_ID);
+    if (!panel || panel.style.display === 'none') return;
+    const gold = getGold();
+    const goldEl = panel.querySelector('#ts-sp-shop-gold');
+    if (goldEl) {
+      const txt = formatNum(gold);
+      if (goldEl.textContent !== txt) goldEl.textContent = txt;
+    }
+    const totalEl = panel.querySelector('#ts-sp-shop-total');
+    if (totalEl) {
+      const txt = formatNum(getTotalCount());
+      if (totalEl.textContent !== txt) totalEl.textContent = txt;
+    }
+    const scatBtns = panel.querySelectorAll('[data-sp-scat]');
+    for (let i = 0; i < scatBtns.length; i++) {
+      const btn = scatBtns[i];
+      const cat = btn.getAttribute('data-sp-scat');
+      if (cat === 'all') {
+        const t = 'Todos (' + formatNum(getTotalCount()) + ')';
+        if (btn.textContent !== t) btn.textContent = t;
+      } else {
+        const meta = CATEGORIES.find((c) => c.id === cat);
+        if (meta) {
+          const t = meta.short + ' (' + formatNum(getCategoryCount(cat)) + ')';
+          if (btn.textContent !== t) btn.textContent = t;
+        }
+      }
+    }
+    const qtyEls = panel.querySelectorAll('[data-sp-qty-id]');
+    for (let i = 0; i < qtyEls.length; i++) {
+      const qe = qtyEls[i];
+      const q = getQty(qe.getAttribute('data-sp-qty-id'));
+      const t = '×' + formatNum(q);
+      if (qe.textContent !== t) qe.textContent = t;
+      qe.className = 'ts-sp-qty-badge ' + (q > 0 ? 'has' : 'zero');
+      const card = qe.closest ? qe.closest('.ts-sp-shop-card') : null;
+      if (card && card.classList) card.classList.toggle('has-stock', q > 0);
+    }
+    const buyBtns = panel.querySelectorAll('[data-sp-buy]');
+    for (let i = 0; i < buyBtns.length; i++) {
+      const b = buyBtns[i];
+      const item = CATALOG_MAP[b.getAttribute('data-sp-buy')];
+      if (!item) continue;
+      const qty = safeInt(b.getAttribute('data-qty'), 1, 1, 99);
+      const shouldDisable = gold < item.goldCost * qty;
+      if (b.disabled !== shouldDisable) b.disabled = shouldDisable;
     }
   }
 
   function refreshShopPanel() {
     const panel = document.getElementById(SHOP_PANEL_ID);
     if (!panel || panel.style.display === 'none') return;
+    const emporio = document.getElementById('ts-le-embedded');
+    if (shopSubTab === 'speedups' && emporio) emporio.style.display = 'none';
     const gold = getGold();
     const list = shopCatFilter === 'all' ? CATALOG : CATALOG.filter((it) => it.cat === shopCatFilter);
     panel.innerHTML =
-      '<div class="ts-sp-row"><span class="ts-sp-meta">🪙 Seu Ouro: <strong>' + formatNum(gold) + '</strong></span><span class="ts-sp-meta">Mochila: <strong>' + formatNum(getTotalCount()) + '</strong></span></div>' +
+      '<div class="ts-sp-row"><span class="ts-sp-meta">🪙 Seu Ouro: <strong id="ts-sp-shop-gold">' + formatNum(gold) + '</strong></span><span class="ts-sp-meta">Mochila: <strong id="ts-sp-shop-total">' + formatNum(getTotalCount()) + '</strong></span></div>' +
       '<div class="ts-sp-tabs">' +
-        '<button type="button" class="ts-sp-tab' + (shopCatFilter === 'all' ? ' active' : '') + '" data-sp-scat="all">Todos</button>' +
-        CATEGORIES.map((c) => '<button type="button" class="ts-sp-tab' + (shopCatFilter === c.id ? ' active' : '') + '" data-sp-scat="' + c.id + '">' + esc(c.short) + '</button>').join('') +
+        '<button type="button" class="ts-sp-tab' + (shopCatFilter === 'all' ? ' active' : '') + '" data-sp-scat="all">Todos (' + formatNum(getTotalCount()) + ')</button>' +
+        CATEGORIES.map((c) => '<button type="button" class="ts-sp-tab' + (shopCatFilter === c.id ? ' active' : '') + '" data-sp-scat="' + c.id + '">' + esc(c.short) + ' (' + formatNum(getCategoryCount(c.id)) + ')</button>').join('') +
       '</div>' +
       list.map((it) => {
         const q = getQty(it.id);
         const c1 = it.goldCost, c5 = it.goldCost * 5;
-        return '<div class="ts-sp-shop-card">' +
+        return '<div class="ts-sp-shop-card' + (q > 0 ? ' has-stock' : '') + '">' +
           getIconHtml(it.cat, it.label, 42, true) +
           '<div class="ts-sp-info">' +
             '<span class="ts-sp-name">' + esc(it.name) + '</span>' +
-            '<span class="ts-sp-meta">Mochila: <strong>×' + formatNum(q) + '</strong> • ' + (it.cat === 'march' ? ('-' + it.label + ' restante') : ('-' + formatShortMs(it.ms))) + '</span>' +
+            '<span class="ts-sp-meta">Mochila: <strong class="ts-sp-qty-badge ' + (q > 0 ? 'has' : 'zero') + '" data-sp-qty-id="' + it.id + '">×' + formatNum(q) + '</strong> • ' + (it.cat === 'march' ? ('-' + it.label + ' restante') : ('-' + formatShortMs(it.ms))) + '</span>' +
           '</div>' +
           '<div class="ts-sp-shop-acts">' +
             '<button type="button" class="ts-sp-btn sm" data-sp-buy="' + it.id + '" data-qty="1"' + (gold < c1 ? ' disabled' : '') + '>×1 · ' + formatNum(c1) + '</button>' +
@@ -1267,15 +1357,30 @@
       btn.addEventListener('click', () => {
         setTimeout(() => {
           syncCitadelCount();
-          if (btn.getAttribute('data-tab') === 'shop') refreshShopPanel();
+          if (btn.getAttribute('data-tab') === 'shop') {
+            syncShopSubTabs();
+            syncShopGold();
+          }
         }, 30);
       });
     });
+
+    // Fallback de sincronização ao vivo (1s) caso o Ouro mude fora de game.js (ex: extras/liveops/mundo)
+    setInterval(() => {
+      const shopTab = document.getElementById('tab-shop');
+      if (!shopTab || !shopTab.classList || !shopTab.classList.contains('active')) return;
+      if (shopSubTab === 'speedups') {
+        const emporio = document.getElementById('ts-le-embedded');
+        if (emporio && emporio.style.display !== 'none') emporio.style.display = 'none';
+        syncShopGold();
+      }
+    }, 1000);
   }
 
   window.TDS_SPEEDUPS = {
     __v1: true,
     __v2: true,
+    __v3: true,
     STORE_KEY,
     CATEGORIES,
     TIME_TIERS,
@@ -1307,6 +1412,7 @@
       syncShopSubTabs();
     },
     close,
+    syncShopGold,
     refreshShopPanel,
     toast: showToast
   };

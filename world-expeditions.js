@@ -1,20 +1,19 @@
-/* Trono de Sangue — Motor 2D/2.5D HTML5 Canvas v6 (world-expeditions.js)
+/* Trono de Sangue — Motor 2D/2.5D HTML5 Canvas v7 (world-expeditions.js)
  * 100% isolado: não altera game.js, extras.js, index.html ou outros scripts.
  *
- * Novidades v6:
- * - Tela de Seleção de Marcha completa (estilo SLG mobile):
- *   1) Cartão de Alvo (Poder Recomendado, Saque Possível, Custo de Energia e botão "Preparar Marcha").
- *   2) Energia do Comandante no HUD (100/100) com regeneração automática salva no localStorage.
- *   3) 2 slots de Heróis / Comandantes (Sir Alaric, Lyra, Kael, Bram) com bônus reais.
- *   4) Composição de tropas por tipo (Infantaria, Arqueiros, Cavalaria) + presets Equilibrada / Máximo / Limpar.
- *   5) Indicador tático ao vivo (Vitória Fácil / Combate Equilibrado / Derrota Provável), tempo de viagem
- *      real pelos waypoints (com bônus de velocidade) e capacidade de carga.
- * - Mantém intactos o motor 2D/2.5D Canvas v5, VFX, áudio Web Audio API e localStorage (trono_mundo_exp_v2).
+ * Novidades v7:
+ * 1) Rastreador de Marchas flutuante no canto superior esquerdo (toque centraliza na marcha)
+ *    + Seta de Retorno ao Castelo na borda do mapa com distância (ex: "Castelo • 34km").
+ * 2) Novos alvos de caça conectados às estradas: Saqueadores Nv.3, Horda de Saqueadores Nv.5,
+ *    Lobo Alfa Nv.2, Escorpião Gigante Nv.4 e Leão de Sangue Nv.6 (integrados à Seleção de Marcha v6).
+ * 3) Carruagem de Guerra Estilo Faraó (Biga Egípcia) animada com 2 cavalos em galope, rodas raiadas
+ *    girando conforme o deslocamento, guerreiro com capa/estandarte e rotação fluida pelas estradas.
+ * - Mantém intactos Seleção de Marcha v6, Energia, Heróis, sliders de tropas, Web Audio API e localStorage.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v6) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v7) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -26,6 +25,8 @@
   const STAGE_ID = 'ts-we-stage';
   const CANVAS_ID = 'ts-we-canvas';
   const HUD_ID = 'ts-we-hud';
+  const TRACKER_ID = 'ts-we-tracker';
+  const ARROW_ID = 'ts-we-home-arrow';
   const CONTROLS_ID = 'ts-we-controls';
   const OVERLAY_ID = 'ts-we-overlay';
   const TOAST_ID = 'ts-we-toast';
@@ -102,36 +103,54 @@
   }
 
   const SPOTS = [
-    { id: 'res_wood',   kind: 'resource', icon: '🌲', short: 'Floresta',  name: 'Floresta (Madeira)',      res: 'wood',  level: 1, baseStock: 180, durationSec: 32, x: 255,  y: 635, hitR: 66 },
-    { id: 'res_food',   kind: 'resource', icon: '🌾', short: 'Campo',     name: 'Campo (Comida)',          res: 'food',  level: 1, baseStock: 210, durationSec: 28, x: 330,  y: 370, hitR: 68 },
-    { id: 'res_stone',  kind: 'resource', icon: '🪨', short: 'Montanha',  name: 'Montanha (Pedra)',        res: 'stone', level: 2, baseStock: 240, durationSec: 45, x: 650,  y: 205, hitR: 66 },
-    { id: 'res_iron',   kind: 'resource', icon: '⛏️', short: 'Mina',      name: 'Mina (Ferro)',            res: 'iron',  level: 3, baseStock: 220, durationSec: 60, x: 1265, y: 885, hitR: 66 },
-    { id: 'mob_west',   kind: 'monster',  icon: '⚔️', short: 'Bandidos',  name: 'Acampamento Bandido',     level: 2, power: 210, gold: 85,  bonusRes: 'wood',  bonusAmt: 110, respawnSec: 18, combatMs: 5600, x: 685,  y: 470, hitR: 66 },
-    { id: 'mob_east',   kind: 'monster',  icon: '🛡️', short: 'Renegados', name: 'Forte Renegado',          level: 4, power: 560, gold: 210, bonusRes: 'iron',  bonusAmt: 160, respawnSec: 22, combatMs: 6500, x: 1375, y: 560, hitR: 70 },
-    { id: 'mob_dragon', kind: 'monster',  icon: '🐉', short: 'Dragão',    name: 'Covil do Dragão (Chefe)', level: 6, power: 980, gold: 480, bonusRes: 'stone', bonusAmt: 220, respawnSec: 28, combatMs: 7600, isBoss: true, x: 1305, y: 215, hitR: 80 }
+    { id: 'res_wood',       kind: 'resource', icon: '🌲', short: 'Floresta',     name: 'Floresta (Madeira)',          res: 'wood',  level: 1, baseStock: 180, durationSec: 32, x: 255,  y: 635, hitR: 66 },
+    { id: 'res_food',       kind: 'resource', icon: '🌾', short: 'Campo',        name: 'Campo (Comida)',              res: 'food',  level: 1, baseStock: 210, durationSec: 28, x: 330,  y: 370, hitR: 68 },
+    { id: 'res_stone',      kind: 'resource', icon: '🪨', short: 'Montanha',     name: 'Montanha (Pedra)',            res: 'stone', level: 2, baseStock: 240, durationSec: 45, x: 650,  y: 205, hitR: 66 },
+    { id: 'res_iron',       kind: 'resource', icon: '⛏️', short: 'Mina',         name: 'Mina (Ferro)',                res: 'iron',  level: 3, baseStock: 220, durationSec: 60, x: 1265, y: 885, hitR: 66 },
+    // Alvos originais
+    { id: 'mob_west',       kind: 'monster',  icon: '⚔️', short: 'Bandidos',     name: 'Acampamento Bandido',         level: 2, power: 210, gold: 85,  bonusRes: 'wood',  bonusAmt: 110, respawnSec: 18, combatMs: 5600, energyCost: 15, x: 685,  y: 470, hitR: 66 },
+    { id: 'mob_east',       kind: 'monster',  icon: '🛡️', short: 'Renegados',    name: 'Forte Renegado',              level: 4, power: 560, gold: 210, bonusRes: 'iron',  bonusAmt: 160, respawnSec: 22, combatMs: 6500, energyCost: 20, x: 1375, y: 560, hitR: 70 },
+    { id: 'mob_dragon',     kind: 'monster',  icon: '🐉', short: 'Dragão',       name: 'Covil do Dragão (Chefe)',     level: 6, power: 980, gold: 480, bonusRes: 'stone', bonusAmt: 220, respawnSec: 28, combatMs: 7600, energyCost: 30, isBoss: true, isBeast: true, x: 1305, y: 215, hitR: 80 },
+    // Novos Saqueadores & Feras Selvagens v7
+    { id: 'beast_wolf',     kind: 'monster',  icon: '🐺', short: 'Lobo Alfa',    name: 'Lobo Alfa (Fera)',            level: 2, power: 185, gold: 78,  bonusRes: 'food',  bonusAmt: 105, respawnSec: 18, combatMs: 5200, energyCost: 14, archetype: 'beast_wolf',     isBeast: true, x: 245,  y: 925,  hitR: 66 },
+    { id: 'raider_camp',    kind: 'monster',  icon: '🪓', short: 'Saqueadores',  name: 'Saqueadores',                 level: 3, power: 320, gold: 140, bonusRes: 'wood',  bonusAmt: 145, respawnSec: 20, combatMs: 5800, energyCost: 16, archetype: 'raiders',        isRaider: true, x: 195,  y: 195,  hitR: 68 },
+    { id: 'beast_scorpion', kind: 'monster',  icon: '🦂', short: 'Escorpião',    name: 'Escorpião Gigante (Fera)',    level: 4, power: 490, gold: 205, bonusRes: 'stone', bonusAmt: 175, respawnSec: 22, combatMs: 6200, energyCost: 20, archetype: 'beast_scorpion', isBeast: true, x: 1085, y: 1020, hitR: 68 },
+    { id: 'raider_horde',   kind: 'monster',  icon: '🏴', short: 'Horda',        name: 'Horda de Saqueadores',        level: 5, power: 720, gold: 320, bonusRes: 'iron',  bonusAmt: 210, respawnSec: 24, combatMs: 6800, energyCost: 24, archetype: 'raider_horde',   isRaider: true, x: 1470, y: 775,  hitR: 72 },
+    { id: 'beast_lion',     kind: 'monster',  icon: '🦁', short: 'Leão Sangue',  name: 'Leão de Sangue (Fera)',       level: 6, power: 880, gold: 430, bonusRes: 'iron',  bonusAmt: 240, respawnSec: 26, combatMs: 7200, energyCost: 28, archetype: 'beast_lion',     isBeast: true, x: 1475, y: 1040, hitR: 74 }
   ];
 
   // Waypoints exatos usados TANTO nas estradas quanto na marcha (nunca cruzam o rio fora da ponte)
   const ROUTE_DEFS = {
-    res_wood:   [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 438, y: 672 }, { x: 316, y: 642 }],
-    res_food:   [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }],
-    mob_west:   [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 618, y: 600 }, { x: 642, y: 516 }],
-    res_stone:  [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 618, y: 600 }, { x: 572, y: 470 }, { x: 612, y: 344 }, { x: 652, y: 268 }],
-    res_iron:   [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1192, y: 748 }, { x: 1222, y: 830 }],
-    mob_east:   [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1252, y: 612 }, { x: 1314, y: 584 }],
-    mob_dragon: [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1195, y: 515 }, { x: 1226, y: 385 }, { x: 1256, y: 278 }]
+    res_wood:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 438, y: 672 }, { x: 316, y: 642 }],
+    res_food:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }],
+    mob_west:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 618, y: 600 }, { x: 642, y: 516 }],
+    res_stone:      [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 618, y: 600 }, { x: 572, y: 470 }, { x: 612, y: 344 }, { x: 652, y: 268 }],
+    res_iron:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1192, y: 748 }, { x: 1222, y: 830 }],
+    mob_east:       [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1252, y: 612 }, { x: 1314, y: 584 }],
+    mob_dragon:     [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1195, y: 515 }, { x: 1226, y: 385 }, { x: 1256, y: 278 }],
+    // Novas rotas v7
+    beast_wolf:     [{ x: 560, y: 822 }, { x: 472, y: 868 }, { x: 356, y: 904 }, { x: 294, y: 922 }],
+    raider_camp:    [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }, { x: 288, y: 312 }, { x: 234, y: 242 }],
+    beast_scorpion: [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1125, y: 745 }, { x: 1110, y: 878 }, { x: 1094, y: 966 }],
+    raider_horde:   [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1418, y: 750 }],
+    beast_lion:     [{ x: 560, y: 822 }, { x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }, { x: 947, y: 650 }, { x: 1060, y: 650 }, { x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1388, y: 810 }, { x: 1434, y: 946 }, { x: 1456, y: 1002 }]
   };
 
   const ROAD_DRAW_PATHS = [
     [{ x: 560, y: 836 }, { x: 560, y: 685 }],
     [{ x: 560, y: 685 }, { x: 438, y: 672 }, { x: 316, y: 642 }, { x: 255, y: 635 }],
     [{ x: 560, y: 685 }, { x: 488, y: 542 }, { x: 382, y: 414 }, { x: 330, y: 370 }],
+    [{ x: 382, y: 414 }, { x: 288, y: 312 }, { x: 234, y: 242 }, { x: 195, y: 195 }],
+    [{ x: 560, y: 822 }, { x: 472, y: 868 }, { x: 356, y: 904 }, { x: 294, y: 922 }, { x: 245, y: 925 }],
     [{ x: 560, y: 685 }, { x: 618, y: 600 }, { x: 642, y: 516 }, { x: 685, y: 470 }],
     [{ x: 618, y: 600 }, { x: 572, y: 470 }, { x: 612, y: 344 }, { x: 652, y: 268 }, { x: 650, y: 205 }],
     [{ x: 560, y: 685 }, { x: 705, y: 664 }, { x: 840, y: 650 }],
     [{ x: 1060, y: 650 }, { x: 1155, y: 650 }],
     [{ x: 1155, y: 650 }, { x: 1192, y: 748 }, { x: 1222, y: 830 }, { x: 1265, y: 885 }],
+    [{ x: 1060, y: 650 }, { x: 1125, y: 745 }, { x: 1110, y: 878 }, { x: 1094, y: 966 }, { x: 1085, y: 1020 }],
     [{ x: 1155, y: 650 }, { x: 1252, y: 612 }, { x: 1314, y: 584 }, { x: 1375, y: 560 }],
+    [{ x: 1155, y: 650 }, { x: 1295, y: 696 }, { x: 1418, y: 750 }, { x: 1470, y: 775 }],
+    [{ x: 1295, y: 696 }, { x: 1388, y: 810 }, { x: 1434, y: 946 }, { x: 1456, y: 1002 }, { x: 1475, y: 1040 }],
     [{ x: 1155, y: 650 }, { x: 1195, y: 515 }, { x: 1226, y: 385 }, { x: 1256, y: 278 }, { x: 1305, y: 215 }]
   ];
 
@@ -162,7 +181,7 @@
   function routeTravelMs(spotId, speedMult) {
     const poly = ROUTE_CACHE[spotId];
     const spd = Math.max(0.5, Number(speedMult) || 1);
-    return Math.round(Math.max(2400, Math.min(7600, ((poly ? poly.total : 600) / (WALK_SPEED_PX_S * spd)) * 1000)));
+    return Math.round(Math.max(2400, Math.min(8200, ((poly ? poly.total : 600) / (WALK_SPEED_PX_S * spd)) * 1000)));
   }
 
   function formatClockHMS(sec) {
@@ -176,11 +195,11 @@
   // Runtime
   let state = null;
   let frameEl = null, stageEl = null, canvasEl = null, ctx = null, terrainCanvas = null;
-  let hudEl = null, controlsEl = null, overlayEl = null, toastEl = null;
+  let hudEl = null, trackerEl = null, arrowEl = null, controlsEl = null, overlayEl = null, toastEl = null;
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
   let viewW = 360, viewH = 500, dpr = 1;
-  let activeModal = null, nextSeq = 1, lastHudSig = '';
+  let activeModal = null, nextSeq = 1, lastHudSig = '', lastTrackerSig = '', lastArrowSig = '';
   let explorePulse = 0, hasCenteredInitial = false;
   let draft = { troops: { infantry: 0, archers: 0, cavalry: 0 }, heroes: ['alaric', 'lyra'], pickerSlot: -1, preset: 'balanced' };
 
@@ -466,6 +485,7 @@
 
   function getEnergyCost(spot) {
     if (!spot) return 10;
+    if (Number.isFinite(Number(spot.energyCost)) && Number(spot.energyCost) > 0) return safeInt(spot.energyCost, 15, 1, ENERGY_MAX);
     if (spot.kind === 'resource') return getSpotLevel(spot) >= 3 ? 10 : 8;
     if (spot.isBoss) return 30;
     return spot.id === 'mob_east' ? 20 : 15;
@@ -697,7 +717,7 @@
 
   function defaultState() {
     return {
-      version: 6, marches: [], spotStocks: {}, exploreBonus: {}, respawns: {},
+      version: 7, marches: [], spotStocks: {}, exploreBonus: {}, respawns: {},
       pendingLoot: { food: 0, wood: 0, stone: 0, iron: 0, gold: 0 },
       stats: { gathers: 0, raidsWon: 0, explores: 0 }, lastExploreAt: 0,
       energy: ENERGY_MAX, energyUpdatedAt: Date.now(),
@@ -795,19 +815,24 @@
     if (now < m.arriveAt) {
       const t = clamp((now - m.startedAt) / Math.max(1, m.arriveAt - m.startedAt), 0, 1);
       const s = samplePolyline(poly, t * poly.total);
-      return { phase: 'outbound', x: s.x, y: s.y, dir: s.tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.arriveAt - now) / 1000), carrying: false, dist: t * poly.total, poly, spot };
+      const ang = Math.atan2(s.ty, s.tx);
+      return { phase: 'outbound', x: s.x, y: s.y, tx: s.tx, ty: s.ty, angle: ang, dir: s.tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.arriveAt - now) / 1000), carrying: false, dist: t * poly.total, poly, spot };
     }
     if (now < m.actionEndsAt) {
       const t = clamp((now - m.arriveAt) / Math.max(1, m.actionEndsAt - m.arriveAt), 0, 1);
       const endPt = poly.pts[poly.pts.length - 1];
-      return { phase: 'acting', x: endPt.x, y: endPt.y, dir: spot.x >= endPt.x ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.actionEndsAt - now) / 1000), carrying: false, dist: poly.total, poly, spot };
+      const dx = spot.x - endPt.x, dy = spot.y - endPt.y;
+      const dir = dx >= -4 ? 1 : -1;
+      return { phase: 'acting', x: endPt.x, y: endPt.y, tx: dir, ty: 0, angle: dir > 0 ? 0 : Math.PI, dir, progress: t * 100, remSec: Math.max(0, (m.actionEndsAt - now) / 1000), carrying: false, dist: poly.total, poly, spot };
     }
     if (now < m.returnEndsAt) {
       const t = clamp((now - m.actionEndsAt) / Math.max(1, m.returnEndsAt - m.actionEndsAt), 0, 1);
       const s = samplePolyline(poly, (1 - t) * poly.total);
-      return { phase: 'returning', x: s.x, y: s.y, dir: -s.tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.returnEndsAt - now) / 1000), carrying: m.type === 'gather' || (m.type === 'raid' && m.won !== false), dist: poly.total + t * poly.total, poly, spot };
+      const tx = -s.tx, ty = -s.ty;
+      const ang = Math.atan2(ty, tx);
+      return { phase: 'returning', x: s.x, y: s.y, tx, ty, angle: ang, dir: tx >= -0.08 ? 1 : -1, progress: t * 100, remSec: Math.max(0, (m.returnEndsAt - now) / 1000), carrying: m.type === 'gather' || (m.type === 'raid' && m.won !== false), dist: poly.total + t * poly.total, poly, spot };
     }
-    return { phase: 'ready', x: CASTLE_POS.x, y: CASTLE_POS.y - 46, dir: 1, progress: 100, remSec: 0, carrying: false, dist: poly.total * 2, poly, spot };
+    return { phase: 'ready', x: CASTLE_POS.x, y: CASTLE_POS.y - 46, tx: 1, ty: 0, angle: 0, dir: 1, progress: 100, remSec: 0, carrying: false, dist: poly.total * 2, poly, spot };
   }
 
   // =========================================================
@@ -1006,9 +1031,9 @@
     if (floats.length >= MAX_FLOATS) floats.shift();
     floats.push({ x, y, vy: -46, text, color: color || '#fde047', scale: scale || 1, life: 1.22, maxLife: 1.22 });
   }
-  function spawnSlash(x, y, dir, color, big) {
+  function spawnSlash(x, y, dir, color, big, claw) {
     if (slashes.length >= MAX_SLASHES) slashes.shift();
-    slashes.push({ x, y, dir: dir || 1, color: color || '#fef08a', r: big ? 36 : 27, life: big ? 0.28 : 0.23, maxLife: big ? 0.28 : 0.23 });
+    slashes.push({ x, y, dir: dir || 1, color: color || '#fef08a', r: big ? 36 : 27, life: big ? 0.28 : 0.23, maxLife: big ? 0.28 : 0.23, claw: !!claw });
   }
   function spawnRing(x, y, color, maxR, dur) {
     if (rings.length >= MAX_RINGS) rings.shift();
@@ -1128,6 +1153,13 @@
       if (getSpotRespawnAt('mob_west') <= now) {
         spawnSmoke(687 + (Math.random() - 0.5) * 6, 476, 8 + Math.random() * 8, -22 - Math.random() * 12, 4.5, 'rgba(203,213,225,0.34)', 1.7, 13);
       }
+      if (getSpotRespawnAt('raider_camp') <= now) {
+        spawnSmoke(196 + (Math.random() - 0.5) * 6, 200, 7 + Math.random() * 7, -21 - Math.random() * 12, 4.4, 'rgba(203,213,225,0.32)', 1.65, 13);
+      }
+      if (getSpotRespawnAt('raider_horde') <= now) {
+        spawnSmoke(1446, 746, 7 + Math.random() * 6, -20 - Math.random() * 10, 4.2, 'rgba(148,163,184,0.32)', 1.6, 12);
+        spawnSmoke(1494, 746, 7 + Math.random() * 6, -20 - Math.random() * 10, 4.2, 'rgba(148,163,184,0.32)', 1.6, 12);
+      }
       if (getSpotRespawnAt('mob_east') <= now) {
         spawnSmoke(1339, 526, 6 + Math.random() * 6, -18 - Math.random() * 10, 3.8, 'rgba(148,163,184,0.30)', 1.4, 10);
         spawnSmoke(1411, 526, 6 + Math.random() * 6, -18 - Math.random() * 10, 3.8, 'rgba(148,163,184,0.30)', 1.4, 10);
@@ -1148,10 +1180,15 @@
       if (info.phase === 'outbound' || info.phase === 'returning') {
         squadDist[m.id] = info.dist;
         dustAcc[m.id] = (dustAcc[m.id] || 0) + dt;
-        if (dustAcc[m.id] >= 0.12) {
+        if (dustAcc[m.id] >= 0.085) {
           dustAcc[m.id] = 0;
-          const bx = -info.dir * (9 + Math.random() * 9);
-          spawnParticle(info.x + bx, info.y + 9 + (Math.random() - 0.5) * 4, -info.dir * (10 + Math.random() * 15), -7 - Math.random() * 10, 3.6 + Math.random() * 3.2, 'rgba(224, 198, 152, 0.70)', 0.52 + Math.random() * 0.25, -4);
+          const backX = -info.tx * (22 + Math.random() * 10);
+          const backY = -info.ty * (14 + Math.random() * 6) + 9;
+          spawnParticle(info.x + backX, info.y + backY + (Math.random() - 0.5) * 4, -info.tx * (14 + Math.random() * 18), -7 - Math.random() * 10, 4.0 + Math.random() * 3.4, 'rgba(232, 206, 158, 0.72)', 0.56 + Math.random() * 0.25, -4);
+          // Poeira extra sob os cascos dos 2 cavalos
+          const hoofX = info.tx * (18 + Math.random() * 8);
+          const hoofY = info.ty * 8 + 10;
+          spawnParticle(info.x + hoofX, info.y + hoofY, -info.tx * (10 + Math.random() * 12), -5 - Math.random() * 8, 2.6 + Math.random() * 2.2, 'rgba(218, 188, 140, 0.55)', 0.36 + Math.random() * 0.2, -3);
         }
       } else if (info.phase === 'acting') {
         if (m.type === 'gather') {
@@ -1175,12 +1212,12 @@
           const targetE = lerp(1, m.won ? 0.05 : 0.28, prog);
           const targetP = lerp(1, m.won ? 0.32 : 0.06, prog);
 
-          // Saraivada de flechas em arco entre pelotão e inimigo
+          // Saraivada de flechas em arco entre a carruagem e o inimigo
           if (now >= rt.nextArrowAt) {
             rt.nextArrowAt = now + 460 + (rt.beatIdx % 2) * 140;
             const fromSquad = (rt.beatIdx % 2 === 0);
-            if (fromSquad) spawnArrow(info.x + 8, info.y - 12, spot.x - 10 + (Math.random() - 0.5) * 18, spot.y - 6, '#fef08a', 46);
-            else if (!spot.isBoss) spawnArrow(spot.x - 14, spot.y - 14, info.x + (Math.random() - 0.5) * 16, info.y - 8, '#fca5a5', 42);
+            if (fromSquad) spawnArrow(info.x + 8, info.y - 14, spot.x - 10 + (Math.random() - 0.5) * 18, spot.y - 6, '#fef08a', 46);
+            else if (!spot.isBoss && !spot.isBeast) spawnArrow(spot.x - 14, spot.y - 14, info.x + (Math.random() - 0.5) * 16, info.y - 8, '#fca5a5', 42);
           }
 
           if (now >= rt.nextBeatAt) {
@@ -1192,7 +1229,7 @@
               rt.lungeP = 1; rt.hitFlashE = 1;
               rt.enemyHp = Math.max(m.won ? 0.04 : 0.28, Math.min(rt.enemyHp, targetE));
               const dmg = Math.max(18, Math.round(m.playerPower * (0.14 + Math.random() * 0.08) * (isCrit ? 1.65 : 1)));
-              spawnSlash(spot.x - 10, spot.y - 8, 1, isCrit ? '#fde047' : '#e0f2fe', isCrit);
+              spawnSlash(spot.x - 10, spot.y - 8, 1, isCrit ? '#fde047' : '#e0f2fe', isCrit, false);
               spawnRing(spot.x - 4, spot.y - 6, isCrit ? '#fde047' : '#ffffff', isCrit ? 62 : 40, 0.28);
               spawnRingSparks(spot.x - 4, spot.y - 6, isCrit ? '#fde047' : '#fb923c', isCrit ? 13 : 7);
               spawnFloat(spot.x + (Math.random() - 0.5) * 28, spot.y - 40, (isCrit ? 'CRÍTICO! -' : '-') + dmg, isCrit ? '#fde047' : '#ffffff', isCrit ? 1.38 : 1.15);
@@ -1202,11 +1239,13 @@
               rt.lungeE = 1; rt.hitFlashP = 1;
               rt.playerHp = Math.max(m.won ? 0.30 : 0.06, Math.min(rt.playerHp, targetP));
               const dmg = Math.max(12, Math.round(m.enemyPower * (0.09 + Math.random() * 0.06)));
-              spawnSlash(info.x + 8, info.y - 10, -1, '#f87171', false);
-              spawnRing(info.x + 4, info.y - 8, '#f87171', 38, 0.26);
-              spawnRingSparks(info.x + 6, info.y - 8, '#f87171', 6);
-              spawnFloat(info.x + (Math.random() - 0.5) * 22, info.y - 40, '-' + dmg, '#fca5a5', 1.1);
-              triggerShake(3.8, 0.18); SFX.steel(false);
+              const isScorpion = spot.archetype === 'beast_scorpion';
+              const clawCol = isScorpion ? '#a3e635' : (spot.archetype === 'beast_lion' ? '#fb923c' : '#f87171');
+              spawnSlash(info.x + 8, info.y - 10, -1, clawCol, !!spot.isBeast, !!spot.isBeast);
+              spawnRing(info.x + 4, info.y - 8, clawCol, spot.isBeast ? 48 : 38, 0.28);
+              spawnRingSparks(info.x + 6, info.y - 8, clawCol, spot.isBeast ? 9 : 6);
+              spawnFloat(info.x + (Math.random() - 0.5) * 22, info.y - 42, (isScorpion ? 'VENENO -' : '-') + dmg, isScorpion ? '#bef264' : '#fca5a5', 1.12);
+              triggerShake(spot.isBeast ? 4.8 : 3.8, 0.2); SFX.steel(false);
             }
           }
 
@@ -1321,7 +1360,7 @@
     }
 
     if (dirty) {
-      saveState(); syncHud(true);
+      saveState(); syncHud(true); syncTracker(now, true);
       if (activeModal && overlayEl && overlayEl.style.display === 'flex') renderModal();
     } else {
       hudSyncAcc += dt;
@@ -1331,6 +1370,7 @@
         const curE = syncEnergy(now);
         if (curE !== prevE) saveState();
         syncHud(false);
+        syncTracker(now, false);
         if (activeModal && overlayEl && overlayEl.style.display === 'flex') {
           const eEl = overlayEl.querySelector('#ts-we-m-energy');
           const rgEl = overlayEl.querySelector('#ts-we-m-regen');
@@ -1348,7 +1388,7 @@
               const pEl = overlayEl.querySelector('#ts-we-mphase');
               if (tEl) tEl.textContent = formatDuration(mi.remSec);
               if (fEl) fEl.style.width = mi.progress.toFixed(1) + '%';
-              if (pEl) pEl.textContent = mi.phase === 'outbound' ? 'Marchando pelas estradas' : (mi.phase === 'acting' ? (mm.type === 'raid' ? 'Combate em andamento' : 'Coletando recursos') : (mi.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
+              if (pEl) pEl.textContent = mi.phase === 'outbound' ? 'Marchando pelas estradas' : (mi.phase === 'acting' ? (mm.type === 'raid' ? 'Caçando / Combate' : 'Coletando recursos') : (mi.phase === 'returning' ? 'Retornando ao Castelo' : 'Pronto'));
             } else {
               const rsp = getSpotRespawnAt(activeModal.spotId);
               const tEl = overlayEl.querySelector('#ts-we-mresp');
@@ -1385,6 +1425,12 @@
     const hw = (viewW / 2) / cam.zoom, hh = (viewH / 2) / cam.zoom;
     cam.x = hw * 2 >= WORLD_W ? WORLD_W / 2 : clamp(cam.x, hw, WORLD_W - hw);
     cam.y = hh * 2 >= WORLD_H ? WORLD_H / 2 : clamp(cam.y, hh, WORLD_H - hh);
+  }
+  function focusOnWorld(wx, wy, zoom) {
+    cam.vx = 0; cam.vy = 0;
+    cam.targetX = wx; cam.targetY = wy;
+    cam.targetZoom = clamp(zoom || cam.zoom || 0.85, computeMinZoom(), 1.3);
+    ensureLoop();
   }
   function centerOnCastle(smooth) {
     const z = clamp(viewW < 420 ? 0.65 : 0.74, computeMinZoom(), 1.15);
@@ -1507,6 +1553,12 @@
     glow(c, 650, 200, 225, 'rgba(104, 112, 120, 0.68)', 'rgba(78, 86, 92, 0)');
     glow(c, 1275, 895, 225, 'rgba(76, 72, 74, 0.74)', 'rgba(76, 72, 74, 0)');
     glow(c, 255, 635, 250, 'rgba(18, 44, 22, 0.62)', 'rgba(18, 44, 22, 0)');
+    // Novos biomas v7 (feras e saqueadores)
+    glow(c, 245, 925, 165, 'rgba(71, 85, 105, 0.56)', 'rgba(30, 41, 59, 0)');
+    glow(c, 195, 195, 165, 'rgba(120, 62, 42, 0.46)', 'rgba(68, 38, 28, 0)');
+    glow(c, 1085, 1020, 175, 'rgba(194, 152, 78, 0.60)', 'rgba(154, 112, 52, 0)');
+    glow(c, 1470, 775, 165, 'rgba(100, 52, 42, 0.48)', 'rgba(54, 30, 26, 0)');
+    glow(c, 1475, 1040, 175, 'rgba(146, 64, 36, 0.52)', 'rgba(120, 48, 26, 0)');
     const volG = c.createRadialGradient(1305, 215, 20, 1305, 215, 295);
     volG.addColorStop(0, '#32140e'); volG.addColorStop(0.45, '#3e231c'); volG.addColorStop(0.75, 'rgba(58, 44, 34, 0.68)'); volG.addColorStop(1, 'rgba(58, 44, 34, 0)');
     c.fillStyle = volG; c.beginPath(); c.arc(1305, 215, 295, 0, Math.PI * 2); c.fill();
@@ -1899,19 +1951,170 @@
         circ(c, -40, -15, 3, '#fde047');
         c.restore();
       }
+    } else if (spot.archetype === 'raiders' || spot.archetype === 'raider_horde') {
+      // Acampamento hostil de Saqueadores / Horda com barricadas, tendas, fogueira/braseiros, estandartes e guardas
+      const isHorde = spot.archetype === 'raider_horde';
+      c.strokeStyle = '#4a2c16'; c.lineWidth = 3.6;
+      const spikes = isHorde ? 5 : 4;
+      for (let k = -spikes; k <= spikes; k++) {
+        const sx = spot.x + k * 10.5;
+        c.beginPath(); c.moveTo(sx, spot.y - (isHorde ? 30 : 25)); c.lineTo(sx, spot.y - 12); c.stroke();
+      }
+      // Tenda principal
+      const tw = isHorde ? 30 : 24, th = isHorde ? 34 : 28;
+      polyPath(c, [[x - tw, y + 6], [x - 2, y - th], [x, y + 6]], hitF ? '#fff7ed' : (isHorde ? '#1f2937' : '#991b1b'), '#0f0a0a', 1.8);
+      polyPath(c, [[x - 2, y - th], [x + tw, y + 6], [x, y + 6]], hitF ? '#fde68a' : (isHorde ? '#7f1d1d' : '#450a0a'), '#0f0a0a', 1.8);
+      // Listras de clã
+      polyPath(c, [[x - 6, y + 6], [x - 2, y - th + 8], [x + 4, y + 6]], isHorde ? '#dc2626' : '#f59e0b');
+      // Tenda lateral
+      polyPath(c, [[x + 12, y + 12], [x + 28, y - 16], [x + 30, y + 12]], hitF ? '#fff7ed' : '#7c2d12', '#1c0a06', 1.6);
+      polyPath(c, [[x + 28, y - 16], [x + 45, y + 12], [x + 30, y + 12]], hitF ? '#fde68a' : '#431407', '#1c0a06', 1.6);
+      if (!onCd) {
+        if (isHorde) {
+          [x - 24, x + 24].forEach((bx) => {
+            c.fillStyle = '#334155'; c.fillRect(bx - 4, y - 16, 8, 8);
+            glow(c, bx, y - 20, 18, 'rgba(249,115,22,0.85)', 'rgba(239,68,68,0)');
+          });
+          drawBanner(c, x - 34, y - 14, 17, 22, '#111827', '#ef4444', 0.8);
+          drawBanner(c, x + 2, y - 26, 20, 26, '#dc2626', '#fde047', 2.2);
+        } else {
+          const flk = Math.sin(simTime * 13) * 2.5;
+          glow(c, x + 1, y + 14, 30, 'rgba(251,146,60,0.58)', 'rgba(239,68,68,0)');
+          polyPath(c, [[x - 5, y + 17], [x + 1, y + 3 + flk * 0.6], [x + 7, y + 17]], '#f97316');
+          circ(c, x + 1, y + 13, 3.2, '#fef08a');
+          drawBanner(c, x - 26, y - 16, 16, 20, '#991b1b', '#facc15', 1.4);
+        }
+        // Guardas saqueadores patrulhando/respirando
+        const guardsPos = isHorde ? [-30, -2, 30] : [-20, 22];
+        guardsPos.forEach((gox, idx) => {
+          const bBob = Math.sin(simTime * 4.5 + idx * 1.7) * 1.6;
+          const gx = x + gox, gy = y + 12 + bBob;
+          circ(c, gx, gy - 8, 4.4, '#e2e8f0', '#0f172a', 1.1); // capacete
+          c.fillStyle = isHorde ? '#111827' : '#7f1d1d'; c.fillRect(gx - 4, gy - 3, 8, 9);
+          c.strokeStyle = '#cbd5e1'; c.lineWidth = 1.6;
+          c.beginPath(); c.moveTo(gx + 4, gy + 2); c.lineTo(gx + 9, gy - 11); c.stroke();
+        });
+      }
+    } else if (spot.archetype === 'beast_wolf') {
+      // Toca rochosa + Lobo Alfa (volume, pelo prateado/escuro, cauda, olhos âmbar)
+      polyPath(c, [[spot.x - 36, spot.y + 8], [spot.x - 16, spot.y - 24], [spot.x + 22, spot.y - 22], [spot.x + 38, spot.y + 8]], '#334155', '#0f172a', 2);
+      ell(c, spot.x - 4, spot.y - 2, 16, 11, '#090d16');
+      if (!onCd) {
+        const breath = 1 + Math.sin(simTime * 3.8) * 0.05;
+        const prowl = Math.sin(simTime * 2.6) * 2.2;
+        const tailW = Math.sin(simTime * 6.5) * 5;
+        c.save(); c.translate(x + prowl, y + 6); c.scale(breath, breath);
+        // Sombra do lobo
+        ell(c, 4, 15, 22, 7, 'rgba(0,0,0,0.38)');
+        // Cauda felpuda
+        c.strokeStyle = hitF ? '#fef08a' : '#475569'; c.lineWidth = 6.5; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(12, 0); c.quadraticCurveTo(26, -6 + tailW, 31, 4 + tailW); c.stroke();
+        // Patas
+        c.strokeStyle = '#1e293b'; c.lineWidth = 4;
+        c.beginPath(); c.moveTo(-12, 6); c.lineTo(-14, 16); c.moveTo(-4, 7); c.lineTo(-4, 16);
+        c.moveTo(8, 6); c.lineTo(10, 16); c.moveTo(14, 5); c.lineTo(16, 15); c.stroke();
+        // Corpo e peitoral claro
+        ell(c, 0, 1, 18, 10, hitF ? '#fef08a' : '#64748b', -0.06);
+        c.strokeStyle = '#0f172a'; c.lineWidth = 1.6; c.stroke();
+        ell(c, -8, 2, 9, 7, hitF ? '#fff7ed' : '#cbd5e1', -0.2);
+        // Cabeça e orelhas pontudas viradas à esquerda (frente p/ carruagem)
+        polyPath(c, [[-10, -4], [-22, -14], [-32, -5], [-26, 2], [-14, 4]], hitF ? '#fde047' : '#94a3b8', '#0f172a', 1.6);
+        polyPath(c, [[-18, -11], [-16, -21], [-11, -11]], '#475569', '#0f172a', 1.2);
+        polyPath(c, [[-14, -10], [-10, -19], [-7, -9]], '#64748b', '#0f172a', 1.2);
+        circ(c, -22, -6, 2.2, '#facc15');
+        circ(c, -31, -4, 1.8, '#0f172a'); // focinho
+        c.restore();
+      }
+    } else if (spot.archetype === 'beast_scorpion') {
+      // Escorpião Gigante blindado com pinças animadas e ferrão venenoso brilhante
+      polyPath(c, [[spot.x - 38, spot.y + 10], [spot.x - 18, spot.y - 16], [spot.x + 28, spot.y - 14], [spot.x + 40, spot.y + 10]], '#854d0e', '#422006', 1.8);
+      if (!onCd) {
+        const snap = Math.sin(simTime * 5.2) * 3.5;
+        const tailSway = Math.sin(simTime * 3.5) * 6;
+        c.save(); c.translate(x, y + 6);
+        ell(c, 4, 14, 29, 9, 'rgba(0,0,0,0.38)');
+        // 4 pares de patas articuladas
+        c.strokeStyle = '#451a03'; c.lineWidth = 2.6; c.lineCap = 'round';
+        for (let l = -1; l <= 2; l++) {
+          const lx = l * 7;
+          const wiggle = Math.sin(simTime * 6 + l * 1.4) * 2;
+          c.beginPath(); c.moveTo(lx, 3); c.lineTo(lx - 4, 11 + wiggle); c.lineTo(lx - 1, 16 + wiggle);
+          c.moveTo(lx + 4, 2); c.lineTo(lx + 9, 10 - wiggle); c.lineTo(lx + 12, 15 - wiggle); c.stroke();
+        }
+        // Corpo segmentado âmbar/bronze
+        for (let s = 2; s >= -1; s--) {
+          ell(c, s * 8, 1, 9.5 - Math.abs(s) * 1.1, 7.5, hitF ? '#fef08a' : (s % 2 === 0 ? '#b45309' : '#78350f'));
+          c.strokeStyle = '#291203'; c.lineWidth = 1.4; c.stroke();
+        }
+        // Cauda curvada erguida com ferrão venenoso verde-limão
+        c.strokeStyle = hitF ? '#fef08a' : '#d97706'; c.lineWidth = 6.5;
+        c.beginPath();
+        c.moveTo(19, 0);
+        c.bezierCurveTo(36, -12, 34, -36 + tailSway * 0.4, 8 + tailSway * 0.6, -34 + tailSway * 0.5);
+        c.stroke();
+        c.strokeStyle = '#451a03'; c.lineWidth = 1.6; c.stroke();
+        const stX = 8 + tailSway * 0.6, stY = -34 + tailSway * 0.5;
+        polyPath(c, [[stX + 2, stY - 4], [stX - 10, stY + 5], [stX + 2, stY + 6]], '#a3e635', '#1a2e05', 1.2);
+        glow(c, stX - 7, stY + 4, 12, 'rgba(163,230,53,0.65)', 'rgba(163,230,53,0)');
+        // Pinças frontais
+        c.strokeStyle = hitF ? '#fef08a' : '#d97706'; c.lineWidth = 4.5;
+        c.beginPath(); c.moveTo(-12, -2); c.lineTo(-26, -10 - snap * 0.4); c.lineTo(-34, -4 - snap * 0.7);
+        c.moveTo(-12, 5); c.lineTo(-27, 10 + snap * 0.4); c.lineTo(-35, 5 + snap * 0.7); c.stroke();
+        polyPath(c, [[-30, -8 - snap * 0.5], [-40, -13 - snap * 0.6], [-34, -2 - snap * 0.4]], '#92400e', '#291203', 1.2);
+        polyPath(c, [[-30, 8 + snap * 0.5], [-41, 13 + snap * 0.6], [-35, 3 + snap * 0.4]], '#92400e', '#291203', 1.2);
+        circ(c, -16, -2, 2, '#facc15');
+        c.restore();
+      }
+    } else if (spot.archetype === 'beast_lion') {
+      // Leão de Sangue (Fera Épica Nv.6) com juba carmesim flamejante, aura e sombra
+      const aura = 0.22 + Math.sin(simTime * 3.6) * 0.1;
+      glow(c, spot.x, spot.y + 4, 70, 'rgba(220,38,38,' + aura.toFixed(2) + ')', 'rgba(220,38,38,0)');
+      polyPath(c, [[spot.x - 42, spot.y + 12], [spot.x - 26, spot.y - 8], [spot.x + 28, spot.y - 10], [spot.x + 42, spot.y + 12]], '#573626', '#29140e', 1.8);
+      if (!onCd) {
+        const breath = 1 + Math.sin(simTime * 3.1) * 0.05;
+        const maneW = Math.sin(simTime * 5.2) * 2.5;
+        const tailW = Math.sin(simTime * 4.6) * 8;
+        c.save(); c.translate(x, y - 1); c.scale(breath, breath);
+        ell(c, 5, 19, 30, 10, 'rgba(0,0,0,0.42)');
+        // Cauda com tufo carmesim
+        c.strokeStyle = '#d97706'; c.lineWidth = 4; c.lineCap = 'round';
+        c.beginPath(); c.moveTo(20, 1); c.quadraticCurveTo(36, -6 + tailW, 42, 6 + tailW); c.stroke();
+        circ(c, 42, 6 + tailW, 5, '#991b1b', '#450a0a', 1.2);
+        // Patas musculosas
+        c.strokeStyle = '#b45309'; c.lineWidth = 6;
+        c.beginPath(); c.moveTo(-14, 8); c.lineTo(-18, 20); c.moveTo(-5, 9); c.lineTo(-6, 20);
+        c.moveTo(12, 8); c.lineTo(14, 20); c.moveTo(19, 7); c.lineTo(22, 19); c.stroke();
+        // Corpo dourado/leonino
+        ell(c, 4, 2, 23, 12.5, hitF ? '#fef08a' : '#f59e0b', -0.05);
+        c.strokeStyle = '#451a03'; c.lineWidth = 1.8; c.stroke();
+        ell(c, 2, 7, 15, 5.5, '#fde68a', -0.05);
+        // Juba espessa carmesim / sangue
+        circ(c, -15, -4, 15.5 + maneW * 0.25, hitF ? '#fde047' : '#991b1b', '#450a0a', 1.8);
+        circ(c, -13, -7 + maneW * 0.3, 10, '#b91c1c');
+        circ(c, -17, 2 - maneW * 0.2, 9.5, '#7f1d1d');
+        // Rosto feroz voltado p/ esquerda
+        polyPath(c, [[-14, -10], [-28, -8], [-32, -1], [-24, 5], [-14, 3]], hitF ? '#fff7ed' : '#fbbf24', '#451a03', 1.5);
+        circ(c, -21, -4, 2.5, '#ef4444');
+        circ(c, -21, -4, 1.1, '#fef08a');
+        circ(c, -30, -2, 2, '#1c0a06');
+        c.restore();
+      }
     }
     c.restore();
 
     if (march && info && info.phase === 'acting' && rt) {
-      drawBar(c, spot.x, spot.y - (spot.isBoss ? 72 : 54), spot.isBoss ? 98 : 74, 8.5, rt.enemyHp, '#ef4444', rt.enemyTrail);
+      drawBar(c, spot.x, spot.y - (spot.isBoss ? 72 : 56), spot.isBoss ? 98 : 74, 8.5, rt.enemyHp, '#ef4444', rt.enemyTrail);
     }
-    const lblY = spot.y + (spot.isBoss ? 46 : 40);
+    const lblY = spot.y + (spot.isBoss ? 46 : 41);
+    const pillBorder = spot.isBoss ? '#ef4444' : (spot.isBeast ? '#f59e0b' : '#f87171');
+    const pillBg = spot.isBeast && !spot.isBoss ? 'rgba(42,24,10,0.92)' : 'rgba(38,12,16,0.92)';
+    const pillTxt = spot.isBeast && !spot.isBoss ? '#fef3c7' : '#fee2e2';
     if (onCd) drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), '#94a3b8', 'rgba(20,14,18,0.86)', '#cbd5e1', true);
     else if (march && info) {
-      const ph = info.phase === 'outbound' ? 'Marcha' : (info.phase === 'acting' ? 'Combate' : 'Retorno');
-      drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + ph + ' ' + formatDuration(info.remSec), '#f87171', 'rgba(42,12,16,0.94)', '#fecaca', true);
+      const ph = info.phase === 'outbound' ? 'Indo' : (info.phase === 'acting' ? 'Caçando' : 'Retornando');
+      drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + ph + ' ' + formatDuration(info.remSec), pillBorder, 'rgba(42,12,16,0.94)', '#fecaca', true);
     } else {
-      drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, spot.isBoss ? '#ef4444' : '#f87171', 'rgba(38,12,16,0.92)', '#fee2e2', true);
+      drawLabelPill(c, spot.x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, pillBorder, pillBg, pillTxt, true);
     }
   }
 
@@ -1929,84 +2132,206 @@
     }
   }
 
+  function drawHorse(c, ox, oy, cycle, coatCol, shadeCol, maneCol, isFront, hitF) {
+    const gallop = Math.sin(cycle);
+    const gallopOpp = Math.sin(cycle + Math.PI);
+    const rearLift = Math.sin(cycle + 1.1);
+    const bob = Math.abs(gallop) * -2.8;
+    c.save(); c.translate(ox, oy + bob);
+
+    // Patas traseiras e dianteiras em galope sincronizado ao deslocamento
+    c.lineCap = 'round';
+    c.strokeStyle = shadeCol; c.lineWidth = 3.2;
+    c.beginPath();
+    c.moveTo(-10, 4); c.lineTo(-13 + rearLift * 7.5, 13);
+    c.moveTo(6, 3); c.lineTo(9 + gallopOpp * 7.2, 12);
+    c.stroke();
+
+    c.strokeStyle = hitF ? '#fde047' : coatCol; c.lineWidth = 3.4;
+    c.beginPath();
+    c.moveTo(-7, 4); c.lineTo(-10 + gallopOpp * 8.2, 13.5);
+    c.moveTo(9, 3); c.lineTo(13 + gallop * 8.8, 12.5);
+    c.stroke();
+    // Cascos escuros
+    c.fillStyle = '#1c1917';
+    circ(c, -10 + gallopOpp * 8.2, 13.8, 1.5, '#1c1917');
+    circ(c, 13 + gallop * 8.8, 12.8, 1.5, '#1c1917');
+
+    // Cauda esvoaçante
+    const tw = Math.sin(cycle * 0.9) * 3;
+    c.strokeStyle = maneCol; c.lineWidth = 3.2;
+    c.beginPath(); c.moveTo(-13, -1); c.quadraticCurveTo(-22, 1 + tw, -24, 8 + tw * 0.6); c.stroke();
+
+    // Corpo musculoso
+    ell(c, -1, 1, 13.5, 7, hitF ? '#fef08a' : coatCol, -0.05);
+    c.strokeStyle = '#451a03'; c.lineWidth = 1.25; c.stroke();
+    // Peitoral real turquesa e dourado
+    polyPath(c, [[7, -3], [13.5, -1], [11.5, 6], [6, 5]], '#0891b2', '#facc15', 1.1);
+    // Faixa carmesim nas costas
+    polyPath(c, [[-6, -5.5], [3, -5.5], [1, 1], [-5, 1]], '#b91c1c', '#fde047', 0.9);
+
+    // Pescoço arqueado & cabeça nobre
+    const neckPitch = gallop * 0.09;
+    c.save(); c.translate(9, -3); c.rotate(neckPitch);
+    polyPath(c, [[-3, 3], [2, -11], [7, -10], [4, 4]], hitF ? '#fef08a' : coatCol, '#451a03', 1.1);
+    // Crina esvoaçante
+    c.strokeStyle = maneCol; c.lineWidth = 3;
+    c.beginPath(); c.moveTo(-1, 1); c.quadraticCurveTo(-4, -5, 1, -11); c.stroke();
+    // Cabeça
+    polyPath(c, [[1, -12], [10.5, -7], [9, -3], [1, -6]], hitF ? '#fef08a' : coatCol, '#451a03', 1.1);
+    // Brida dourada
+    c.strokeStyle = '#facc15'; c.lineWidth = 1.3;
+    c.beginPath(); c.moveTo(2, -10); c.lineTo(8.5, -5.5); c.stroke();
+    // Pluma egípcia real (vermelho/turquesa) no topo da cabeça
+    polyPath(c, [[2, -12], [-2, -20], [5, -18], [5, -12]], isFront ? '#dc2626' : '#06b6d4', '#fde047', 0.9);
+    if (isFront) circ(c, 5.5, -7.8, 1.1, '#0f172a');
+    c.restore();
+    c.restore();
+  }
+
+  function drawSpokedWheel(c, cx, cy, r, angle, isFront) {
+    c.save(); c.translate(cx, cy);
+    // Aro externo escuro (bronze/couro) + dourado
+    circ(c, 0, 0, r, null, '#451a03', isFront ? 3.2 : 2.6);
+    circ(c, 0, 0, r - 1.3, null, '#facc15', isFront ? 1.8 : 1.4);
+    // 6 raios girando conforme a distância real percorrida
+    c.save(); c.rotate(angle);
+    c.strokeStyle = isFront ? '#fde047' : '#ca8a04';
+    c.lineWidth = isFront ? 1.8 : 1.4;
+    for (let i = 0; i < 6; i++) {
+      const a = (Math.PI * 2 * i) / 6;
+      c.beginPath(); c.moveTo(0, 0); c.lineTo(Math.cos(a) * (r - 1.6), Math.sin(a) * (r - 1.6)); c.stroke();
+    }
+    c.restore();
+    // Cubo central turquesa com rebite dourado
+    circ(c, 0, 0, isFront ? 3.1 : 2.4, '#06b6d4', '#78350f', 1.1);
+    circ(c, 0, 0, 1.1, '#fef08a');
+    c.restore();
+  }
+
   function drawSquad(c, m, info) {
     const rt = combatRuntime[m.id];
     const walking = info.phase === 'outbound' || info.phase === 'returning';
     const working = info.phase === 'acting' && m.type === 'gather';
     const fighting = info.phase === 'acting' && m.type === 'raid';
-    const lungeX = (fighting && rt) ? rt.lungeP * 15 * info.dir : 0;
+    const lungeX = (fighting && rt) ? rt.lungeP * 16 * info.dir : 0;
     const hitF = fighting && rt && rt.hitFlashP > 0.25;
     const x = info.x + lungeX, y = info.y;
-    const dist = walking ? (squadDist[m.id] || 0) : simTime * 68;
+    const dist = walking ? (squadDist[m.id] || 0) : (fighting ? simTime * 48 : 0);
+    const wheelAngle = dist * 0.14;
+    const gallopCycle = walking ? dist * 0.22 : (fighting ? simTime * 11 : simTime * 2.2);
     const isRaid = m.type === 'raid';
-    const bannerCol = isRaid ? '#dc2626' : '#2563eb';
-    const shieldCol = isRaid ? '#7f1d1d' : '#1e3a5f';
-    const capeCol = isRaid ? '#b91c1c' : '#1d4ed8';
-    const sheen = (Math.sin(simTime * 5) + 1) * 0.5;
+    const roadTilt = walking ? clamp((info.ty || 0) * 0.30, -0.28, 0.28) : 0;
+    const cabBounce = walking ? Math.sin(gallopCycle * 2) * 1.3 : (fighting ? Math.sin(simTime * 12) * 1.5 : Math.sin(simTime * 3) * 0.5);
+    const sheen = (Math.sin(simTime * 5.2) + 1) * 0.5;
 
     c.save(); c.translate(x, y);
-    castShadow(c, 2, 10, 28, 9, 0.44);
-    c.save(); c.scale(info.dir < 0 ? -1 : 1, 1);
+    // Sombra projetada realista cobrindo carruagem e 2 cavalos
+    castShadow(c, info.dir >= 0 ? 6 : -6, 13, 38, 10, 0.42);
 
-    [{ ox: -16, oy: 0, phase: 0, role: 'banner' }, { ox: -1, oy: 2, phase: 2.1, role: 'spear' }, { ox: 14, oy: 1, phase: 4.2, role: 'captain' }].forEach((u) => {
-      const cycle = walking ? (dist * 0.21 + u.phase) : (simTime * (fighting ? 10 : 5) + u.phase);
-      const stride = walking ? Math.sin(cycle) : 0;
-      const bounce = walking ? Math.abs(stride) * -3.6 : (fighting ? Math.abs(Math.sin(cycle)) * -2.9 : Math.sin(cycle) * -1.2);
-      const lean = walking ? 0.11 : (fighting ? 0.19 : (working ? 0.15 : 0));
+    c.save();
+    c.scale(info.dir < 0 ? -1 : 1, 1);
+    c.rotate(roadTilt);
 
-      c.save(); c.translate(u.ox, u.oy + bounce); c.rotate(lean);
-      if (u.role === 'banner') {
-        drawBanner(c, -4, -10, 15, 21, bannerCol, '#fde047', u.phase);
-        c.strokeStyle = '#78350f'; c.lineWidth = 2; c.beginPath(); c.moveTo(-4, 6); c.lineTo(-4, -10); c.stroke();
-      }
-      // Capa balançando em todos os soldados (mais ampla no capitão)
-      const cWave = Math.sin(simTime * 8 + u.phase) * 2.5;
-      polyPath(c, [[-2, -9], [-(u.role === 'captain' ? 12 : 8) - Math.abs(stride) * 2, 4 + cWave * 0.3], [0, 3]], capeCol);
+    // 1) Roda traseira (profundidade 2.5D)
+    drawSpokedWheel(c, -18, 4 + cabBounce * 0.4, 9.2, wheelAngle + 0.5, false);
 
-      // Pernas alternadas
-      c.strokeStyle = '#1e293b'; c.lineWidth = 3; c.lineCap = 'round';
-      c.beginPath(); c.moveTo(-2, 0); c.lineTo(-2 + stride * 5.2, 8); c.moveTo(2, 0); c.lineTo(2 - stride * 5.2, 8); c.stroke();
-      // Tronco
-      c.fillStyle = hitF ? '#fca5a5' : (isRaid ? '#292524' : '#334155');
-      c.strokeStyle = '#0f172a'; c.lineWidth = 1.2;
-      c.fillRect(-4.5, -10, 9, 11); c.strokeRect(-4.5, -10, 9, 11);
-      // Elmo + reflexo metálico
-      circ(c, 0, -14, 5.2, hitF ? '#fef08a' : '#e2e8f0', '#0f172a', 1.1);
-      circ(c, -1.8, -16, 1.5, 'rgba(255,255,255,' + (0.4 + sheen * 0.5).toFixed(2) + ')');
-      c.fillStyle = '#0f172a'; c.fillRect(-1.5, -15, 5, 2);
-      if (u.role !== 'banner') {
-        c.strokeStyle = u.role === 'captain' ? '#ef4444' : '#facc15'; c.lineWidth = 2;
-        c.beginPath(); c.moveTo(0, -19); c.quadraticCurveTo(-5, -24, -9, -19); c.stroke();
-      }
-      // Armas com brilho metálico
-      const swing = (fighting || working) ? Math.sin(cycle) * 0.48 : stride * 0.14;
-      c.save(); c.translate(3, -5); c.rotate(swing);
-      if (u.role === 'spear') {
-        c.strokeStyle = '#92400e'; c.lineWidth = 2;
-        c.beginPath(); c.moveTo(-6, 4); c.lineTo(14, -10); c.stroke();
-        polyPath(c, [[12, -10], [20, -15], [15, -6]], '#ffffff', '#64748b', 0.6);
-      } else if (u.role === 'captain') {
-        c.strokeStyle = '#ffffff'; c.lineWidth = 2.6;
-        c.beginPath(); c.moveTo(0, 0); c.lineTo(14, -14); c.stroke();
-        c.strokeStyle = '#facc15'; c.lineWidth = 2.2;
-        c.beginPath(); c.moveTo(1, -4); c.lineTo(5, 0); c.stroke();
-      }
-      c.restore();
-      // Escudo heráldico com reflexo
-      polyPath(c, [[-1, -7], [6.5, -7], [5.8, 0.5], [2.7, 3.8], [-0.4, 0.5]], shieldCol, '#fde047', 1.2);
-      c.strokeStyle = 'rgba(255,255,255,' + (0.28 + sheen * 0.45).toFixed(2) + ')'; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(0.8, -5.5); c.lineTo(4.2, -1); c.stroke();
-      c.restore();
-    });
+    // 2) Cavalo traseiro em galope
+    drawHorse(c, 16, -4.5, gallopCycle + 1.85, '#e7cfa2', '#785a32', '#92400e', false, hitF);
+
+    // 3) Vara de tração dourada / bronze ligando a biga aos cavalos
+    c.strokeStyle = '#78350f'; c.lineWidth = 3.6; c.lineCap = 'round';
+    c.beginPath(); c.moveTo(-8, 6 + cabBounce); c.lineTo(18, -1); c.stroke();
+    c.strokeStyle = '#facc15'; c.lineWidth = 1.6;
+    c.beginPath(); c.moveTo(-8, 5 + cabBounce); c.lineTo(18, -2); c.stroke();
+
+    // 4) Comandante / Faraó em pé na carruagem + estandarte + capa
+    c.save(); c.translate(-12, -1 + cabBounce);
+    // Estandarte real tremulando atrás da biga
+    c.strokeStyle = '#ca8a04'; c.lineWidth = 2.1;
+    c.beginPath(); c.moveTo(-11, 2); c.lineTo(-11, -24); c.stroke();
+    drawBanner(c, -11, -13, 18, 22, isRaid ? '#dc2626' : '#0891b2', '#fde047', 0.4);
+    circ(c, -11, -25, 2.3, '#fde047', '#78350f', 0.8);
+
+    // Capa esvoaçante vermelha / azul-turquesa
+    const cWave = Math.sin(simTime * (walking ? 12 : 6)) * 3.2;
+    const cReach = walking ? 17 : 11;
+    polyPath(c, [[-2, -16], [-cReach, -4 + cWave * 0.6], [-cReach + 3, 4 + cWave * 0.4], [-2, -2]], isRaid ? '#b91c1c' : '#0e7490', '#fde047', 0.9);
+
+    // Tronco do Faraó (pele bronzeada, colar usekh dourado/turquesa, saiote branco-ouro)
+    c.fillStyle = '#fef3c7'; c.strokeStyle = '#78350f'; c.lineWidth = 1.1;
+    c.fillRect(-4, -9, 8.5, 11); c.strokeRect(-4, -9, 8.5, 11);
+    c.fillStyle = hitF ? '#fef08a' : '#c28855';
+    c.fillRect(-3.8, -16.5, 8.2, 8.5);
+    polyPath(c, [[-4.5, -16], [4.8, -16], [3.8, -11.5], [-3.6, -11.5]], '#06b6d4', '#facc15', 1.1);
+
+    // Cabeça + Coroa Nemes (listras ouro & azul-lápis) + Uraeus dourado
+    circ(c, 0.5, -20.5, 4.4, hitF ? '#fef08a' : '#c28855', '#451a03', 1);
+    polyPath(c, [[-5.5, -19], [-4.5, -25], [2.5, -26.5], [5.8, -22.5], [3.2, -18.5], [-2.5, -16.5]], '#facc15', '#1e3a8a', 1.2);
+    c.strokeStyle = '#1e3a8a'; c.lineWidth = 1.4;
+    c.beginPath(); c.moveTo(-4, -22.5); c.lineTo(4.2, -23.5); c.moveTo(-4.5, -20); c.lineTo(3.5, -20.5); c.stroke();
+    circ(c, 4.5, -23.5, 1.3, '#fde047'); // uraeus
+
+    // Braço com arma (lança dourada na caça / arco egípcio erguido)
+    const swing = (fighting || working) ? Math.sin(gallopCycle) * 0.42 : Math.sin(gallopCycle * 0.5) * 0.08;
+    c.save(); c.translate(3, -13); c.rotate(swing);
+    if (isRaid) {
+      c.strokeStyle = '#92400e'; c.lineWidth = 2.1;
+      c.beginPath(); c.moveTo(-6, 5); c.lineTo(20, -13); c.stroke();
+      polyPath(c, [[17, -11], [27, -18], [21, -8]], '#fde047', '#ffffff', 0.7);
+    } else {
+      c.strokeStyle = '#facc15'; c.lineWidth = 2.4;
+      c.beginPath(); c.arc(4, -3, 10, -Math.PI * 0.45, Math.PI * 0.45); c.stroke();
+      c.strokeStyle = '#fef3c7'; c.lineWidth = 0.9;
+      c.beginPath(); c.moveTo(5, -13); c.lineTo(5, 7); c.stroke();
+    }
+    c.restore();
     c.restore();
 
-    if (fighting && rt) drawBar(c, 0, -42, 60, 7.5, rt.playerHp, rt.playerHp > 0.45 ? '#22c55e' : '#f59e0b', rt.playerTrail);
+    // 5) Carruagem Real (Ouro, Vermelho e Azul-Turquesa)
+    c.save(); c.translate(-12, cabBounce);
+    // Plataforma + lateral curvada estilo Faraó
+    polyPath(c, [[-11, 7], [-11, -3], [3, -6], [10.5, -1], [10, 7]], hitF ? '#fef08a' : '#ca8a04', '#451a03', 1.6);
+    // Inlay azul-turquesa & asas douradas
+    polyPath(c, [[-9.5, 5], [-9.5, -1], [2, -3.5], [8, 0], [7.5, 5]], '#0891b2');
+    // Faixa superior carmesim e dourada
+    c.strokeStyle = '#dc2626'; c.lineWidth = 2.4;
+    c.beginPath(); c.moveTo(-10.5, -2.5); c.lineTo(3, -5.5); c.lineTo(10, -0.8); c.stroke();
+    c.strokeStyle = '#fef08a'; c.lineWidth = 1.2;
+    c.beginPath(); c.moveTo(-10.5, -3.2); c.lineTo(3, -6.2); c.lineTo(10, -1.5); c.stroke();
+    // Disco solar dourado na lateral
+    circ(c, 0, 1.5, 3.2, '#fde047', '#991b1b', 0.9);
+    // Reflexo metálico animado
+    c.strokeStyle = 'rgba(255,255,255,' + (0.28 + sheen * 0.45).toFixed(2) + ')'; c.lineWidth = 1.1;
+    c.beginPath(); c.moveTo(-6, -1.5); c.lineTo(2, -3.5); c.stroke();
+    // Aljava com flechas atrás
+    c.fillStyle = '#7f1d1d'; c.fillRect(-13.5, -5, 4.5, 10);
+    c.strokeStyle = '#fde047'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(-12.5, -5); c.lineTo(-14.5, -9); c.moveTo(-10.5, -5); c.lineTo(-11.5, -9); c.stroke();
+    c.restore();
+
+    // 6) Roda frontal raiada girando de verdade
+    drawSpokedWheel(c, -12, 8.5 + cabBounce * 0.45, 10.6, wheelAngle, true);
+
+    // 7) Cavalo frontal real em galope
+    drawHorse(c, 21, 1.5, gallopCycle, '#fef3c7', '#9a6b3e', '#d97706', true, hitF);
+
+    // 8) Rédeas douradas ligando o Faraó à brida dos cavalos
+    c.strokeStyle = 'rgba(253, 224, 71, 0.85)'; c.lineWidth = 1.2;
+    c.beginPath();
+    c.moveTo(-8, -11 + cabBounce);
+    c.quadraticCurveTo(9, -6 + cabBounce * 0.4, 30, -8);
+    c.stroke();
+
+    c.restore();
+
+    if (fighting && rt) drawBar(c, 0, -45, 64, 7.5, rt.playerHp, rt.playerHp > 0.45 ? '#22c55e' : '#f59e0b', rt.playerTrail);
     if (info.carrying && info.phase === 'returning') {
       const lIcon = m.type === 'raid' ? '🧰' : ((RES_LABELS[m.res] && RES_LABELS[m.res].icon) || '📦');
       const bob = Math.sin(simTime * 8) * 2.5;
-      circ(c, 0, -38 + bob, 11.5, 'rgba(20,14,6,0.9)', '#fde047', 1.6);
+      circ(c, 0, -42 + bob, 11.5, 'rgba(20,14,6,0.9)', '#fde047', 1.6);
       c.font = '15px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(lIcon, 0, -37 + bob);
+      c.fillText(lIcon, 0, -41 + bob);
     }
     c.restore();
   }
@@ -2049,14 +2374,25 @@
       circ(c, f.x, f.y, f.r, a > 0.65 ? '#fef08a' : (a > 0.35 ? '#fb923c' : '#dc2626'));
       c.restore();
     }
-    // Cortes luminosos duplos (halo + núcleo branco)
+    // Cortes luminosos duplos (halo + núcleo branco) e garras triplas das feras
     for (let i = 0; i < slashes.length; i++) {
       const s = slashes[i], a = clamp(s.life / s.maxLife, 0, 1);
       c.save(); c.translate(s.x, s.y); c.scale(s.dir, 1); c.lineCap = 'round';
-      c.globalAlpha = a * 0.55; c.strokeStyle = s.color; c.lineWidth = 10 * a + 2;
-      c.beginPath(); c.arc(0, 0, s.r, -Math.PI * 0.45, Math.PI * 0.38); c.stroke();
-      c.globalAlpha = a; c.strokeStyle = '#ffffff'; c.lineWidth = 3.5 * a + 1;
-      c.beginPath(); c.arc(0, 0, s.r, -Math.PI * 0.42, Math.PI * 0.34); c.stroke();
+      if (s.claw) {
+        c.rotate(-0.42);
+        for (let k = -1; k <= 1; k++) {
+          const cy = k * 9.5;
+          c.globalAlpha = a * 0.65; c.strokeStyle = s.color; c.lineWidth = 6.5 * a + 1.5;
+          c.beginPath(); c.moveTo(-22, cy - 10); c.quadraticCurveTo(0, cy - 2, 22, cy + 12); c.stroke();
+          c.globalAlpha = a; c.strokeStyle = '#fff7ed'; c.lineWidth = 2.4 * a + 0.8;
+          c.beginPath(); c.moveTo(-18, cy - 8); c.quadraticCurveTo(0, cy - 1, 18, cy + 10); c.stroke();
+        }
+      } else {
+        c.globalAlpha = a * 0.55; c.strokeStyle = s.color; c.lineWidth = 10 * a + 2;
+        c.beginPath(); c.arc(0, 0, s.r, -Math.PI * 0.45, Math.PI * 0.38); c.stroke();
+        c.globalAlpha = a; c.strokeStyle = '#ffffff'; c.lineWidth = 3.5 * a + 1;
+        c.beginPath(); c.arc(0, 0, s.r, -Math.PI * 0.42, Math.PI * 0.34); c.stroke();
+      }
       c.restore();
     }
     // Moedas pulando com sombra
@@ -2144,6 +2480,8 @@
     vig.addColorStop(0.82, 'rgba(10,18,24,0.16)');
     vig.addColorStop(1, 'rgba(6,12,18,0.46)');
     ctx.fillStyle = vig; ctx.fillRect(0, 0, viewW, viewH);
+
+    updateCastleArrow();
   }
 
   // =========================================================
@@ -2242,6 +2580,25 @@
       '.ts-we-hbtn:active { transform: scale(0.95); }',
       '.ts-we-hbtn.green { background: linear-gradient(180deg,#4ade80,#16a34a); border-color: #bbf7d0; color: #052e16; }',
       '#' + CONTROLS_ID + ' { position: absolute; top: 46px; right: 7px; z-index: 25; display: flex; flex-direction: column; gap: 5px; }',
+      '#' + TRACKER_ID + ' { position: absolute; top: 44px; left: 7px; z-index: 25; width: 152px; max-width: calc(55% - 18px); display: none; flex-direction: column; gap: 4px; pointer-events: none; font-family: "Inter", system-ui, sans-serif; }',
+      '.ts-we-tr-head { align-self: flex-start; padding: 3px 8px; border-radius: 999px; background: rgba(10,16,28,0.88); border: 1px solid rgba(217,178,74,0.58); color: #fde68a; font: 800 9.6px/1 system-ui, sans-serif; letter-spacing: 0.02em; box-shadow: 0 3px 8px rgba(0,0,0,0.45); }',
+      '.ts-we-tr-item { pointer-events: auto; width: 100%; display: flex; flex-direction: column; gap: 3px; padding: 5px 7px; border-radius: 9px; text-align: left; cursor: pointer; background: rgba(10,16,28,0.9); backdrop-filter: blur(5px); border: 1px solid rgba(217,178,74,0.52); color: #f8fafc; box-shadow: 0 4px 12px rgba(0,0,0,0.52); }',
+      '.ts-we-tr-item:active { transform: scale(0.96); }',
+      '.ts-we-tr-item.raid { border-color: rgba(248,113,113,0.68); }',
+      '.ts-we-tr-item.ret { border-color: rgba(74,222,128,0.68); }',
+      '.ts-we-tr-row { display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; font-size: 9.8px; line-height: 1.1; }',
+      '.ts-we-tr-name { font-weight: 700; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.ts-we-tr-status { font-weight: 800; font-size: 8.8px; padding: 1.5px 5px; border-radius: 999px; background: rgba(250,204,21,0.18); color: #fde047; white-space: nowrap; flex-shrink: 0; }',
+      '.ts-we-tr-item.raid .ts-we-tr-status { background: rgba(239,68,68,0.24); color: #fecaca; }',
+      '.ts-we-tr-item.ret .ts-we-tr-status { background: rgba(34,197,94,0.22); color: #bbf7d0; }',
+      '.ts-we-tr-time { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 9.5px; color: #e2e8f0; }',
+      '.ts-we-tr-bar { width: 100%; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.14); overflow: hidden; }',
+      '.ts-we-tr-fill { height: 100%; background: linear-gradient(90deg,#facc15,#4ade80); }',
+      '.ts-we-tr-item.raid .ts-we-tr-fill { background: linear-gradient(90deg,#f97316,#ef4444); }',
+      '.ts-we-tr-item.ret .ts-we-tr-fill { background: linear-gradient(90deg,#22c55e,#86efac); }',
+      '#' + ARROW_ID + ' { position: absolute; left: 0; top: 0; z-index: 27; display: none; align-items: center; gap: 5px; padding: 5px 10px 5px 7px; border-radius: 999px; background: rgba(10,16,28,0.93); backdrop-filter: blur(5px); border: 1.5px solid rgba(250,204,21,0.88); color: #fef3c7; font: 800 10px/1 "Inter", system-ui, sans-serif; box-shadow: 0 5px 16px rgba(0,0,0,0.65); cursor: pointer; white-space: nowrap; transform: translate(-50%, -50%); }',
+      '#' + ARROW_ID + ':active { opacity: 0.85; }',
+      '.ts-we-ha-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(250,204,21,0.22); color: #fde047; font-size: 10px; line-height: 1; transition: transform 0.08s linear; }',
       '.ts-we-cbtn { width: 32px; height: 32px; border-radius: 9px; padding: 0; cursor: pointer; display: grid; place-items: center; background: rgba(11,18,32,0.9); color: #fef3c7; border: 1px solid rgba(217,178,74,0.6); font: 700 15px/1 system-ui, sans-serif; box-shadow: 0 3px 10px rgba(0,0,0,0.55); }',
       '.ts-we-cbtn:active { transform: scale(0.92); }',
       '#' + OVERLAY_ID + ' { position: fixed; inset: 0; z-index: 1000004; display: none; align-items: center; justify-content: center; padding: 12px; background: rgba(3,7,18,0.8); backdrop-filter: blur(4px); }',
@@ -2369,6 +2726,114 @@
       const res = commitPendingLootToKingdom();
       showToast(res.ok ? 'Aplicando saque ao Reino...' : 'Aguarde o jogo iniciar o save para aplicar.', res.ok ? 'win' : 'err');
     });
+    if (force) syncTracker(Date.now(), true);
+  }
+
+  function getMarchStatusLabel(m, phase) {
+    if (phase === 'outbound') return 'Indo';
+    if (phase === 'acting') return m.type === 'raid' ? 'Caçando' : 'Coletando';
+    if (phase === 'returning') return 'Retornando';
+    return 'Pronto';
+  }
+
+  function syncTracker(now, force) {
+    if (!trackerEl || !state) return;
+    const t = Number.isFinite(now) ? now : Date.now();
+    const list = state.marches;
+    if (!list || list.length === 0) {
+      if (lastTrackerSig !== '0') {
+        lastTrackerSig = '0';
+        trackerEl.style.display = 'none';
+        trackerEl.innerHTML = '';
+      }
+      return;
+    }
+    const infos = list.map((m) => ({ m, info: getMarchMotion(m, t), spot: getSpotById(m.spotId) }));
+    const sig = list.length + '|' + infos.map((x) => x.m.id + ':' + x.info.phase).join(',');
+    if (force || sig !== lastTrackerSig) {
+      lastTrackerSig = sig;
+      trackerEl.style.display = 'flex';
+      const rows = infos.map(({ m, info, spot }) => {
+        const st = getMarchStatusLabel(m, info.phase);
+        const cls = info.phase === 'returning' ? ' ret' : (m.type === 'raid' ? ' raid' : '');
+        const ic = (spot && spot.icon) || m.icon || '🚩';
+        const nm = (spot && spot.short) || m.spotName || 'Alvo';
+        return '<button type="button" class="ts-we-tr-item' + cls + '" data-track-id="' + esc(m.id) + '">' +
+          '<div class="ts-we-tr-row"><span class="ts-we-tr-name">' + ic + ' ' + esc(nm) + '</span>' +
+          '<span class="ts-we-tr-status">' + esc(st) + '</span></div>' +
+          '<div class="ts-we-tr-row"><span class="ts-we-tr-time" data-tr-time="' + esc(m.id) + '">' + formatClockHMS(info.remSec) + '</span>' +
+          '<span style="font-size:8.8px;color:#94a3b8;">Ir</span></div>' +
+          '<div class="ts-we-tr-bar"><div class="ts-we-tr-fill" data-tr-fill="' + esc(m.id) + '" style="width:' + info.progress.toFixed(1) + '%"></div></div>' +
+          '</button>';
+      }).join('');
+      trackerEl.innerHTML = '<div class="ts-we-tr-head">Marchas ' + list.length + '/' + MAX_MARCHES + '</div>' + rows;
+      trackerEl.querySelectorAll('[data-track-id]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          unlockAudio();
+          const mid = btn.getAttribute('data-track-id');
+          const found = state.marches.find((x) => x.id === mid);
+          if (found) {
+            const liveInfo = getMarchMotion(found, Date.now());
+            focusOnWorld(liveInfo.x, liveInfo.y, Math.max(cam.zoom, 0.92));
+          }
+        });
+      });
+      return;
+    }
+    infos.forEach(({ m, info }) => {
+      const tEl = trackerEl.querySelector('[data-tr-time="' + m.id + '"]');
+      const fEl = trackerEl.querySelector('[data-tr-fill="' + m.id + '"]');
+      if (tEl) tEl.textContent = formatClockHMS(info.remSec);
+      if (fEl) fEl.style.width = info.progress.toFixed(1) + '%';
+    });
+  }
+
+  function updateCastleArrow() {
+    if (!arrowEl || !canvasEl) return;
+    const sx = (CASTLE_POS.x - cam.x) * cam.zoom + viewW / 2;
+    const sy = (CASTLE_POS.y - cam.y) * cam.zoom + viewH / 2;
+    if (sx >= 24 && sx <= viewW - 24 && sy >= 54 && sy <= viewH - 24) {
+      if (lastArrowSig !== 'off') {
+        lastArrowSig = 'off';
+        arrowEl.style.display = 'none';
+      }
+      return;
+    }
+    const cx = viewW / 2;
+    const cy = viewH / 2 + 12;
+    const dx = sx - cx;
+    const dy = sy - cy;
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    const minX = 64;
+    const maxX = Math.max(minX + 10, viewW - 64);
+    const minY = 66;
+    const maxY = Math.max(minY + 10, viewH - 28);
+    let t = Infinity;
+    if (ux > 0.0001) t = Math.min(t, (maxX - cx) / ux);
+    else if (ux < -0.0001) t = Math.min(t, (minX - cx) / ux);
+    if (uy > 0.0001) t = Math.min(t, (maxY - cy) / uy);
+    else if (uy < -0.0001) t = Math.min(t, (minY - cy) / uy);
+    if (!Number.isFinite(t) || t < 0) t = 0;
+    let px = Math.round(clamp(cx + ux * t, minX, maxX));
+    let py = Math.round(clamp(cy + uy * t, minY, maxY));
+    // Evitar colidir com os controles de zoom (topo direito) ou rastreador (topo esquerdo)
+    if (px > viewW - 104 && py < 168) py = 172;
+    if (state && state.marches && state.marches.length > 0 && px < 190 && py < 176) py = Math.min(maxY, 180);
+
+    const angDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
+    const distKm = Math.max(1, Math.round(Math.hypot(CASTLE_POS.x - cam.x, CASTLE_POS.y - cam.y) / 18));
+    const sig = px + '|' + py + '|' + angDeg + '|' + distKm;
+    if (sig === lastArrowSig) return;
+    lastArrowSig = sig;
+    arrowEl.style.display = 'inline-flex';
+    arrowEl.style.left = px + 'px';
+    arrowEl.style.top = py + 'px';
+    const ic = arrowEl.querySelector('.ts-we-ha-icon');
+    const tx = arrowEl.querySelector('.ts-we-ha-txt');
+    if (ic) ic.style.transform = 'rotate(' + angDeg + 'deg)';
+    if (tx) tx.textContent = 'Castelo • ' + distKm + 'km';
   }
 
   function bindCanvasInputs() {
@@ -2430,18 +2895,25 @@
       stageEl = document.createElement('div'); stageEl.id = STAGE_ID;
       canvasEl = document.createElement('canvas'); canvasEl.id = CANVAS_ID; canvasEl.setAttribute('aria-label', 'Mapa 2D Interativo do Mundo');
       hudEl = document.createElement('div'); hudEl.id = HUD_ID;
+      trackerEl = document.createElement('div'); trackerEl.id = TRACKER_ID;
+      arrowEl = document.createElement('button'); arrowEl.type = 'button'; arrowEl.id = ARROW_ID;
+      arrowEl.setAttribute('aria-label', 'Voltar ao Castelo');
+      arrowEl.innerHTML = '<span class="ts-we-ha-icon">➤</span><span class="ts-we-ha-txt">Castelo</span>';
+      arrowEl.addEventListener('click', () => { unlockAudio(); centerOnCastle(true); });
       controlsEl = document.createElement('div'); controlsEl.id = CONTROLS_ID;
       controlsEl.innerHTML =
         '<button type="button" class="ts-we-cbtn" id="ts-we-zoom-in" aria-label="Aproximar zoom">+</button>' +
         '<button type="button" class="ts-we-cbtn" id="ts-we-zoom-out" aria-label="Afastar zoom">−</button>' +
         '<button type="button" class="ts-we-cbtn" id="ts-we-center" aria-label="Centralizar no Castelo" title="Centralizar no Castelo">⌂</button>';
-      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(controlsEl); frameEl.appendChild(stageEl);
+      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); frameEl.appendChild(stageEl);
       ctx = canvasEl.getContext('2d'); bindCanvasInputs();
       controlsEl.querySelector('#ts-we-zoom-in').addEventListener('click', () => zoomBy(1.25));
       controlsEl.querySelector('#ts-we-zoom-out').addEventListener('click', () => zoomBy(0.8));
       controlsEl.querySelector('#ts-we-center').addEventListener('click', () => centerOnCastle(true));
     } else {
-      canvasEl = document.getElementById(CANVAS_ID); hudEl = document.getElementById(HUD_ID); controlsEl = document.getElementById(CONTROLS_ID);
+      canvasEl = document.getElementById(CANVAS_ID); hudEl = document.getElementById(HUD_ID);
+      trackerEl = document.getElementById(TRACKER_ID); arrowEl = document.getElementById(ARROW_ID);
+      controlsEl = document.getElementById(CONTROLS_ID);
       if (canvasEl && !ctx) ctx = canvasEl.getContext('2d');
     }
     if (!overlayEl) {
@@ -2450,7 +2922,7 @@
       overlayEl.addEventListener('click', (e) => { if (e.target === overlayEl) closeModal(); });
       document.body.appendChild(overlayEl);
     }
-    resizeCanvas(); syncHud(true); return true;
+    resizeCanvas(); syncHud(true); updateCastleArrow(); return true;
   }
 
   function getSpotEnemyPower(spot) {
@@ -2727,7 +3199,7 @@
         '<div class="ts-we-ticon">' + spot.icon + '</div>' +
         '<div class="ts-we-tinfo">' +
         '<div class="ts-we-tname">' + esc(spot.name) + ' <span class="ts-we-lvpill ' + (isRaid ? 'raid' : '') + '">Nv. ' + lv + '</span></div>' +
-        '<div class="ts-we-tsub">' + (isRaid ? (spot.isBoss ? 'Chefe de Incursão • Combate Épico' : 'Incursão PvE • Vitória rende Ouro e recursos') : 'Nó de Coleta • Envie tropas com bônus de carga') + ' • Viagem ~' + baseTravelStr + '</div>' +
+        '<div class="ts-we-tsub">' + (isRaid ? (spot.isBoss ? 'Chefe de Incursão • Combate Épico' : (spot.isBeast ? 'Fera Selvagem • Caça com saque rico' : (spot.isRaider ? 'Saqueadores • Bando hostil com Ouro e recursos' : 'Incursão PvE • Vitória rende Ouro e recursos'))) : 'Nó de Coleta • Envie tropas com bônus de carga') + ' • Viagem ~' + baseTravelStr + '</div>' +
         '</div></div>' +
         '<div class="ts-we-statbox">' + statBoxes + '</div>' +
         '<div class="ts-we-loot-box"><div class="ts-we-sec-lbl"><span>Saque Possível</span><span>' + (isRaid ? 'Ao vencer' : 'Por viagem') + '</span></div>' +
@@ -2929,12 +3401,16 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, open: handleWorldOpen, getState: () => state, closeModal,
+    __v5: true, __v6: true, __v7: true, open: handleWorldOpen, getState: () => state, closeModal,
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),
     exploreRegion, sfx: SFX,
     getEnergy: () => syncEnergy(Date.now()),
     getHeroes: () => HEROES.slice(),
     getFreeTroops: () => getFreeTroopsByType(),
+    getSpots: () => SPOTS.slice(),
+    focusWorld: focusOnWorld,
+    getCamera: () => ({ x: cam.x, y: cam.y, zoom: cam.zoom }),
+    updateArrow: updateCastleArrow,
     openSpot: openSpotModal
   };
 

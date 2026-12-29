@@ -1490,7 +1490,7 @@
     state.marches.push({
       id: 'g_' + now + '_' + (nextSeq++), type: 'gather', spotId: spot.id, spotName: spot.short,
       icon: spot.icon, res: spot.res, guards: stats.count, troops: chosen, heroes: cleanHeroes,
-      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
       speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
       yieldAmount: yieldAmt, rawYield,
       startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + spot.durationSec * 1000,
@@ -1556,7 +1556,7 @@
     state.marches.push({
       id: 'r_' + now + '_' + (nextSeq++), type: 'raid', spotId: spot.id, spotName: spot.short, icon: spot.icon,
       guards: stats.count, troops: chosen, heroes: cleanHeroes,
-      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
       speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
       playerPower: stats.power, enemyPower: enemyPow,
       gold: Math.round(spot.gold * (1 + (lv - spot.level) * 0.22) * mult),
@@ -1612,7 +1612,7 @@
     state.marches.push({
       id: marchId, type: 'caravan', spotId: 'caravan_gold', spotName: 'Caravana Dourada', icon: '💰',
       guards: stats.count, troops: chosen, heroes: cleanHeroes,
-      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
       speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
       playerPower: stats.power, enemyPower: cv.power,
       gold: Math.round(cv.gold * mult),
@@ -1681,7 +1681,7 @@
       id: marchId, type: 'intercept', invId: inv.id, spotId: inv.sourceSpotId,
       spotName: inv.name, icon: inv.icon,
       guards: stats.count, troops: chosen, heroes: cleanHeroes,
-      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
       speedMult: stats.speedMult * 1.35, carryCap: stats.carryCap, energyCost,
       playerPower: stats.power, enemyPower: inv.power,
       gold: inv.rewardGold, bonusRes: inv.rewardRes, bonusAmt: inv.rewardAmt,
@@ -1738,7 +1738,7 @@
     state.marches.push({
       id: 'a_' + now + '_' + (nextSeq++), type: 'aid', spotId: bot.id, spotName: bot.short, icon: '🤝',
       guards: stats.count, troops: chosen, heroes: cleanHeroes,
-      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: aff.summary || '',
+      heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
       speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
       gold: rewardGold, startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + helpMs,
       returnEndsAt: now + travelMs * 2 + helpMs, endsAt: now + travelMs * 2 + helpMs,
@@ -4571,9 +4571,18 @@
     const dir = cv.dir >= 0 ? 1 : -1;
 
     c.save();
-    glow(c, cv.x, cv.y + 4, 42 * uScale, 'rgba(250,204,21,0.38)', 'rgba(250,204,21,0)');
-    drawActivePulseRing(c, cv.x, cv.y + 10 * uScale, 28 * uScale, 12 * uScale, '#facc15');
-    castShadow(c, cv.x, cv.y + 12 * uScale, 26 * uScale, 9 * uScale, 0.38);
+    // Sombra elíptica semitransparente e halo dourado discreto (sem disco/anel rígido)
+    castShadow(c, cv.x, cv.y + 11.5 * uScale, 25 * uScale, 7.2 * uScale, 0.30);
+    glow(c, cv.x, cv.y - 1 * uScale, 29 * uScale, 'rgba(253,224,71,0.20)', 'rgba(253,224,71,0)');
+    c.save();
+    const ringPulse = 0.28 + Math.sin(simTime * 4.2) * 0.14;
+    c.globalAlpha = ringPulse;
+    c.strokeStyle = '#fde047';
+    c.lineWidth = 1.25;
+    c.beginPath();
+    c.ellipse(cv.x, cv.y + 11.5 * uScale, 26.5 * uScale, 8.2 * uScale, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.restore();
 
     c.translate(cv.x, cv.y + bob);
     c.scale(dir * uScale, uScale);
@@ -4792,13 +4801,13 @@
       '#' + STAGE_ID + ' { position: absolute; inset: 0; z-index: 20; border-radius: inherit; overflow: hidden; background: #14221a; user-select: none; -webkit-user-select: none; }',
       '#' + CANVAS_ID + ' { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }',
       '#' + CANVAS_ID + ':active { cursor: grabbing; }',
-      '#' + HUD_ID + ' { position: absolute; top: 6px; left: 6px; right: 6px; z-index: 26; display: flex; align-items: center; justify-content: space-between; gap: 5px; padding: 5px 7px; border-radius: 10px; background: rgba(10,16,28,0.9); backdrop-filter: blur(6px); border: 1px solid rgba(217,178,74,0.55); box-shadow: 0 4px 12px rgba(0,0,0,0.48); font: 700 10px/1.1 "Inter", system-ui, sans-serif; color: #f8e5a8; }',
-      '.ts-we-hud-left { display: flex; align-items: center; gap: 6px; min-width: 0; white-space: nowrap; overflow: hidden; }',
-      '.ts-we-hud-pill { color: #e2e8f0; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 2px; }',
+      '#' + HUD_ID + ' { position: absolute; top: 6px; left: 6px; right: 6px; z-index: 26; display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 4px; padding: 5px 6px; border-radius: 10px; background: rgba(10,16,28,0.9); backdrop-filter: blur(6px); border: 1px solid rgba(217,178,74,0.55); box-shadow: 0 4px 12px rgba(0,0,0,0.48); font: 700 clamp(8.6px, 2.5vw, 10px)/1.1 "Inter", system-ui, sans-serif; color: #f8e5a8; overflow: hidden; }',
+      '.ts-we-hud-left { display: flex; align-items: center; gap: clamp(3px, 1.3vw, 6px); flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; }',
+      '.ts-we-hud-pill { color: #e2e8f0; font-variant-numeric: tabular-nums; display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; flex-shrink: 0; }',
       '.ts-we-hud-pill.energy { color: #fde68a; }',
       '.ts-we-hud-pill.energy.low { color: #fca5a5; }',
-      '.ts-we-hud-right { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }',
-      '.ts-we-hbtn { border: 1px solid rgba(254,240,138,0.68); border-radius: 8px; padding: 5px 7px; cursor: pointer; white-space: nowrap; font: 700 9.6px/1 "Inter", system-ui, sans-serif; color: #1b1304; background: linear-gradient(180deg,#fde047,#ca8a04); }',
+      '.ts-we-hud-right { display: flex; align-items: center; gap: 3px; flex-shrink: 0; white-space: nowrap; }',
+      '.ts-we-hbtn { border: 1px solid rgba(254,240,138,0.68); border-radius: 8px; padding: 4px clamp(5px, 1.7vw, 7px); cursor: pointer; white-space: nowrap; flex-shrink: 0; font: 700 clamp(8.3px, 2.35vw, 9.6px)/1 "Inter", system-ui, sans-serif; color: #1b1304; background: linear-gradient(180deg,#fde047,#ca8a04); font-variant-numeric: tabular-nums; }',
       '.ts-we-hbtn:active { transform: scale(0.95); }',
       '.ts-we-hbtn.green { background: linear-gradient(180deg,#4ade80,#16a34a); border-color: #bbf7d0; color: #052e16; }',
       '#' + CONTROLS_ID + ' { position: absolute; top: 46px; right: 7px; z-index: 27; display: flex; flex-direction: column; gap: 5px; pointer-events: auto; }',
@@ -4969,7 +4978,8 @@
       '#' + STAGE_ID + '.ts-we-cav-on:not(.ts-we-inv-on) > #' + TOAST_ID + ' { top: 72px; }',
       '#' + STAGE_ID + '.ts-we-inv-on.ts-we-cav-on > #' + TOAST_ID + ' { top: 102px; }',
       '#' + TOAST_ID + '.show { opacity: 1; transform: translateX(-50%) translateY(0); } #' + TOAST_ID + '.win { border-color: #86efac; color: #dcfce7; } #' + TOAST_ID + '.err { border-color: #f87171; color: #fee2e2; }',
-      '@media (max-width: 410px) { #' + HUD_ID + ' { padding: 4px 5px; font-size: 9.2px; gap: 3px; } .ts-we-hud-left { gap: 4px; } .ts-we-hbtn { padding: 4px 5px; font-size: 9px; } body.' + WORLD_BODY_CLS + ' #tdso-fab, body.' + WORLD_BODY_CLS + ' #ts-lo-btn, body.' + WORLD_BODY_CLS + ' #ts-al-btn, body.' + WORLD_BODY_CLS + ' #ts-rg-btn { font-size: 9px !important; padding: 0 2px !important; } .ts-we-hslots { gap: 5px; } .ts-we-hslot { padding: 6px 7px; } .ts-we-metrics { gap: 4px; } .ts-we-metric strong { font-size: 10.6px; } }'
+      '@media (max-width: 410px) { #' + HUD_ID + ' { padding: 4px 5px; font-size: 9px; gap: 3px; } .ts-we-hud-left { gap: 4px; } .ts-we-hbtn { padding: 4px 5px; font-size: 8.6px; } body.' + WORLD_BODY_CLS + ' #tdso-fab, body.' + WORLD_BODY_CLS + ' #ts-lo-btn, body.' + WORLD_BODY_CLS + ' #ts-al-btn, body.' + WORLD_BODY_CLS + ' #ts-rg-btn { font-size: 9px !important; padding: 0 2px !important; } .ts-we-hslots { gap: 5px; } .ts-we-hslot { padding: 6px 7px; } .ts-we-metrics { gap: 4px; } .ts-we-metric strong { font-size: 10.6px; } }',
+      '@media (max-width: 375px) { #' + HUD_ID + ' { padding: 3px 4px; font-size: 8.3px; gap: 2px; } .ts-we-hud-left { gap: 3px; } .ts-we-hbtn { padding: 4px 4px; font-size: 8.1px; } }'
     ].join('\n');
     document.head.appendChild(style);
   }
@@ -5672,13 +5682,19 @@
           '<div><strong style="color:' + it.color + ';">' + it.icon + ' ' + esc(it.short) + ' Nv.' + it.level + ':</strong> ' + esc(it.note) + '</div>'
         ).join('');
         const comboHtml = aff.combo
-          ? '<div style="color:#fde047;font-weight:800;margin-top:2px;">✨ Combo de Esquadrão: ' + esc(aff.combo.name) + ' (' + esc(aff.combo.summary) + ')</div>'
+          ? '<div style="color:#fde047;font-weight:800;margin-top:2px;">✨ Combo de Esquadrão: ' + esc(aff.combo.name) + ' (' + esc(aff.combo.summary) + (aff.combo.isBest ? ' • ideal neste alvo' : ' • parcial neste alvo') + ')</div>'
           : '';
-        const sumHtml = '<div style="color:#93c5fd;font-size:9.6px;">Total vs ' + esc(aff.categoryLabel) + ': <strong>' + esc(aff.summary) + '</strong></div>';
+        const sumHtml = '<div style="color:#93c5fd;font-size:9.6px;">Total vs ' + esc(aff.categoryLabel) + ' (varia por alvo/nível): <strong>' + esc(aff.summary) + '</strong></div>';
         affBox.innerHTML = lines + comboHtml + sumHtml;
       } else {
         affBox.style.display = 'none';
       }
+    }
+
+    const tcEl = overlayEl.querySelector('#ts-we-m-troops-count');
+    if (tcEl) {
+      const freeTot = (free.infantry || 0) + (free.archers || 0) + (free.cavalry || 0);
+      tcEl.textContent = formatNum(stats.count) + ' / ' + formatNum(freeTot) + ' tropas';
     }
 
     const metPow = overlayEl.querySelector('#ts-we-met-power');
@@ -5915,7 +5931,7 @@
           '<div class="ts-we-stat"><span>Tempo Restante</span><strong style="color:#fca5a5;">⏱ ' + formatDuration(cvInfo.remSec) + '</strong></div>';
         lootChips =
           '<span class="ts-we-chip">🪙 +' + formatNum(Math.round(cvInfo.gold * multSaque)) + ' Ouro</span>' +
-          '<span class="ts-we-chip live">🎁 ' + Math.round(cvInfo.chestChance * 100) + '% Baú Misterioso</span>';
+          '<span class="ts-we-chip live">🎁 ' + (Math.round(cvInfo.chestChance * 100) >= 100 ? 'Baú Misterioso garantido' : (Math.round(cvInfo.chestChance * 100) + '% Baú Misterioso')) + '</span>';
         subText = 'Comboio real cruzando a estrada amarela e a ponte! Intercepte antes de escapar.';
         prepLabel = '💰 Preparar Emboscada';
         btnCls = '';
@@ -6084,6 +6100,7 @@
     }).join('');
 
     const stats = computeMarchStats(draft.troops, draft.heroes, spot);
+    const freeTot = (free.infantry || 0) + (free.archers || 0) + (free.cavalry || 0);
     const ePow = prepOpts.enemyPow;
 
     overlayEl.innerHTML =
@@ -6092,11 +6109,11 @@
       '<h3>' + esc((isInvModal ? inv.icon : spot.icon) + ' ' + (isInvModal ? 'Interceptar' : spot.short) + ' • Nv.' + lv) + '</h3></div>' +
       '<button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
       '<div class="ts-we-mbody">' +
-      '<div class="ts-we-sec-lbl"><span>Comandantes (até 2)</span><span>⚡ <span id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</span></span></div>' +
+      '<div class="ts-we-sec-lbl"><span>Comandantes (até 2)</span><span>⚡ <span id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</span> • <span id="ts-we-m-regen">' + esc(regenLabel) + '</span></span></div>' +
       '<div class="ts-we-hslots">' + hSlotHtml(0) + hSlotHtml(1) + '</div>' +
       pickerHtml +
       '<div id="ts-we-affinity-box" class="ts-we-affbox" style="display:none;"></div>' +
-      '<div class="ts-we-sec-lbl"><span>Composição de Tropas</span><span id="ts-we-m-regen">' + esc(regenLabel) + '</span></div>' +
+      '<div class="ts-we-sec-lbl"><span>Composição de Tropas</span><span id="ts-we-m-troops-count">' + formatNum(stats.count) + ' / ' + formatNum(freeTot) + ' tropas</span></div>' +
       '<div class="ts-we-presets">' +
       '<button type="button" class="ts-we-pbtn" data-preset="balanced">Equilibrada</button>' +
       '<button type="button" class="ts-we-pbtn" data-preset="max">Máximo</button>' +

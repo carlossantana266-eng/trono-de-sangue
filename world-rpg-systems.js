@@ -88,9 +88,7 @@
 
   // Rota exata pela estrada amarela e ponte de pedra (882,898) de 1798563308190.jpg
   const CARAVAN_ROUTE = [
-    { x: 186,  y: 416 },  // [LUA] Lady Lyra
-    { x: 228,  y: 430 },
-    { x: 264,  y: 452 },
+    { x: 264,  y: 452 },  // Estrada próxima a [LUA] Lady Lyra
     { x: 336,  y: 520 },
     { x: 312,  y: 628 },
     { x: 408,  y: 668 },
@@ -101,8 +99,7 @@
     { x: 882,  y: 898 },  // Ponte de pedra principal
     { x: 966,  y: 948 },
     { x: 1032, y: 988 },
-    { x: 1082, y: 1060 },
-    { x: 1092, y: 1150 }  // [SANG] General Vex
+    { x: 1066, y: 1042 }  // Estrada arenosa próxima a [SANG] General Vex
   ];
 
   const CARAVAN_POLY = (() => {
@@ -370,6 +367,15 @@
     try {
       const el = document.getElementById('ts-we-toast');
       if (el) {
+        if (el.parentNode === document.body) {
+          const tb = document.getElementById('ts-hud-top-bar') || document.querySelector('.hud-top');
+          if (tb && typeof tb.getBoundingClientRect === 'function') {
+            const r = tb.getBoundingClientRect();
+            if (r && r.bottom > 20) el.style.top = Math.round(r.bottom + 6) + 'px';
+          }
+        } else {
+          el.style.top = '';
+        }
         el.textContent = String(msg || '');
         el.className = 'show' + (tone === 'err' ? ' err' : (tone === 'win' ? ' win' : ''));
         setTimeout(() => { if (el) el.className = ''; }, 3000);
@@ -892,7 +898,10 @@
         changed = true;
       }
     });
-    if (changed) saveState();
+    if (changed) {
+      saveState();
+      updateAllianceBadgeDot();
+    }
     return changed;
   }
 
@@ -1003,32 +1012,41 @@
 
   function updateEventBadgeDot() {
     const btn = document.getElementById('ts-lo-btn');
-    if (!btn) return;
-    if (getComputedStyle(btn).position === 'static') btn.style.position = 'relative';
-    const show = !!(getCaravanState(Date.now()) || (state && state.chests > 0));
-    let dot = btn.querySelector('.ts-rpg-dot.ev-dot');
-    if (show && !dot) {
-      dot = document.createElement('span');
-      dot.className = 'ts-rpg-dot ev-dot';
-      btn.appendChild(dot);
-    } else if (!show && dot) {
-      dot.remove();
+    if (btn) {
+      if (getComputedStyle(btn).position === 'static') btn.style.position = 'relative';
+      const show = !!(getCaravanState(Date.now()) || (state && state.chests > 0));
+      let dot = btn.querySelector('.ts-rpg-dot.ev-dot');
+      if (show && !dot) {
+        dot = document.createElement('span');
+        dot.className = 'ts-rpg-dot ev-dot';
+        btn.appendChild(dot);
+      } else if (!show && dot) {
+        dot.remove();
+      }
     }
+    try {
+      if (window.TDS_LIVEOPS && typeof window.TDS_LIVEOPS.refreshUi === 'function') window.TDS_LIVEOPS.refreshUi();
+      else if (window.TDS_LIVEOPS && typeof window.TDS_LIVEOPS.refreshBadge === 'function') window.TDS_LIVEOPS.refreshBadge();
+    } catch (_) {}
   }
 
   function updateAllianceBadgeDot() {
     const btn = document.getElementById('ts-al-btn');
-    if (!btn) return;
-    if (getComputedStyle(btn).position === 'static') btn.style.position = 'relative';
-    const show = getActiveRallyCount() > 0;
-    let dot = btn.querySelector('.ts-rpg-dot.al-dot');
-    if (show && !dot) {
-      dot = document.createElement('span');
-      dot.className = 'ts-rpg-dot red al-dot';
-      btn.appendChild(dot);
-    } else if (!show && dot) {
-      dot.remove();
+    if (btn) {
+      if (getComputedStyle(btn).position === 'static') btn.style.position = 'relative';
+      const show = getActiveRallyCount() > 0;
+      let dot = btn.querySelector('.ts-rpg-dot.al-dot');
+      if (show && !dot) {
+        dot = document.createElement('span');
+        dot.className = 'ts-rpg-dot red al-dot';
+        btn.appendChild(dot);
+      } else if (!show && dot) {
+        dot.remove();
+      }
     }
+    try {
+      if (window.TDS_ALLIANCE && typeof window.TDS_ALLIANCE.refreshBadge === 'function') window.TDS_ALLIANCE.refreshBadge();
+    } catch (_) {}
   }
 
   function gotoWorldAndFocus(fnName) {
@@ -1082,12 +1100,16 @@
           '</div>'
         : '';
       if (cv) {
+        const chestPct = Math.round(cv.chestChance * 100);
+        const chestDesc = chestPct >= 100
+          ? '<strong style="color:#86efac;">Baú Misterioso garantido</strong>'
+          : ('chance de Baú Misterioso (' + chestPct + '%)');
         box.innerHTML =
           '<div class="ts-rpg-row">' +
             '<span class="ts-rpg-title">💰 Caravana Dourada Ativa!</span>' +
             '<span class="ts-rpg-pill">⏱ ' + formatClock(cv.remSec) + '</span>' +
           '</div>' +
-          '<div class="ts-rpg-muted">Atravessando a estrada amarela rumo à ponte • Saque: <strong style="color:#fde047;">🪙 +' + formatNum(cv.gold) + ' Ouro</strong> + chance de Baú Misterioso (' + Math.round(cv.chestChance * 100) + '%).</div>' +
+          '<div class="ts-rpg-muted">Atravessando a estrada amarela rumo à ponte • Saque: <strong style="color:#fde047;">🪙 +' + formatNum(cv.gold) + ' Ouro</strong> + ' + chestDesc + '.</div>' +
           '<div class="ts-rpg-row">' +
             '<span class="ts-rpg-pill blue">Poder ~' + formatNum(cv.power) + '</span>' +
             '<button type="button" class="ts-rpg-btn" data-rpg-goto-caravan="1">📍 Interceptar no Mapa</button>' +

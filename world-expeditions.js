@@ -1,15 +1,16 @@
-/* Trono de Sangue — Expedições e Incursões sobre o Mapa Real da Aba Mundo (world-expeditions.js)
+/* Trono de Sangue — Expedições e Incursões com Pelotão Medieval Animado (world-expeditions.js)
  * 100% isolado: não altera game.js, extras.js ou outros módulos.
- * - Remove qualquer caixa separada (#ts-we-root) no topo da aba Mundo
  * - Injeta overlay clicável diretamente sobre #world-frame (mapa ilustrado real)
- * - Origem das marchas: Castelo do Jogador (28%, 72%)
- * - 4 pontos de coleta cronometrada + 3 pontos de incursão (Bandidos, Forte, Dragão)
+ * - Pelotão de 3 guardas em SVG nítido (elmo, escudo, lança/espada, estandarte) + sombra oval
+ * - Caminhada realista em CSS (passos alternados, inclinação, estandarte e espelho scaleX)
+ * - Poeira/pegadas sumindo atrás dos pés durante a marcha
+ * - 3 fases reais (sem loop infinito): Ida (3s) -> Ação no local (coleta/combate) -> Volta (3s)
  * - Faixa fina "Marchas Ativas (X/2)" logo abaixo de #world-frame
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v2) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v3) return;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -24,6 +25,16 @@
 
   const MAX_MARCHES = 2;
   const MAX_PENDING = 5000000;
+  const MAX_DUST = 24;
+  const MAX_ACTION_FX = 10;
+
+  const WALK_OUT_MS = 3000;     // Fase 1: Ida (3s)
+  const WALK_BACK_MS = 3000;    // Fase 3: Volta (3s)
+  const RAID_ACTION_MS = 2200;  // Fase 2 (Incursão): Combate no alvo (2,2s)
+  const DUST_INTERVAL_MS = 230;
+  const WORK_FX_INTERVAL_MS = 720;
+  const FIGHT_FX_INTERVAL_MS = 460;
+
   const ORIGIN = { x: 28, y: 72 };
   const origSetItem = Storage.prototype.setItem;
 
@@ -74,6 +85,58 @@
     }
   ];
 
+  // SVG nítido de pelotão medieval com 3 guardas (estandarte, lança/espada, elmo, escudo e pernas alternadas)
+  const SQUAD_SVG =
+    '<svg class="ts-we-sq-svg" viewBox="0 0 60 38" width="46" height="30" aria-hidden="true" focusable="false">' +
+      /* Guarda 1 (Porta-estandarte, retaguarda) */
+      '<g class="ts-sq-u ts-sq-u1">' +
+        '<g class="ts-sq-banner">' +
+          '<line x1="11" y1="30" x2="11" y2="4" stroke="#78350f" stroke-width="1.8" stroke-linecap="round"/>' +
+          '<path d="M11.6 5.2 L23.5 7.4 L21 10.6 L23.5 13.6 L11.6 14.8 Z" fill="var(--sq-banner,#b91c1c)" stroke="#fde047" stroke-width="0.9" stroke-linejoin="round"/>' +
+          '<path d="M15.4 8.2 L16.2 9.8 L17.9 10 L16.6 11.2 L16.9 12.8 L15.4 11.9 L13.9 12.8 L14.2 11.2 L12.9 10 L14.6 9.8 Z" fill="#fef08a"/>' +
+        '</g>' +
+        '<path class="ts-sq-leg-a" d="M11.5 27 L9.2 33.5" stroke="#1e293b" stroke-width="2.4" stroke-linecap="round"/>' +
+        '<path class="ts-sq-leg-b" d="M13.5 27 L15.8 33.5" stroke="#334155" stroke-width="2.4" stroke-linecap="round"/>' +
+        '<path d="M8.5 20 L15.5 20 L15 28 L9 28 Z" fill="var(--sq-tunic,#334155)" stroke="#0f172a" stroke-width="0.9"/>' +
+        '<path d="M9 15.5 Q12.5 11.5 16 15.5 L16 19.2 L9 19.2 Z" fill="#cbd5e1" stroke="#334155" stroke-width="0.9"/>' +
+        '<rect x="10.2" y="15.8" width="4.6" height="1.5" rx="0.6" fill="#0f172a"/>' +
+        '<path d="M12.2 21.2 L17.8 21.2 L17.2 26.2 L15 28.4 L12.8 26.2 Z" fill="var(--sq-shield,#1e3a5f)" stroke="#facc15" stroke-width="1"/>' +
+      '</g>' +
+
+      /* Guarda 2 (Lanceiro, centro) */
+      '<g class="ts-sq-u ts-sq-u2">' +
+        '<path class="ts-sq-leg-b" d="M27 27.5 L24.5 34.5" stroke="#1e293b" stroke-width="2.5" stroke-linecap="round"/>' +
+        '<path class="ts-sq-leg-a" d="M29.5 27.5 L32 34.5" stroke="#334155" stroke-width="2.5" stroke-linecap="round"/>' +
+        '<path d="M24 20 L31.5 20 L31 28.5 L24.5 28.5 Z" fill="var(--sq-tunic,#1e293b)" stroke="#0f172a" stroke-width="0.9"/>' +
+        '<path d="M24.2 15 Q27.8 10.8 31.4 15 L31.4 19 L24.2 19 Z" fill="#e2e8f0" stroke="#334155" stroke-width="0.9"/>' +
+        '<path d="M26.8 12.6 Q27.8 10 29.8 11.4" fill="none" stroke="var(--sq-plume,#facc15)" stroke-width="1.6" stroke-linecap="round"/>' +
+        '<rect x="25.5" y="15.4" width="4.8" height="1.5" rx="0.6" fill="#0f172a"/>' +
+        '<g class="ts-sq-wpn">' +
+          '<line x1="25" y1="25" x2="39.5" y2="11.5" stroke="#92400e" stroke-width="1.8" stroke-linecap="round"/>' +
+          '<polygon points="39.5,11.5 42.5,8.5 38.2,10.2" fill="#f8fafc" stroke="#64748b" stroke-width="0.5"/>' +
+        '</g>' +
+        '<path d="M28.2 21 L34 21 L33.4 26.5 L31.1 29 L28.8 26.5 Z" fill="var(--sq-shield,#1e3a5f)" stroke="#facc15" stroke-width="1.1"/>' +
+        '<line x1="31.1" y1="22" x2="31.1" y2="27.4" stroke="#fde047" stroke-width="0.9"/>' +
+      '</g>' +
+
+      /* Guarda 3 (Capitão com espada e capa, vanguarda) */
+      '<g class="ts-sq-u ts-sq-u3">' +
+        '<path d="M41.5 20.5 Q37.5 25 36.2 31.2 L42.5 29.5 Z" fill="var(--sq-cape,#991b1b)" stroke="#450a0a" stroke-width="0.7"/>' +
+        '<path class="ts-sq-leg-a" d="M42.5 27.5 L40 34.8" stroke="#1e293b" stroke-width="2.6" stroke-linecap="round"/>' +
+        '<path class="ts-sq-leg-b" d="M45 27.5 L47.8 34.8" stroke="#334155" stroke-width="2.6" stroke-linecap="round"/>' +
+        '<path d="M39.5 19.5 L47.5 19.5 L46.8 28.5 L40.2 28.5 Z" fill="var(--sq-tunic,#334155)" stroke="#0f172a" stroke-width="0.9"/>' +
+        '<path d="M39.8 14.2 Q43.5 9.8 47.2 14.2 L47.2 18.8 L39.8 18.8 Z" fill="#f1f5f9" stroke="#334155" stroke-width="0.9"/>' +
+        '<path d="M41.2 11.4 Q43.5 6.8 46.8 9.2" fill="none" stroke="var(--sq-plume,#ef4444)" stroke-width="2" stroke-linecap="round"/>' +
+        '<rect x="41.4" y="14.8" width="4.8" height="1.6" rx="0.6" fill="#0f172a"/>' +
+        '<g class="ts-sq-sword">' +
+          '<line x1="46.2" y1="22.8" x2="56.5" y2="12.5" stroke="#f8fafc" stroke-width="2" stroke-linecap="round"/>' +
+          '<line x1="45.2" y1="20.4" x2="49.2" y2="24.2" stroke="#facc15" stroke-width="1.8" stroke-linecap="round"/>' +
+        '</g>' +
+        '<path d="M44.2 20.6 L50.4 20.6 L49.6 26.8 L47.3 29.8 L44.9 26.8 Z" fill="var(--sq-shield,#7f1d1d)" stroke="#fef08a" stroke-width="1.1"/>' +
+        '<circle cx="47.3" cy="24.4" r="1.4" fill="#fde047"/>' +
+      '</g>' +
+    '</svg>';
+
   let state = null;
   let layerEl = null;
   let stripEl = null;
@@ -81,10 +144,15 @@
   let toastEl = null;
   let toastTimer = null;
   let tickTimer = null;
+  let rafId = null;
   let tabObserver = null;
   let activeSpotId = null;
   let selectedGuards = 1;
   let nextSeq = 1;
+  let dustCount = 0;
+  let actionFxCount = 0;
+  let lastDustAt = Object.create(null);
+  let lastActionFxAt = Object.create(null);
 
   function safeInt(v, fallback, minVal, maxVal) {
     const n = Number(v);
@@ -219,10 +287,138 @@
     return Math.round(raw * getLiveOpsMult('saque_dobro'));
   }
 
-  function raidDurationMs(x, y) {
-    const dist = Math.hypot(x - ORIGIN.x, y - ORIGIN.y);
-    // 3.0s a 4.8s conforme a distância até (28%, 72%)
-    return Math.max(3000, Math.min(4800, Math.round(2800 + dist * 28)));
+  // Ponto de parada ao lado do pin (levemente deslocado na direção do Castelo para não cobrir o rótulo)
+  function getStandPoint(toX, toY) {
+    const dx = ORIGIN.x - toX;
+    const dy = ORIGIN.y - toY;
+    const dist = Math.hypot(dx, dy) || 1;
+    const off = 8.5;
+    return {
+      x: Math.max(10, Math.min(90, toX + (dx / dist) * off)),
+      y: Math.max(10, Math.min(88, toY + (dy / dist) * off))
+    };
+  }
+
+  function easeInOutQuad(t) {
+    return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+  }
+
+  // Garante compatibilidade com marchas salvas antes das 3 fases explícitas
+  function normalizeMarch(m) {
+    const spot = getSpotById(m.spotId);
+    const startedAt = Number(m.startedAt) || Date.now();
+    const toX = Number.isFinite(Number(m.toX)) ? Number(m.toX) : (spot ? spot.x : 50);
+    const toY = Number.isFinite(Number(m.toY)) ? Number(m.toY) : (spot ? spot.y : 40);
+    const legacyEnd = Number(m.endsAt) || (startedAt + WALK_OUT_MS + 10000);
+
+    let arriveAt = Number(m.arriveAt);
+    let actionEndsAt = Number(m.actionEndsAt);
+    let returnEndsAt = Number(m.returnEndsAt);
+
+    if (!Number.isFinite(arriveAt) || !Number.isFinite(actionEndsAt) || !Number.isFinite(returnEndsAt)) {
+      if (m.type === 'raid') {
+        arriveAt = startedAt + WALK_OUT_MS;
+        actionEndsAt = arriveAt + RAID_ACTION_MS;
+        returnEndsAt = actionEndsAt + WALK_BACK_MS;
+      } else {
+        arriveAt = Math.min(legacyEnd, startedAt + WALK_OUT_MS);
+        actionEndsAt = Math.max(arriveAt, legacyEnd - WALK_BACK_MS);
+        returnEndsAt = Math.max(actionEndsAt + WALK_BACK_MS, legacyEnd);
+      }
+    }
+
+    return Object.assign({}, m, {
+      toX: toX,
+      toY: toY,
+      startedAt: startedAt,
+      arriveAt: arriveAt,
+      actionEndsAt: actionEndsAt,
+      returnEndsAt: returnEndsAt,
+      endsAt: returnEndsAt,
+      resolved: !!m.resolved,
+      won: m.won === undefined ? null : !!m.won
+    });
+  }
+
+  // Calcula fase, posição exata, direção (scaleX), progresso e se carrega saque
+  function getMarchMotion(m, now) {
+    const stand = getStandPoint(m.toX, m.toY);
+
+    if (now < m.arriveAt) {
+      const dur = Math.max(1, m.arriveAt - m.startedAt);
+      const t = Math.max(0, Math.min(1, (now - m.startedAt) / dur));
+      const e = easeInOutQuad(t);
+      return {
+        phase: 'outbound',
+        x: ORIGIN.x + (stand.x - ORIGIN.x) * e,
+        y: ORIGIN.y + (stand.y - ORIGIN.y) * e,
+        dir: stand.x >= ORIGIN.x ? 1 : -1,
+        progress: t * 100,
+        remSec: Math.max(0, (m.arriveAt - now) / 1000),
+        carrying: false,
+        vx: stand.x - ORIGIN.x,
+        vy: stand.y - ORIGIN.y,
+        stand: stand
+      };
+    }
+
+    if (now < m.actionEndsAt) {
+      const dur = Math.max(1, m.actionEndsAt - m.arriveAt);
+      const t = Math.max(0, Math.min(1, (now - m.arriveAt) / dur));
+      return {
+        phase: 'acting',
+        x: stand.x,
+        y: stand.y,
+        dir: m.toX >= stand.x ? 1 : -1,
+        progress: t * 100,
+        remSec: Math.max(0, (m.actionEndsAt - now) / 1000),
+        carrying: false,
+        vx: 0,
+        vy: 0,
+        stand: stand
+      };
+    }
+
+    if (now < m.returnEndsAt) {
+      const dur = Math.max(1, m.returnEndsAt - m.actionEndsAt);
+      const t = Math.max(0, Math.min(1, (now - m.actionEndsAt) / dur));
+      const e = easeInOutQuad(t);
+      const carrying = m.type === 'gather' || (m.type === 'raid' && m.won !== false);
+      return {
+        phase: 'returning',
+        x: stand.x + (ORIGIN.x - stand.x) * e,
+        y: stand.y + (ORIGIN.y - stand.y) * e,
+        dir: ORIGIN.x >= stand.x ? 1 : -1,
+        progress: t * 100,
+        remSec: Math.max(0, (m.returnEndsAt - now) / 1000),
+        carrying: carrying,
+        vx: ORIGIN.x - stand.x,
+        vy: ORIGIN.y - stand.y,
+        stand: stand
+      };
+    }
+
+    return {
+      phase: 'ready',
+      x: ORIGIN.x,
+      y: ORIGIN.y,
+      dir: 1,
+      progress: 100,
+      remSec: 0,
+      carrying: m.type === 'gather',
+      vx: 0,
+      vy: 0,
+      stand: stand
+    };
+  }
+
+  function phaseLabel(m, info) {
+    if (info.phase === 'outbound') return 'Indo · ' + formatDuration(info.remSec);
+    if (info.phase === 'acting') {
+      return (m.type === 'raid' ? 'Combate · ' : 'Coleta · ') + formatDuration(info.remSec);
+    }
+    if (info.phase === 'returning') return 'Volta · ' + formatDuration(info.remSec);
+    return 'Recolher';
   }
 
   function sanitizePendingLoot(obj) {
@@ -238,7 +434,7 @@
 
   function defaultState() {
     return {
-      version: 2,
+      version: 3,
       marches: [],
       spotStocks: {},
       respawns: {},
@@ -264,14 +460,11 @@
       base.spotStocks = (loaded.spotStocks && typeof loaded.spotStocks === 'object') ? loaded.spotStocks : {};
       base.respawns = (loaded.respawns && typeof loaded.respawns === 'object') ? loaded.respawns : {};
       base.marches = Array.isArray(loaded.marches)
-        ? loaded.marches.filter((m) =>
-            m && typeof m === 'object' && m.id && getSpotById(m.spotId) &&
-            (m.type === 'gather' || m.type === 'raid') &&
-            Number.isFinite(Number(m.endsAt))
-          )
+        ? loaded.marches
+            .filter((m) => m && typeof m === 'object' && m.id && getSpotById(m.spotId) && (m.type === 'gather' || m.type === 'raid'))
+            .map(normalizeMarch)
         : [];
     } else {
-      // Migra eventual saque pendente da versão anterior (v1)
       try {
         const legacyRaw = localStorage.getItem(LEGACY_KEY);
         if (legacyRaw) {
@@ -337,7 +530,6 @@
 
       try { sessionStorage.setItem(REOPEN_FLAG, '1'); } catch (_) {}
 
-      // Escudo temporário contra o autosave de 1s do game.js até recarregar
       Storage.prototype.setItem = function (k, v) {
         if (this === localStorage && k === SAVE_KEY) return;
         return origSetItem.call(this, k, v);
@@ -376,7 +568,6 @@
     const style = document.createElement('style');
     style.id = STYLE_ID;
     style.textContent = [
-      /* Overlay posicionado exatamente sobre #world-frame */
       '#' + LAYER_ID + ' {',
       '  position: absolute; inset: 0; z-index: 18;',
       '  pointer-events: none; border-radius: inherit; overflow: hidden;',
@@ -385,21 +576,22 @@
       '  position: absolute; inset: 0; width: 100%; height: 100%;',
       '  pointer-events: none; z-index: 1;',
       '}',
-      '.ts-we-line {',
-      '  stroke: #4ade80; stroke-width: 1.5; stroke-dasharray: 2.6 2.2;',
-      '  stroke-linecap: round; fill: none;',
-      '  animation: tsWeDash 0.7s linear infinite;',
+      /* Trilhas sutis sem loop frenético */
+      '.ts-we-trail {',
+      '  fill: none; stroke-linecap: round;',
+      '  stroke: rgba(250, 204, 21, 0.56); stroke-width: 1.25; stroke-dasharray: 2.2 2.4;',
+      '  filter: drop-shadow(0 0 3px rgba(250, 204, 21, 0.45));',
       '}',
-      '.ts-we-line.raid { stroke: #f87171; stroke-width: 1.7; }',
-      '@keyframes tsWeDash { from { stroke-dashoffset: 9.6; } to { stroke-dashoffset: 0; } }',
+      '.ts-we-trail.raid { stroke: rgba(248, 113, 113, 0.68); filter: drop-shadow(0 0 3px rgba(239, 68, 68, 0.5)); }',
+      '.ts-we-trail.acting { stroke: rgba(217, 178, 74, 0.3); stroke-dasharray: 1.4 3.2; }',
+      '.ts-we-trail.returning { stroke: rgba(74, 222, 128, 0.62); stroke-dasharray: 2.2 2.2; }',
 
-      /* Marcador discreto do Castelo de origem (28%, 72%) sem tampar a arte */
       '.ts-we-origin {',
       '  position: absolute; left: 28%; top: 72%; transform: translate(-50%, -50%);',
       '  width: 24px; height: 24px; border-radius: 50%; pointer-events: none; z-index: 2;',
       '  border: 1.5px solid rgba(254, 240, 138, 0.78);',
-      '  background: radial-gradient(circle, rgba(250, 204, 21, 0.35) 0%, rgba(250, 204, 21, 0) 70%);',
-      '  box-shadow: 0 0 10px rgba(250, 204, 21, 0.45);',
+      '  background: radial-gradient(circle, rgba(250, 204, 21, 0.34) 0%, rgba(250, 204, 21, 0) 70%);',
+      '  box-shadow: 0 0 10px rgba(250, 204, 21, 0.42);',
       '}',
 
       /* Pins compactos clicáveis */
@@ -412,6 +604,13 @@
       '  transition: transform 0.12s ease;',
       '}',
       '.ts-we-pin:active { transform: translate(-50%, -50%) scale(0.92); }',
+      '.ts-we-pin.hit .ts-we-pill { animation: tsWeTargetHit 0.24s ease-out; }',
+      '@keyframes tsWeTargetHit {',
+      '  0%, 100% { transform: translate3d(0, 0, 0); }',
+      '  25% { transform: translate3d(-3px, 1px, 0); }',
+      '  55% { transform: translate3d(3px, -1px, 0); }',
+      '  80% { transform: translate3d(-1px, 1px, 0); }',
+      '}',
       '.ts-we-pill {',
       '  display: inline-flex; align-items: center; gap: 3px;',
       '  padding: 3px 6px; border-radius: 999px; white-space: nowrap;',
@@ -423,8 +622,7 @@
       '}',
       '.ts-we-pin.monster .ts-we-pill {',
       '  background: linear-gradient(180deg, rgba(58, 18, 24, 0.92) 0%, rgba(24, 10, 14, 0.95) 100%);',
-      '  border-color: rgba(248, 113, 113, 0.92);',
-      '  color: #fee2e2;',
+      '  border-color: rgba(248, 113, 113, 0.92); color: #fee2e2;',
       '}',
       '.ts-we-pin.boss .ts-we-pill {',
       '  border-color: #ef4444;',
@@ -440,9 +638,7 @@
       '  box-shadow: 0 0 12px rgba(74, 222, 128, 0.75), 0 3px 10px rgba(0, 0, 0, 0.7);',
       '  animation: tsWeReadyPulse 1s ease-in-out infinite alternate;',
       '}',
-      '.ts-we-pin.cooldown {',
-      '  opacity: 0.58;',
-      '}',
+      '.ts-we-pin.cooldown { opacity: 0.56; }',
       '@keyframes tsWeReadyPulse {',
       '  from { transform: scale(1); }',
       '  to { transform: scale(1.07); }',
@@ -458,23 +654,150 @@
       '  width: 44px; height: 3px; border-radius: 999px; overflow: hidden;',
       '  background: rgba(8, 12, 22, 0.92); border: 1px solid rgba(255, 255, 255, 0.2);',
       '}',
-      '.ts-we-pfill { height: 100%; background: #4ade80; transition: width 0.35s linear; }',
+      '.ts-we-pfill { height: 100%; background: #4ade80; transition: width 0.25s linear; }',
       '.ts-we-pfill.raid { background: #f87171; }',
 
-      /* Tropa animada marchando sobre o mapa */
-      '.ts-we-mover {',
-      '  position: absolute; z-index: 6; transform: translate(-50%, -50%);',
-      '  width: 22px; height: 22px; border-radius: 999px; pointer-events: none;',
-      '  display: grid; place-items: center; font-size: 11px;',
-      '  background: rgba(20, 83, 45, 0.96); border: 1.5px solid #86efac;',
-      '  box-shadow: 0 0 9px rgba(74, 222, 128, 0.78);',
+      /* Pelotão medieval animado (3 guardas SVG + sombra oval + baú na volta) */
+      '.ts-we-squad {',
+      '  position: absolute; z-index: 7; width: 46px; height: 32px;',
+      '  transform: translate(-50%, -62%); pointer-events: none;',
+      '  will-change: left, top;',
+      '  --sq-banner: #1d4ed8; --sq-shield: #1e3a5f; --sq-tunic: #334155;',
+      '  --sq-plume: #facc15; --sq-cape: #1e40af;',
       '}',
-      '.ts-we-mover.raid {',
-      '  background: rgba(127, 29, 29, 0.96); border-color: #fca5a5;',
-      '  box-shadow: 0 0 9px rgba(248, 113, 113, 0.85);',
+      '.ts-we-squad.raid {',
+      '  --sq-banner: #b91c1c; --sq-shield: #7f1d1d; --sq-tunic: #292524;',
+      '  --sq-plume: #f97316; --sq-cape: #991b1b;',
+      '}',
+      '.ts-we-sq-shadow {',
+      '  position: absolute; left: 50%; bottom: 0; width: 38px; height: 8px;',
+      '  transform: translateX(-50%); border-radius: 50%;',
+      '  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0) 76%);',
+      '  will-change: transform, opacity;',
+      '}',
+      '.ts-we-sq-flip {',
+      '  position: relative; width: 46px; height: 30px;',
+      '  transform-origin: center bottom;',
+      '  transition: transform 0.14s ease-out;',
+      '}',
+      '.ts-we-sq-flip.left { transform: scaleX(-1); }',
+      '.ts-we-sq-svg { display: block; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.65)); }',
+      '.ts-sq-u { transform-origin: 50% 33px; will-change: transform; }',
+      '.ts-sq-u1 { transform-origin: 12px 33px; }',
+      '.ts-sq-u2 { transform-origin: 28px 34px; }',
+      '.ts-sq-u3 { transform-origin: 43px 34px; }',
+      '.ts-sq-banner { transform-origin: 11px 22px; }',
+      '.ts-sq-wpn { transform-origin: 26px 23px; }',
+      '.ts-sq-sword { transform-origin: 46px 23px; }',
+      '.ts-sq-leg-a, .ts-sq-leg-b { transform-origin: center top; }',
+      '.ts-sq-u1 .ts-sq-leg-a, .ts-sq-u1 .ts-sq-leg-b { transform-origin: 12px 27px; }',
+      '.ts-sq-u2 .ts-sq-leg-a, .ts-sq-u2 .ts-sq-leg-b { transform-origin: 28px 27.5px; }',
+      '.ts-sq-u3 .ts-sq-leg-a, .ts-sq-u3 .ts-sq-leg-b { transform-origin: 43.5px 27.5px; }',
+
+      /* Estado: caminhando (Fase 1 Ida e Fase 3 Volta) */
+      '.ts-we-squad.walking .ts-sq-u1 { animation: tsSqWalk 0.44s ease-in-out infinite; }',
+      '.ts-we-squad.walking .ts-sq-u2 { animation: tsSqWalk 0.44s ease-in-out infinite -0.15s; }',
+      '.ts-we-squad.walking .ts-sq-u3 { animation: tsSqWalk 0.44s ease-in-out infinite -0.29s; }',
+      '.ts-we-squad.walking .ts-sq-leg-a { animation: tsSqLegA 0.44s ease-in-out infinite; }',
+      '.ts-we-squad.walking .ts-sq-leg-b { animation: tsSqLegB 0.44s ease-in-out infinite; }',
+      '.ts-we-squad.walking .ts-sq-banner { animation: tsSqBanner 0.55s ease-in-out infinite alternate; }',
+      '.ts-we-squad.walking .ts-sq-wpn { animation: tsSqWpnSwing 0.44s ease-in-out infinite alternate; }',
+      '.ts-we-squad.walking .ts-sq-sword { animation: tsSqSwordSwing 0.44s ease-in-out infinite alternate; }',
+      '.ts-we-squad.walking .ts-we-sq-shadow { animation: tsSqShadow 0.44s ease-in-out infinite; }',
+
+      /* Estado: coletando (Fase 2 em recurso) */
+      '.ts-we-squad.working .ts-sq-u1 { animation: tsSqWork 0.9s ease-in-out infinite; }',
+      '.ts-we-squad.working .ts-sq-u2 { animation: tsSqWork 0.78s ease-in-out infinite -0.22s; }',
+      '.ts-we-squad.working .ts-sq-u3 { animation: tsSqWork 0.85s ease-in-out infinite -0.45s; }',
+      '.ts-we-squad.working .ts-sq-wpn { animation: tsSqStrike 0.75s ease-in-out infinite; }',
+      '.ts-we-squad.working .ts-sq-sword { animation: tsSqStrike 0.82s ease-in-out infinite -0.3s; }',
+      '.ts-we-squad.working .ts-sq-banner { animation: tsSqBanner 1.1s ease-in-out infinite alternate; }',
+
+      /* Estado: combatendo (Fase 2 em incursão/monstro) */
+      '.ts-we-squad.fighting .ts-sq-u1 { animation: tsSqLunge 0.42s ease-in-out infinite; }',
+      '.ts-we-squad.fighting .ts-sq-u2 { animation: tsSqLunge 0.36s ease-in-out infinite -0.14s; }',
+      '.ts-we-squad.fighting .ts-sq-u3 { animation: tsSqLunge 0.34s ease-in-out infinite -0.24s; }',
+      '.ts-we-squad.fighting .ts-sq-wpn { animation: tsSqThrust 0.34s ease-in-out infinite; }',
+      '.ts-we-squad.fighting .ts-sq-sword { animation: tsSqSlash 0.32s ease-in-out infinite; }',
+      '.ts-we-squad.fighting .ts-sq-banner { animation: tsSqBanner 0.38s ease-in-out infinite alternate; }',
+
+      '@keyframes tsSqWalk {',
+      '  0%, 100% { transform: translate3d(0, 0, 0) rotate(5deg); }',
+      '  50%      { transform: translate3d(0, -2.8px, 0) rotate(9deg); }',
+      '}',
+      '@keyframes tsSqLegA {',
+      '  0%, 100% { transform: rotate(-18deg); }',
+      '  50%      { transform: rotate(22deg); }',
+      '}',
+      '@keyframes tsSqLegB {',
+      '  0%, 100% { transform: rotate(22deg); }',
+      '  50%      { transform: rotate(-18deg); }',
+      '}',
+      '@keyframes tsSqBanner {',
+      '  from { transform: rotate(-4deg) skewX(-2deg); }',
+      '  to   { transform: rotate(6deg) skewX(3deg); }',
+      '}',
+      '@keyframes tsSqWpnSwing {',
+      '  from { transform: rotate(-8deg); }',
+      '  to   { transform: rotate(8deg); }',
+      '}',
+      '@keyframes tsSqSwordSwing {',
+      '  from { transform: rotate(-10deg); }',
+      '  to   { transform: rotate(12deg); }',
+      '}',
+      '@keyframes tsSqShadow {',
+      '  0%, 100% { transform: translateX(-50%) scaleX(1); opacity: 0.92; }',
+      '  50%      { transform: translateX(-50%) scaleX(0.86); opacity: 0.68; }',
+      '}',
+      '@keyframes tsSqWork {',
+      '  0%, 100% { transform: translate3d(0, 0, 0) rotate(2deg); }',
+      '  45%      { transform: translate3d(1px, -1px, 0) rotate(11deg); }',
+      '}',
+      '@keyframes tsSqStrike {',
+      '  0%, 100% { transform: rotate(-18deg); }',
+      '  40%      { transform: rotate(28deg); }',
+      '}',
+      '@keyframes tsSqLunge {',
+      '  0%, 100% { transform: translate3d(0, 0, 0) rotate(4deg); }',
+      '  40%      { transform: translate3d(3.2px, -1.6px, 0) rotate(14deg); }',
+      '}',
+      '@keyframes tsSqThrust {',
+      '  0%, 100% { transform: translate3d(-1px, 0, 0) rotate(-6deg); }',
+      '  45%      { transform: translate3d(4px, -1px, 0) rotate(16deg); }',
+      '}',
+      '@keyframes tsSqSlash {',
+      '  0%, 100% { transform: rotate(-28deg); }',
+      '  45%      { transform: rotate(42deg); }',
+      '}',
+
+      /* Ícone de saque carregado na volta (fora do flip para nunca espelhar) */
+      '.ts-we-loot-carry {',
+      '  position: absolute; left: 50%; top: -15px; transform: translateX(-50%);',
+      '  padding: 1px 4px; border-radius: 999px; font-size: 10.5px; line-height: 1.1;',
+      '  background: rgba(20, 14, 6, 0.9); border: 1px solid #fde047;',
+      '  box-shadow: 0 0 9px rgba(250, 204, 21, 0.72);',
+      '  animation: tsWeLootBob 0.55s ease-in-out infinite alternate;',
+      '}',
+      '@keyframes tsWeLootBob {',
+      '  from { transform: translateX(-50%) translateY(0); }',
+      '  to   { transform: translateX(-50%) translateY(-3px); }',
+      '}',
+
+      /* Poeira atrás dos pés & efeitos de coleta/combate */
+      '.ts-we-dust {',
+      '  position: absolute; z-index: 6; width: 6px; height: 6px; border-radius: 50%;',
+      '  pointer-events: none; margin: -3px 0 0 -3px;',
+      '  background: radial-gradient(circle, rgba(235, 220, 190, 0.85) 0%, rgba(180, 160, 120, 0) 74%);',
+      '  will-change: transform, opacity;',
+      '}',
+      '.ts-we-act-fx {',
+      '  position: absolute; z-index: 8; pointer-events: none;',
+      '  transform: translate(-50%, -50%); font-size: 13px; line-height: 1;',
+      '  text-shadow: 0 1px 5px rgba(0, 0, 0, 0.85);',
+      '  will-change: transform, opacity;',
       '}',
       '.ts-we-fx-burst {',
-      '  position: absolute; z-index: 8; pointer-events: none;',
+      '  position: absolute; z-index: 9; pointer-events: none;',
       '  transform: translate(-50%, -50%); font-size: 24px;',
       '  animation: tsWeClash 0.75s cubic-bezier(0.16, 1, 0.3, 1) forwards;',
       '}',
@@ -484,7 +807,7 @@
       '  100% { opacity: 0; transform: translate(-50%, -84%) scale(0.92) rotate(0deg); }',
       '}',
       '.ts-we-spark {',
-      '  position: absolute; z-index: 8; width: 9px; height: 3px; border-radius: 999px;',
+      '  position: absolute; z-index: 9; width: 9px; height: 3px; border-radius: 999px;',
       '  pointer-events: none; margin: -1.5px 0 0 -4.5px;',
       '}',
       '#world-frame.ts-we-shake { animation: tsWeMapShake 0.22s ease-out; }',
@@ -504,8 +827,7 @@
       '  color: #f8e5a8; display: flex; flex-direction: column; gap: 5px;',
       '}',
       '.ts-we-strip-head {',
-      '  display: flex; align-items: center; justify-content: space-between; gap: 6px;',
-      '  flex-wrap: wrap;',
+      '  display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;',
       '}',
       '.ts-we-strip-meta { font-size: 10.5px; color: #cbd5e1; font-weight: 500; }',
       '.ts-we-strip-list { display: flex; flex-direction: column; gap: 4px; }',
@@ -514,11 +836,12 @@
       '  background: rgba(8, 12, 22, 0.65); border: 1px solid rgba(255, 255, 255, 0.08);',
       '  border-radius: 7px; padding: 4px 7px;',
       '}',
-      '.ts-we-strip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }',
-      '.ts-we-strip-track { flex: 1; height: 4px; border-radius: 999px; background: #0a0f19; overflow: hidden; min-width: 40px; }',
-      '.ts-we-strip-fill { height: 100%; background: linear-gradient(90deg, #16a34a, #86efac); transition: width 0.35s linear; }',
+      '.ts-we-strip-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 96px; }',
+      '.ts-we-strip-track { flex: 1; height: 4px; border-radius: 999px; background: #0a0f19; overflow: hidden; min-width: 36px; }',
+      '.ts-we-strip-fill { height: 100%; background: linear-gradient(90deg, #16a34a, #86efac); transition: width 0.25s linear; }',
       '.ts-we-strip-fill.raid { background: linear-gradient(90deg, #b91c1c, #fca5a5); }',
-      '.ts-we-strip-timer { font-variant-numeric: tabular-nums; color: #fde68a; font-weight: 700; min-width: 34px; text-align: right; }',
+      '.ts-we-strip-fill.outbound { background: linear-gradient(90deg, #ca8a04, #fef08a); }',
+      '.ts-we-strip-timer { font-variant-numeric: tabular-nums; color: #fde68a; font-weight: 700; white-space: nowrap; font-size: 10px; }',
 
       /* Botões e Modal Compacto */
       '.ts-we-btn {',
@@ -602,9 +925,17 @@
       '#' + TOAST_ID + '.show { opacity: 1; }',
       '#' + TOAST_ID + '.err { border-color: #ef4444; color: #fecaca; }',
       '#' + TOAST_ID + '.win { border-color: #4ade80; color: #bbf7d0; }',
+
       '@media (max-width: 375px) {',
       '  .ts-we-pill { padding: 2px 5px; font-size: 9px; gap: 2px; }',
       '  .ts-we-pbar { width: 38px; }',
+      '  .ts-we-squad { width: 42px; height: 29px; }',
+      '  .ts-we-sq-flip { width: 42px; height: 27px; }',
+      '}',
+      '@media (prefers-reduced-motion: reduce) {',
+      '  .ts-we-squad *, .ts-we-pin.ready .ts-we-pill, .ts-we-loot-carry, #world-frame.ts-we-shake {',
+      '    animation: none !important;',
+      '  }',
       '}'
     ].join('\n');
     (document.head || document.documentElement).appendChild(style);
@@ -652,6 +983,101 @@
     return null;
   }
 
+  function spawnDustPuff(xPct, yPct, dirX) {
+    if (!layerEl || dustCount >= MAX_DUST) return;
+    dustCount++;
+    const dot = document.createElement('span');
+    dot.className = 'ts-we-dust';
+    dot.style.left = (xPct - dirX * 2.2).toFixed(2) + '%';
+    dot.style.top = (yPct + 1.8).toFixed(2) + '%';
+    layerEl.appendChild(dot);
+
+    const driftX = -dirX * (8 + Math.random() * 8);
+    const driftY = -2 - Math.random() * 5;
+    if (typeof dot.animate === 'function') {
+      try {
+        const anim = dot.animate(
+          [
+            { transform: 'translate3d(0,0,0) scale(0.7)', opacity: 0.78 },
+            { transform: 'translate3d(' + driftX.toFixed(1) + 'px,' + driftY.toFixed(1) + 'px,0) scale(1.65)', opacity: 0 }
+          ],
+          { duration: 540, easing: 'ease-out', fill: 'forwards' }
+        );
+        anim.onfinish = () => { if (dot.parentNode) dot.parentNode.removeChild(dot); dustCount = Math.max(0, dustCount - 1); };
+        setTimeout(() => { if (dot.parentNode) { dot.parentNode.removeChild(dot); dustCount = Math.max(0, dustCount - 1); } }, 680);
+        return;
+      } catch (_) {}
+    }
+    setTimeout(() => { if (dot.parentNode) dot.parentNode.removeChild(dot); dustCount = Math.max(0, dustCount - 1); }, 520);
+  }
+
+  function spawnWorkOrFightPulse(m, xPct, yPct) {
+    if (!layerEl || actionFxCount >= MAX_ACTION_FX) return;
+    actionFxCount++;
+    const el = document.createElement('span');
+    el.className = 'ts-we-act-fx';
+    const isRaid = m.type === 'raid';
+    el.style.left = (xPct + (Math.random() * 5 - 2.5)).toFixed(2) + '%';
+    el.style.top = (yPct - 3).toFixed(2) + '%';
+    el.textContent = isRaid
+      ? (Math.random() < 0.5 ? '⚔️' : '💥')
+      : (Math.random() < 0.55 ? '⛏️' : '✨');
+    layerEl.appendChild(el);
+
+    if (isRaid) {
+      const pin = findByDataAttr(layerEl, 'data-we-spot', m.spotId);
+      if (pin && pin.classList) {
+        pin.classList.remove('hit');
+        if (typeof window.requestAnimationFrame === 'function') {
+          window.requestAnimationFrame(() => pin.classList.add('hit'));
+        }
+        setTimeout(() => { if (pin.classList) pin.classList.remove('hit'); }, 260);
+      }
+      // Pequenas faíscas vermelhas no alvo durante o duelo
+      const sparkColors = ['#ef4444', '#fb923c', '#fef08a'];
+      for (let i = 0; i < 4; i++) {
+        const sp = document.createElement('span');
+        sp.className = 'ts-we-spark';
+        sp.style.left = xPct + '%';
+        sp.style.top = yPct + '%';
+        sp.style.background = sparkColors[i % sparkColors.length];
+        layerEl.appendChild(sp);
+        const a = Math.random() * Math.PI * 2;
+        const d = 14 + Math.random() * 16;
+        const deg = (a * 180) / Math.PI;
+        if (typeof sp.animate === 'function') {
+          try {
+            sp.animate(
+              [
+                { transform: 'translate3d(0,0,0) rotate(' + deg.toFixed(1) + 'deg) scaleX(0.6)', opacity: 1 },
+                { transform: 'translate3d(' + (Math.cos(a) * d).toFixed(1) + 'px,' + (Math.sin(a) * d).toFixed(1) + 'px,0) rotate(' + deg.toFixed(1) + 'deg) scaleX(0.2)', opacity: 0 }
+              ],
+              { duration: 340, easing: 'ease-out', fill: 'forwards' }
+            );
+          } catch (_) {}
+        }
+        setTimeout(() => { if (sp.parentNode) sp.parentNode.removeChild(sp); }, 400);
+      }
+    }
+
+    if (typeof el.animate === 'function') {
+      try {
+        const anim = el.animate(
+          [
+            { transform: 'translate(-50%, -20%) scale(0.65)', opacity: 0 },
+            { transform: 'translate(-50%, -75%) scale(1.1)', opacity: 1, offset: 0.3 },
+            { transform: 'translate(-50%, -150%) scale(0.8)', opacity: 0 }
+          ],
+          { duration: 760, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+        );
+        anim.onfinish = () => { if (el.parentNode) el.parentNode.removeChild(el); actionFxCount = Math.max(0, actionFxCount - 1); };
+        setTimeout(() => { if (el.parentNode) { el.parentNode.removeChild(el); actionFxCount = Math.max(0, actionFxCount - 1); } }, 900);
+        return;
+      } catch (_) {}
+    }
+    setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); actionFxCount = Math.max(0, actionFxCount - 1); }, 780);
+  }
+
   function spawnMapCombatFx(xPct, yPct, iconChar, labelText) {
     const frame = document.getElementById('world-frame') || document.querySelector('.world-frame');
     if (!frame || !layerEl) return;
@@ -673,7 +1099,7 @@
     setTimeout(() => { if (clash.parentNode) clash.parentNode.removeChild(clash); }, 780);
 
     const colors = ['#fef08a', '#fb923c', '#f87171', '#ffffff'];
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
       const sp = document.createElement('span');
       sp.className = 'ts-we-spark';
       sp.style.left = xPct + '%';
@@ -681,8 +1107,8 @@
       sp.style.background = colors[i % colors.length];
       layerEl.appendChild(sp);
 
-      const angle = (Math.PI * 2 * i) / 8;
-      const dist = 24 + Math.random() * 24;
+      const angle = (Math.PI * 2 * i) / 10;
+      const dist = 26 + Math.random() * 24;
       const deg = (angle * 180) / Math.PI;
       if (typeof sp.animate === 'function') {
         try {
@@ -713,35 +1139,47 @@
     const keepMarches = [];
     for (let i = 0; i < state.marches.length; i++) {
       const m = state.marches[i];
-      if (m.type === 'raid' && now >= m.endsAt) {
+
+      // Resolve o combate uma única vez ao encerrar a Fase 2 (Ação no monstro) e inicia a Volta carregando baú
+      if (m.type === 'raid' && !m.resolved && now >= m.actionEndsAt) {
         changed = true;
+        m.resolved = true;
         const spot = getSpotById(m.spotId);
         const x = spot ? spot.x : m.toX;
         const y = spot ? spot.y : m.toY;
         const ratio = m.playerPower / Math.max(1, m.enemyPower);
         const won = ratio >= 0.85 || (ratio >= 0.6 && Math.random() < ratio * 0.85);
+        m.won = won;
 
         if (won) {
+          spawnMapCombatFx(x, y, '⚔️', '🏆 Vitória!');
+          if (spot) state.respawns[spot.id] = now + spot.respawnSec * 1000;
+          showToast('Vitória vs ' + (spot ? spot.short : 'alvo') + '! Pelotão voltando com o saque.', 'win');
+        } else {
+          spawnMapCombatFx(x, y, '🛡️', '🛡️ Recuada');
+          showToast('Derrota contra ' + (spot ? spot.short : 'alvo') + '. Recuando ao Castelo.', 'err');
+        }
+      }
+
+      // Quando o pelotão da incursão entra de volta no Castelo (fim da Fase 3), credita o saque e remove a marcha
+      if (m.type === 'raid' && m.resolved && now >= m.returnEndsAt) {
+        changed = true;
+        if (m.won) {
           addPendingLoot('gold', m.gold);
           addPendingLoot(m.bonusRes, m.bonusAmt);
           state.stats.raidsWon = safeInt(state.stats.raidsWon, 0, 0) + 1;
           const lootStr = formatLootSummary({ gold: m.gold, [m.bonusRes]: m.bonusAmt });
-          showToast('Vitória vs ' + (spot ? spot.short : 'alvo') + '! ' + lootStr, 'win');
-          spawnMapCombatFx(x, y, '⚔️', '🏆 Vitória!');
-          if (spot) {
-            state.respawns[spot.id] = now + spot.respawnSec * 1000;
-          }
-        } else {
-          showToast('Derrota contra ' + (spot ? spot.short : 'alvo') + '. Recrute mais tropas!', 'err');
-          spawnMapCombatFx(x, y, '🛡️', '🛡️ Recuada');
+          showToast('Pelotão retornou ao Castelo! ' + lootStr, 'win');
         }
-      } else {
-        keepMarches.push(m);
+        delete lastDustAt[m.id];
+        delete lastActionFxAt[m.id];
+        continue;
       }
+
+      keepMarches.push(m);
     }
     state.marches = keepMarches;
 
-    // Limpa cooldowns encerrados e repõe estoques de nós esgotados
     Object.keys(state.respawns).forEach((spotId) => {
       if (now >= state.respawns[spotId]) {
         changed = true;
@@ -771,7 +1209,7 @@
       return;
     }
     if (findMarchForSpot(spot.id)) {
-      showToast('Já há guardas marchando para este local.', 'err');
+      showToast('Já há um pelotão neste local.', 'err');
       return;
     }
     const avail = getAvailableGuards();
@@ -784,6 +1222,9 @@
     const yieldAmt = computeGatherYield(spot, count);
     const rawYield = Math.min(getSpotStock(spot), Math.round(yieldAmt / getLiveOpsMult('saque_dobro')));
     const now = Date.now();
+    const arriveAt = now + WALK_OUT_MS;
+    const actionEndsAt = arriveAt + spot.durationSec * 1000;
+    const returnEndsAt = actionEndsAt + WALK_BACK_MS;
 
     state.marches.push({
       id: 'g_' + now + '_' + (nextSeq++),
@@ -798,32 +1239,38 @@
       toX: spot.x,
       toY: spot.y,
       startedAt: now,
-      endsAt: now + spot.durationSec * 1000
+      arriveAt: arriveAt,
+      actionEndsAt: actionEndsAt,
+      returnEndsAt: returnEndsAt,
+      endsAt: returnEndsAt,
+      resolved: false,
+      won: null
     });
     saveState();
     closeModal();
     const meta = RES_LABELS[spot.res] || RES_LABELS.gold;
-    showToast(count + ' guardas enviados para ' + spot.short + ' (' + meta.icon + '+' + formatNum(yieldAmt) + ')', 'win');
+    showToast('Pelotão (' + count + 'g) marchando para ' + spot.short + ' (' + meta.icon + '+' + formatNum(yieldAmt) + ')', 'win');
     render();
+    ensureMotionLoop();
   }
 
   function collectGatherMarch(marchId) {
     const idx = state.marches.findIndex((m) => m.id === marchId);
     if (idx < 0) return;
     const m = state.marches[idx];
-    if (m.type !== 'gather' || Date.now() < m.endsAt) return;
+    if (m.type !== 'gather' || Date.now() < m.returnEndsAt) return;
 
     addPendingLoot(m.res, m.yieldAmount);
     state.stats.gathers = safeInt(state.stats.gathers, 0, 0) + 1;
     state.marches.splice(idx, 1);
+    delete lastDustAt[m.id];
+    delete lastActionFxAt[m.id];
 
     const spot = getSpotById(m.spotId);
     if (spot && spot.kind === 'resource') {
       const left = Math.max(0, getSpotStock(spot) - safeInt(m.rawYield || m.yieldAmount, 0, 0));
       state.spotStocks[spot.id] = left;
-      if (left <= 10) {
-        state.respawns[spot.id] = Date.now() + 20000;
-      }
+      if (left <= 10) state.respawns[spot.id] = Date.now() + 20000;
     }
     saveState();
 
@@ -860,6 +1307,10 @@
 
     const mult = getLiveOpsMult('saque_dobro');
     const now = Date.now();
+    const arriveAt = now + WALK_OUT_MS;
+    const actionEndsAt = arriveAt + RAID_ACTION_MS;
+    const returnEndsAt = actionEndsAt + WALK_BACK_MS;
+
     state.marches.push({
       id: 'r_' + now + '_' + (nextSeq++),
       type: 'raid',
@@ -874,12 +1325,18 @@
       toX: spot.x,
       toY: spot.y,
       startedAt: now,
-      endsAt: now + raidDurationMs(spot.x, spot.y)
+      arriveAt: arriveAt,
+      actionEndsAt: actionEndsAt,
+      returnEndsAt: returnEndsAt,
+      endsAt: returnEndsAt,
+      resolved: false,
+      won: null
     });
     saveState();
     closeModal();
-    showToast('Incursão lançada contra ' + spot.short + '!', 'win');
+    showToast('Pelotão marchando para atacar ' + spot.short + '!', 'win');
     render();
+    ensureMotionLoop();
   }
 
   function openSpotModal(spotId) {
@@ -887,7 +1344,7 @@
     if (!spot) return;
 
     const existing = findMarchForSpot(spot.id);
-    if (existing && existing.type === 'gather' && Date.now() >= existing.endsAt) {
+    if (existing && existing.type === 'gather' && Date.now() >= existing.returnEndsAt) {
       collectGatherMarch(existing.id);
       return;
     }
@@ -948,17 +1405,17 @@
           '</div>' +
           '<div class="ts-we-grid">' +
             '<div class="ts-we-stat">Estoque<strong>' + esc(meta.icon) + ' ' + formatNum(stock) + '</strong></div>' +
-            '<div class="ts-we-stat">Duração<strong>⏱ ' + formatDuration(spot.durationSec) + '</strong></div>' +
+            '<div class="ts-we-stat">Coleta<strong>⏱ ' + formatDuration(spot.durationSec) + '</strong></div>' +
             '<div class="ts-we-stat">Guardas livres<strong>' + formatNum(avail) + ' / ' + formatNum(getTotalTroops()) + '</strong></div>' +
             '<div class="ts-we-stat">Retorno<strong>' + esc(meta.icon) + ' +' + formatNum(est) + (mult > 1 ? ' (' + mult + 'x)' : '') + '</strong></div>' +
           '</div>';
 
       if (march) {
-        const rem = Math.max(0, (march.endsAt - now) / 1000);
-        if (rem <= 0) {
+        const info = getMarchMotion(march, now);
+        if (info.phase === 'ready') {
           html += '<button type="button" class="ts-we-btn green full" id="ts-we-mcol">Recolher ' + esc(meta.icon) + ' +' + formatNum(march.yieldAmount) + '</button>';
         } else {
-          html += '<div style="text-align:center;font-size:12px;color:#fde68a;padding:6px 0;">Coletando · restante <strong id="ts-we-mrem">' + formatDuration(rem) + '</strong></div>';
+          html += '<div style="text-align:center;font-size:12px;color:#fde68a;padding:6px 0;"><strong id="ts-we-mrem">' + esc(phaseLabel(march, info)) + '</strong></div>';
         }
       } else {
         html +=
@@ -1009,7 +1466,7 @@
       return;
     }
 
-    // Modal de Incursão (Bandidos / Forte Leste / Dragão)
+    // Modal de Incursão
     const pPower = getPlayerAttackPower();
     const mult = getLiveOpsMult('saque_dobro');
     const goldRwd = Math.round(spot.gold * mult);
@@ -1018,7 +1475,6 @@
     const ratio = pPower / Math.max(1, spot.power);
     const oddsCls = ratio >= 0.9 ? 'high' : (ratio >= 0.65 ? 'mid' : 'low');
     const oddsTxt = ratio >= 0.9 ? 'Vitória Alta' : (ratio >= 0.65 ? 'Equilibrada' : 'Arriscada');
-    const marchSec = (raidDurationMs(spot.x, spot.y) / 1000).toFixed(1).replace('.', ',');
 
     let html =
       '<div class="ts-we-card monster">' +
@@ -1028,7 +1484,7 @@
         '</div>' +
         '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">' +
           '<span class="ts-we-odds ' + oddsCls + '">' + oddsTxt + '</span>' +
-          '<span style="font-size:10.5px;color:#cbd5e1;">Marcha: ~' + marchSec + 's</span>' +
+          '<span style="font-size:10.5px;color:#cbd5e1;">Ida 3s · Duelo · Volta 3s</span>' +
         '</div>' +
         '<div class="ts-we-grid">' +
           '<div class="ts-we-stat">Poder inimigo<strong>⚔️ ' + formatNum(spot.power) + '</strong></div>' +
@@ -1038,7 +1494,8 @@
         '</div>';
 
     if (march) {
-      html += '<div style="text-align:center;font-size:12px;color:#fca5a5;padding:6px 0;">Marchando para combate · <strong id="ts-we-mrem">' + formatDuration((march.endsAt - now) / 1000) + '</strong></div>';
+      const info = getMarchMotion(march, now);
+      html += '<div style="text-align:center;font-size:12px;color:#fca5a5;padding:6px 0;"><strong id="ts-we-mrem">' + esc(phaseLabel(march, info)) + '</strong></div>';
     } else {
       html +=
         '<button type="button" class="ts-we-btn red full" id="ts-we-attack"' + (fullCap ? ' disabled' : '') + '>' +
@@ -1054,21 +1511,53 @@
     if (atk) atk.addEventListener('click', () => startRaid(spot.id));
   }
 
+  function squadClassForPhase(m, info) {
+    const mode = info.phase === 'acting'
+      ? (m.type === 'raid' ? 'fighting' : 'working')
+      : (info.phase === 'outbound' || info.phase === 'returning' ? 'walking' : '');
+    return 'ts-we-squad ' + (m.type === 'raid' ? 'raid' : 'gather') + (mode ? ' ' + mode : '');
+  }
+
+  function trailCoords(info) {
+    if (info.phase === 'outbound') {
+      return { x1: ORIGIN.x, y1: ORIGIN.y, x2: info.stand.x, y2: info.stand.y };
+    }
+    if (info.phase === 'returning') {
+      return { x1: ORIGIN.x, y1: ORIGIN.y, x2: info.x, y2: info.y };
+    }
+    return { x1: ORIGIN.x, y1: ORIGIN.y, x2: info.stand.x, y2: info.stand.y };
+  }
+
   function render() {
     if (!ensureFrameAndElements()) return;
     const now = Date.now();
 
     let svgLines = '';
-    let moversHtml = '';
+    let squadsHtml = '';
     for (let i = 0; i < state.marches.length; i++) {
       const m = state.marches[i];
-      const dur = Math.max(1000, m.endsAt - m.startedAt);
-      const frac = Math.max(0, Math.min(1, (now - m.startedAt) / dur));
-      const mx = ORIGIN.x + (m.toX - ORIGIN.x) * frac;
-      const my = ORIGIN.y + (m.toY - ORIGIN.y) * frac;
-      svgLines += '<line class="ts-we-line ' + (m.type === 'raid' ? 'raid' : '') + '" x1="' + ORIGIN.x + '" y1="' + ORIGIN.y + '" x2="' + m.toX + '" y2="' + m.toY + '" />';
-      moversHtml += '<div class="ts-we-mover ' + (m.type === 'raid' ? 'raid' : '') + '" data-we-mover="' + esc(m.id) + '" style="left:' + mx.toFixed(1) + '%;top:' + my.toFixed(1) + '%;">' +
-        (m.type === 'raid' ? '⚔️' : '🚶') + '</div>';
+      const info = getMarchMotion(m, now);
+      if (info.phase === 'ready') continue; // Pelotão já entrou de volta no Castelo!
+
+      const tc = trailCoords(info);
+      svgLines += '<line class="ts-we-trail ' + (m.type === 'raid' ? 'raid ' : '') + info.phase + '" data-we-trail="' + esc(m.id) + '" ' +
+        'x1="' + tc.x1.toFixed(1) + '" y1="' + tc.y1.toFixed(1) + '" x2="' + tc.x2.toFixed(1) + '" y2="' + tc.y2.toFixed(1) + '" />';
+
+      const carryIcon = m.type === 'raid'
+        ? '🧰'
+        : ((RES_LABELS[m.res] && RES_LABELS[m.res].icon) || '🧰');
+      const lootBadge = info.carrying
+        ? '<span class="ts-we-loot-carry" data-we-carry="' + esc(m.id) + '">' + esc(carryIcon) + '</span>'
+        : '';
+
+      squadsHtml +=
+        '<div class="' + squadClassForPhase(m, info) + '" data-we-squad="' + esc(m.id) + '" data-we-phase="' + info.phase + '" style="left:' + info.x.toFixed(2) + '%;top:' + info.y.toFixed(2) + '%;">' +
+          '<div class="ts-we-sq-shadow"></div>' +
+          '<div class="ts-we-sq-flip' + (info.dir < 0 ? ' left' : '') + '" data-we-flip="' + esc(m.id) + '">' +
+            SQUAD_SVG +
+          '</div>' +
+          lootBadge +
+        '</div>';
     }
 
     let pinsHtml = '';
@@ -1077,10 +1566,10 @@
       const march = findMarchForSpot(s.id);
       const respawnAt = getSpotRespawnAt(s.id);
       const onCd = !march && respawnAt > now;
-      const isReady = march && march.type === 'gather' && now >= march.endsAt;
+      const info = march ? getMarchMotion(march, now) : null;
+      const isReady = !!info && march.type === 'gather' && info.phase === 'ready';
       const isBusy = !!march && !isReady;
-      const remSec = march ? Math.max(0, (march.endsAt - now) / 1000) : (onCd ? Math.max(0, (respawnAt - now) / 1000) : 0);
-      const pct = march ? Math.max(0, Math.min(100, ((now - march.startedAt) / Math.max(1000, march.endsAt - march.startedAt)) * 100)) : 0;
+      const remSec = info ? info.remSec : (onCd ? Math.max(0, (respawnAt - now) / 1000) : 0);
 
       const cls = 'ts-we-pin ' + s.kind +
         (s.isBoss ? ' boss' : '') +
@@ -1098,7 +1587,7 @@
       }
 
       const barHtml = isBusy
-        ? '<div class="ts-we-pbar"><div class="ts-we-pfill ' + (march.type === 'raid' ? 'raid' : '') + '" data-we-pfill="' + esc(s.id) + '" style="width:' + pct.toFixed(1) + '%;"></div></div>'
+        ? '<div class="ts-we-pbar"><div class="ts-we-pfill ' + (march.type === 'raid' ? 'raid' : '') + '" data-we-pfill="' + esc(s.id) + '" style="width:' + info.progress.toFixed(1) + '%;"></div></div>'
         : '';
 
       pinsHtml +=
@@ -1112,7 +1601,7 @@
       '<svg class="ts-we-svg" viewBox="0 0 100 100" preserveAspectRatio="none">' + svgLines + '</svg>' +
       '<div class="ts-we-origin" aria-hidden="true"></div>' +
       pinsHtml +
-      moversHtml;
+      squadsHtml;
 
     layerEl.querySelectorAll('[data-we-spot]').forEach((btn) => {
       btn.addEventListener('click', () => openSpotModal(btn.getAttribute('data-we-spot')));
@@ -1125,19 +1614,18 @@
       listHtml = '<div class="ts-we-strip-list">';
       for (let i = 0; i < state.marches.length; i++) {
         const m = state.marches[i];
-        const dur = Math.max(1000, m.endsAt - m.startedAt);
-        const remSec = Math.max(0, (m.endsAt - now) / 1000);
-        const pct = Math.max(0, Math.min(100, ((now - m.startedAt) / dur) * 100));
-        const isReady = m.type === 'gather' && remSec <= 0;
+        const info = getMarchMotion(m, now);
+        const isReady = m.type === 'gather' && info.phase === 'ready';
+        const fillCls = m.type === 'raid' ? 'raid' : (info.phase === 'outbound' ? 'outbound' : '');
 
         listHtml +=
           '<div class="ts-we-strip-row">' +
             '<span>' + esc(m.icon) + '</span>' +
             '<span class="ts-we-strip-name">' + esc(m.spotName) + '</span>' +
-            '<div class="ts-we-strip-track"><div class="ts-we-strip-fill ' + (m.type === 'raid' ? 'raid' : '') + '" data-we-sfill="' + esc(m.id) + '" style="width:' + pct.toFixed(1) + '%;"></div></div>' +
+            '<div class="ts-we-strip-track"><div class="ts-we-strip-fill ' + fillCls + '" data-we-sfill="' + esc(m.id) + '" style="width:' + info.progress.toFixed(1) + '%;"></div></div>' +
             (isReady
               ? '<button type="button" class="ts-we-btn green xs" data-we-collect="' + esc(m.id) + '">Recolher</button>'
-              : '<span class="ts-we-strip-timer" data-we-stimer="' + esc(m.id) + '">' + formatDuration(remSec) + '</span>') +
+              : '<span class="ts-we-strip-timer" data-we-stimer="' + esc(m.id) + '">' + esc(phaseLabel(m, info)) + '</span>') +
           '</div>';
       }
       listHtml += '</div>';
@@ -1168,55 +1656,78 @@
     });
   }
 
-  function updateTimersInPlace() {
-    if (!layerEl || !layerEl.isConnected || !stripEl || !stripEl.isConnected) return;
+  function updateMotionFrame() {
+    if (!layerEl || !layerEl.isConnected || !stripEl || !stripEl.isConnected) return false;
     const now = Date.now();
     let needsFullRender = false;
+    let hasWalking = false;
 
     for (let i = 0; i < state.marches.length; i++) {
       const m = state.marches[i];
-      const dur = Math.max(1000, m.endsAt - m.startedAt);
-      const remSec = Math.max(0, (m.endsAt - now) / 1000);
-      const pct = Math.max(0, Math.min(100, ((now - m.startedAt) / dur) * 100));
+      const info = getMarchMotion(m, now);
 
-      if (m.type === 'raid' && remSec <= 0) {
+      if (m.type === 'raid' && ((!m.resolved && now >= m.actionEndsAt) || now >= m.returnEndsAt)) {
         needsFullRender = true;
         break;
       }
 
-      if (m.type === 'gather' && remSec <= 0) {
-        const lbl = findByDataAttr(layerEl, 'data-we-plbl', m.spotId);
-        if (lbl && lbl.textContent !== 'Recolher') {
-          needsFullRender = true;
-          break;
+      const sq = findByDataAttr(layerEl, 'data-we-squad', m.id);
+      if (sq && sq.getAttribute('data-we-phase') !== info.phase) {
+        needsFullRender = true;
+        break;
+      }
+      if (!sq && info.phase !== 'ready') {
+        needsFullRender = true;
+        break;
+      }
+
+      if (info.phase === 'outbound' || info.phase === 'returning') {
+        hasWalking = true;
+        if (now - (lastDustAt[m.id] || 0) >= DUST_INTERVAL_MS) {
+          lastDustAt[m.id] = now;
+          spawnDustPuff(info.x, info.y, info.dir);
+        }
+      } else if (info.phase === 'acting') {
+        const interval = m.type === 'raid' ? FIGHT_FX_INTERVAL_MS : WORK_FX_INTERVAL_MS;
+        if (now - (lastActionFxAt[m.id] || 0) >= interval) {
+          lastActionFxAt[m.id] = now;
+          spawnWorkOrFightPulse(m, m.toX, m.toY);
         }
       }
 
+      if (sq) {
+        sq.style.left = info.x.toFixed(2) + '%';
+        sq.style.top = info.y.toFixed(2) + '%';
+        const fl = findByDataAttr(sq, 'data-we-flip', m.id);
+        if (fl && fl.classList) {
+          fl.classList.toggle('left', info.dir < 0);
+        }
+      }
+
+      const tr = findByDataAttr(layerEl, 'data-we-trail', m.id);
+      if (tr) {
+        const tc = trailCoords(info);
+        tr.setAttribute('x2', tc.x2.toFixed(1));
+        tr.setAttribute('y2', tc.y2.toFixed(1));
+      }
+
       const pl = findByDataAttr(layerEl, 'data-we-plbl', m.spotId);
-      if (pl && remSec > 0) pl.textContent = formatDuration(remSec);
+      if (pl && info.phase !== 'ready') pl.textContent = formatDuration(info.remSec);
       const pf = findByDataAttr(layerEl, 'data-we-pfill', m.spotId);
-      if (pf) pf.style.width = pct.toFixed(1) + '%';
+      if (pf) pf.style.width = info.progress.toFixed(1) + '%';
 
       const st = findByDataAttr(stripEl, 'data-we-stimer', m.id);
-      if (st) st.textContent = formatDuration(remSec);
+      if (st) st.textContent = phaseLabel(m, info);
       const sf = findByDataAttr(stripEl, 'data-we-sfill', m.id);
-      if (sf) sf.style.width = pct.toFixed(1) + '%';
-
-      const mv = findByDataAttr(layerEl, 'data-we-mover', m.id);
-      if (mv) {
-        const frac = pct / 100;
-        mv.style.left = (ORIGIN.x + (m.toX - ORIGIN.x) * frac).toFixed(1) + '%';
-        mv.style.top = (ORIGIN.y + (m.toY - ORIGIN.y) * frac).toFixed(1) + '%';
-      }
+      if (sf) sf.style.width = info.progress.toFixed(1) + '%';
 
       if (overlayEl && overlayEl.style.display === 'flex' && activeSpotId === m.spotId) {
         const rm = overlayEl.querySelector('#ts-we-mrem');
-        if (rm) rm.textContent = formatDuration(remSec);
-        if (remSec <= 0 && m.type === 'gather') renderModal();
+        if (rm) rm.textContent = phaseLabel(m, info);
+        if (info.phase === 'ready' && m.type === 'gather') renderModal();
       }
     }
 
-    // Atualiza cooldowns de respawn de pins derrotados/esgotados
     Object.keys(state.respawns).forEach((spotId) => {
       if (now >= state.respawns[spotId]) {
         needsFullRender = true;
@@ -1229,7 +1740,13 @@
     if (needsFullRender) {
       processRaidsAndRespawns();
       render();
+      return state.marches.some((m) => {
+        const ph = getMarchMotion(m, Date.now()).phase;
+        return ph === 'outbound' || ph === 'returning';
+      });
     }
+
+    return hasWalking;
   }
 
   function isWorldTabActive() {
@@ -1237,11 +1754,35 @@
     return !!(t && t.classList.contains('active'));
   }
 
+  function stopMotionLoop() {
+    if (rafId !== null && typeof window.cancelAnimationFrame === 'function') {
+      window.cancelAnimationFrame(rafId);
+    }
+    rafId = null;
+  }
+
+  function ensureMotionLoop() {
+    if (rafId !== null || typeof window.requestAnimationFrame !== 'function') return;
+    if (document.hidden || !isWorldTabActive()) return;
+    const step = () => {
+      rafId = null;
+      if (document.hidden || !isWorldTabActive()) return;
+      const keepGoing = updateMotionFrame();
+      if (keepGoing) {
+        rafId = window.requestAnimationFrame(step);
+      }
+    };
+    rafId = window.requestAnimationFrame(step);
+  }
+
   function tick() {
     processRaidsAndRespawns();
     if (!document.hidden && isWorldTabActive()) {
       ensureFrameAndElements();
-      updateTimersInPlace();
+      const walking = updateMotionFrame();
+      if (walking) ensureMotionLoop();
+    } else {
+      stopMotionLoop();
     }
   }
 
@@ -1249,6 +1790,7 @@
     ensureFrameAndElements();
     processRaidsAndRespawns();
     render();
+    ensureMotionLoop();
   }
 
   function init() {
@@ -1268,6 +1810,7 @@
     if (worldTab && typeof MutationObserver === 'function') {
       tabObserver = new MutationObserver(() => {
         if (worldTab.classList.contains('active')) handleWorldOpen();
+        else stopMotionLoop();
       });
       tabObserver.observe(worldTab, { attributes: true, attributeFilter: ['class'] });
     }
@@ -1283,6 +1826,11 @@
       if (e.key === 'Escape' && overlayEl && overlayEl.style.display === 'flex') closeModal();
     });
 
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) stopMotionLoop();
+      else if (isWorldTabActive()) handleWorldOpen();
+    });
+
     if (shouldReopen) {
       setTimeout(() => {
         const nav = document.querySelector('.nav-btn[data-tab="world"]');
@@ -1294,11 +1842,11 @@
     }
 
     clearInterval(tickTimer);
-    tickTimer = setInterval(tick, 400);
+    tickTimer = setInterval(tick, 380);
   }
 
   window.TDS_WORLD_EXP = {
-    __v2: true,
+    __v3: true,
     open: handleWorldOpen,
     getState: () => state,
     closeModal: closeModal,

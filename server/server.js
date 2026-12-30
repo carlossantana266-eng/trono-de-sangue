@@ -3537,37 +3537,40 @@ const server = http.createServer(async (req, res) => {
       const user = await store.getUser(authUser);
       if (!user) return sendJson(res, 404, { error: 'Conta não encontrada.' });
 
+      const now = Date.now();
+      const active = await store.findActiveRoninOrder({ username: authUser, walletAddress, packageId: itemId, now });
+      if (active) {
+        return sendJson(res, 200, {
+          ok: true, reused: true, reference_id: active.referenceId, refId: active.referenceId,
+          provider: 'ronin', channel: 'web', itemId, label: item.label, gold: item.gold, vip: !!item.vip,
+          chainId: active.chainId || RONIN_CHAIN_ID, chainHex: RONIN_CHAIN_HEX,
+          treasuryAddress: active.treasuryAddress || RONIN_TREASURY_ADDRESS, walletAddress,
+          expectedWei: active.expectedWei || item.priceWei, txHash: active.txHash || '',
+          confirmations: active.confirmations || 0, minConfirmations: RONIN_MIN_CONFIRMATIONS,
+          expiresAt: active.expiresAt, status: active.status || 'PENDING', explorerTxBase: RONIN_EXPLORER_TX_BASE
+        });
+      }
+      let createdBlock = null;
+      try {
+        const blockHex = await roninRpcCall('eth_blockNumber', []);
+        const parsedBlock = parseWeiBigInt(blockHex);
+        if (parsedBlock !== null && parsedBlock <= BigInt(Number.MAX_SAFE_INTEGER)) createdBlock = Number(parsedBlock);
+      } catch (_) { /* fallback seguro: scanner usa janela curta desde latest */ }
       const refId = 'RON-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex');
       const expiresAt = Date.now() + RONIN_ORDER_TTL_MS;
       const ord = await store.createRoninOrder({
-        refId,
-        username: authUser,
-        packageId: itemId,
-        chainId: RONIN_CHAIN_ID,
-        walletAddress,
-        expectedWei: item.priceWei,
-        expiresAt
+        refId, username: authUser, packageId: itemId, chainId: RONIN_CHAIN_ID,
+        walletAddress, expectedWei: item.priceWei, expiresAt,
+        treasuryAddress: RONIN_TREASURY_ADDRESS, createdBlock
       });
 
       return sendJson(res, 200, {
-        ok: true,
-        reference_id: refId,
-        refId,
-        provider: 'ronin',
-        channel: 'web',
-        itemId,
-        label: item.label,
-        gold: item.gold,
-        vip: !!item.vip,
-        chainId: RONIN_CHAIN_ID,
-        chainHex: RONIN_CHAIN_HEX,
-        treasuryAddress: RONIN_TREASURY_ADDRESS,
-        walletAddress,
-        expectedWei: item.priceWei,
-        minConfirmations: RONIN_MIN_CONFIRMATIONS,
-        expiresAt: ord.expiresAt || expiresAt,
-        status: 'PENDING',
-        explorerTxBase: RONIN_EXPLORER_TX_BASE
+        ok: true, reference_id: ord.referenceId || refId, refId: ord.referenceId || refId,
+        provider: 'ronin', channel: 'web', itemId, label: item.label, gold: item.gold, vip: !!item.vip,
+        chainId: RONIN_CHAIN_ID, chainHex: RONIN_CHAIN_HEX,
+        treasuryAddress: RONIN_TREASURY_ADDRESS, walletAddress, expectedWei: item.priceWei,
+        minConfirmations: RONIN_MIN_CONFIRMATIONS, expiresAt: ord.expiresAt || expiresAt,
+        status: ord.status || 'PENDING', explorerTxBase: RONIN_EXPLORER_TX_BASE
       });
     }
 
@@ -3707,22 +3710,34 @@ const server = http.createServer(async (req, res) => {
       let currentConfs = Number(ord.confirmations || 0);
       let paid = String(currentStatus).toUpperCase() === 'PAID';
 
-      // Revalida automaticamente caso esteja aguardando confirmações
-      if (!paid && ord.txHash && String(currentStatus).toLowerCase() === 'confirming' && PAYMENTS_RONIN_ENABLED && isRoninReady()) {
+      let scanPending = false;
+      let autoScan = null;
+      if (!paid && ['PENDING', 'CONFIRMING'].includes(String(currentStatus).toUpperCase()) && String(ord.channel || '').toLowerCase() === 'web' && PAYMENTS_RONIN_ENABLED && isRoninReady()) {
+        try {
+          autoScan = await scanRoninOrderForPayment(ord);
+          scanPending = !!autoScan.scanPending;
+          if (autoScan.paid) {
+            currentStatus = 'PAID'; paid = true;
+            currentConfs = Number(autoScan.confirmations || RONIN_MIN_CONFIRMATIONS);
+          } else if (autoScan.confirming) {
+            currentStatus = 'CONFIRMING';
+            currentConfs = Number(autoScan.confirmations || 0);
+          } else if (autoScan.expired) currentStatus = 'EXPIRED';
+        } catch (_) { /* status remains available despite public RPC errors */ }
+      }
+      // Existing hash-based confirmation fallback is preserved for orders with submitted txHash.
+      if (!paid && ord.txHash && String(currentStatus).toUpperCase() === 'CONFIRMING' && PAYMENTS_RONIN_ENABLED && isRoninReady()) {
         try {
           const check = await verifyRoninTxOnChain(ord.txHash, ord);
           if (check.ok) {
-            currentConfs = check.confirmations;
-            if (check.confirming) {
-              await store.updateRoninOrder(refId, { confirmations: currentConfs }).catch(() => {});
-            } else {
+            currentConfs = Number(check.confirmations || 0);
+            if (!check.confirming) {
               const done = await store.completeOrder(refId, item.gold, !!item.vip);
               if (done.status === 'ok' || done.status === 'duplicate') {
-                currentStatus = 'PAID';
-                paid = true;
+                currentStatus = 'PAID'; paid = true;
                 await store.updateRoninOrder(refId, { status: 'PAID', confirmations: currentConfs, paid_at: Date.now() }).catch(() => {});
               }
-            }
+            } else await store.updateRoninOrder(refId, { confirmations: currentConfs }).catch(() => {});
           }
         } catch (_) {}
       }
@@ -3742,7 +3757,9 @@ const server = http.createServer(async (req, res) => {
         minConfirmations: RONIN_MIN_CONFIRMATIONS,
         explorerUrl: ord.txHash ? (RONIN_EXPLORER_TX_BASE + ord.txHash) : '',
         expectedWei: ord.expectedWei || item.priceWei,
-        treasuryAddress: RONIN_TREASURY_ADDRESS,
+        treasuryAddress: ord.treasuryAddress || RONIN_TREASURY_ADDRESS,
+        scanPending,
+        autoScan: autoScan ? { scanned: !!autoScan.scanned, found: !!autoScan.found, cooldown: !!autoScan.cooldown, nextCheckAt: autoScan.nextCheckAt || null, lastScannedBlock: autoScan.lastScannedBlock || null, latestBlock: autoScan.latestBlock || null } : null,
         package: { itemId: ord.packageId, label: item.label, gold: item.gold, vip: !!item.vip }
       };
       if (paid) {

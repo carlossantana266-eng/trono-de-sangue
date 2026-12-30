@@ -15,7 +15,6 @@ on:
       - 'citadel-systems.js'
       - 'sw.js'
       - 'tests/citadel-mobile-browser.mjs'
-      - 'tests/citadel-mobile-console.log'
       - 'tests/citadel-quickdock-smoke.mjs'
       - 'package.json'
       - '.github/workflows/check-server.yml'

@@ -30,6 +30,8 @@ try {
   await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, route => route.fulfill({status:200, contentType:'text/css', body:''}));
   await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
   const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Debugger.enable');
   // Simula WebViews Android mais antigos, nos quais structuredClone pode não existir.
   await context.addInitScript(() => { try { delete window.structuredClone; } catch (_) {} });
   log.push('COMPATIBILITY: structuredClone disabled to simulate older mobile WebView');
@@ -42,7 +44,17 @@ try {
 
   await page.goto(origin+'/', {waitUntil:'commit', timeout:10000});
   try { await page.waitForLoadState('domcontentloaded', {timeout:12000}); }
-  catch (err) { log.push('DOM_CONTENTLOADED_TIMEOUT: '+err.message); log.push('DIAGNOSTIC_LAST_SCRIPT_REQUESTS: '+log.filter(s=>s.startsWith('SCRIPT_REQUEST:')||s.startsWith('SCRIPT_RESPONSE_')).slice(-30).join(' || ')); throw err; }
+  catch (err) {
+    log.push('DOM_CONTENTLOADED_TIMEOUT: '+err.message);
+    log.push('DIAGNOSTIC_LAST_SCRIPT_REQUESTS: '+log.filter(s=>s.startsWith('SCRIPT_REQUEST:')||s.startsWith('SCRIPT_RESPONSE_')).slice(-30).join(' || '));
+    try {
+      const paused = new Promise(resolve => cdp.once('Debugger.paused', resolve));
+      await cdp.send('Debugger.pause');
+      const event = await paused;
+      log.push('DEBUGGER_PAUSED_CALLFRAMES: '+event.callFrames.slice(0,18).map(f=>((f.functionName||'<anonymous>')+'@'+f.url+':'+f.location.lineNumber+':'+f.location.columnNumber)).join(' <- '));
+    } catch (debugErr) { log.push('DEBUGGER_PAUSE_FAILED: '+debugErr.message); }
+    throw err;
+  }
   await page.evaluate(() => {
     const seeded = {
       resources:{food:1234,wood:987,stone:654,iron:321,gold:222},

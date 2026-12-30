@@ -24,6 +24,7 @@ const TX_WRONG_FROM = '0x' + 'ff'.repeat(32);
 const TX_REVERTED = '0x' + '99'.repeat(32);
 const TX_PRECREATED = '0x' + '88'.repeat(32);
 const TX_AUTO = '0x' + 'ee'.repeat(32);
+const TX_CONCURRENT = '0x' + '77'.repeat(32);
 
 let mockChainHex = '0x31769'; // 202601 (Saigon L2)
 let mockLatestBlockHex = '0x2b6b000'; // ~45,527,040+
@@ -37,7 +38,8 @@ const mockTxs = {
   [TX_WRONG_FROM]: { from: OTHER, to: TREASURY, value: '0x16345785d8a0000' },
   [TX_REVERTED]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' },
   [TX_PRECREATED]: { from: OTHER, to: TREASURY, value: '0x16345785d8a0000' },
-  [TX_AUTO]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' }
+  [TX_AUTO]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' },
+  [TX_CONCURRENT]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' }
 };
 
 const mockReceipts = {
@@ -48,7 +50,8 @@ const mockReceipts = {
   [TX_WRONG_FROM]: { status: '0x1', blockNumber: '0x2b6affe' },
   [TX_REVERTED]: { status: '0x0', blockNumber: '0x2b6affe' },
   [TX_PRECREATED]: { status: '0x1', blockNumber: '0x2b6affe' },
-  [TX_AUTO]: { status: '0x1', blockNumber: '0x2b6affe' }
+  [TX_AUTO]: { status: '0x1', blockNumber: '0x2b6affe' },
+  [TX_CONCURRENT]: { status: '0x1', blockNumber: '0x2b6affe' }
 };
 
 function startMockRpc() {
@@ -252,6 +255,21 @@ async function main() {
     assert.equal(autoFinal.data.txHash, TX_AUTO);
     assert.equal(autoFinal.data.user.gold, goldBeforeAuto + 1000);
     console.log('PASS: auto-detected transfer credits once under simultaneous status checks');
+
+    // Two concurrent manual verification requests for the same order/hash must credit once.
+    const concurrentOrder = await api(baseUrl, 'POST', '/api/payments/ronin/create', token, {
+      itemId: 'ron_1000', walletAddress: BUYER, channel: 'web'
+    });
+    assert.equal(concurrentOrder.status, 200);
+    const goldBeforeConcurrent = (await api(baseUrl, 'GET', '/api/state', token)).data.user.gold;
+    const concurrentChecks = await Promise.all([
+      api(baseUrl, 'POST', '/api/payments/ronin/verify', token, { refId: concurrentOrder.data.refId, txHash: TX_CONCURRENT }),
+      api(baseUrl, 'POST', '/api/payments/ronin/verify', token, { refId: concurrentOrder.data.refId, txHash: TX_CONCURRENT })
+    ]);
+    assert.ok(concurrentChecks.every(x => x.status === 200 && x.data.paid === true), 'parallel verification should be successful and idempotent');
+    const afterConcurrent = (await api(baseUrl, 'GET', '/api/state', token)).data.user.gold;
+    assert.equal(afterConcurrent, goldBeforeConcurrent + 1000);
+    console.log('PASS: concurrent txHash verifications credit gold exactly once');
 
     // A transfer mined more than 30 seconds before order creation is rejected.
     const oldBlockTime = mockBlockTimestampSeconds;

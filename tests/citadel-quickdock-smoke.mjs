@@ -41,7 +41,7 @@ assert.match(extras, /function adoptDockButtons\(\)[\s\S]*?if \(document\.body &
 assert.match(game, /function cloneDefaultState\(\)[\s\S]*?JSON\.parse\(JSON\.stringify\(DEFAULT_STATE\)\)/);
 assert.ok(game.includes('...cloneDefaultState(),'));
 assert.match(game, /Math\.max\(38, Math\.round\(fx\.h \* 0\.105\)\)/);
-assert.match(game, /Rota curta no corredor central livre/);
+assert.match(game, /Rota curta no corredor central livre/);\nassert.match(game, /function drawCitadelGuard2D/);\nassert.match(game, /guards:\\s*\\[/);\nassert.match(game, /TDS_CITADEL_PATROL_DEBUG/);
 assert.match(game, /function drawCitadelGuard2D/);
 assert.match(game, /guards:\\s*\\[/);
 assert.match(game, /TDS_CITADEL_PATROL_DEBUG/);

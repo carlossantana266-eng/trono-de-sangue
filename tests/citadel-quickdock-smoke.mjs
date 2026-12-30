@@ -10,8 +10,10 @@ const hud = fs.readFileSync('ui-hud-layout.js', 'utf8');
 const dock = fs.readFileSync('citadel-quick-dock.js', 'utf8');
 const sw = fs.readFileSync('sw.js', 'utf8');
 
-assert.match(html, /citadel-quick-dock\.js\?v=3/);
+assert.match(html, /citadel-quick-dock\.js\?v=4/);
 assert.match(html, /extras\.js\?v=8/);
+assert.match(html, /style\.css\?v=21/);
+assert.match(html, /game\.js\?v=24/);
 assert.doesNotMatch(html, /class="quick-actions"[\s\S]*?data-collect="(?:food|wood|stone|iron)"/);
 assert.match(dock, /🌾 Colher tudo[\s\S]*?Fila ativa|🌾 Colher tudo/);
 assert.match(dock, /ts-cqd-queue/);
@@ -26,6 +28,8 @@ assert.deepEqual(
 );
 
 assert.match(css, /#ts-cqd-row\s*\{[\s\S]*?display:\s*flex/);
+assert.match(css, /#ts-citadel-quickdock\s*\{[\s\S]*?flex-direction:\s*row/);
+assert.match(css, /#ts-cqd-panel\s*\{\s*flex:\s*1 1 auto/);
 assert.ok(css.includes('#ts-citadel-quickdock { display: none; }'));
 assert.match(css, /#ts-citadel-quickdock\s*\{[\s\S]*?display:\s*none;/);
 assert.ok(css.includes('body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !important; }'));

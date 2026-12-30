@@ -153,7 +153,8 @@ async function roninRpcCall(method, params) {
       id: roninRpcSeq++,
       method,
       params: Array.isArray(params) ? params : []
-    })
+    }),
+    signal: AbortSignal.timeout(RONIN_AUTO_SCAN_TIMEOUT_MS)
   });
   if (!resp.ok) {
     throw new Error('RPC Ronin respondeu HTTP ' + resp.status);
@@ -298,9 +299,9 @@ async function scanRoninOrderForPayment(ord) {
   for (let blockNo = start; blockNo <= end; blockNo++) {
     if (Date.now() >= deadline) break;
     const block = await roninRpcCall('eth_getBlockByNumber', ['0x' + blockNo.toString(16), true]);
-    scannedTo = blockNo;
     const txs = block && Array.isArray(block.transactions) ? block.transactions : [];
     for (const tx of txs) {
+      if (Date.now() >= deadline) { scannedTo = blockNo - 1n; break; }
       if (!tx || typeof tx !== 'object' || !tx.hash) continue;
       if (String(tx.from || '').toLowerCase() !== expectedFrom || String(tx.to || '').toLowerCase() !== expectedTo) continue;
       const value = parseWeiBigInt(tx.value);
@@ -320,8 +321,10 @@ async function scanRoninOrderForPayment(ord) {
         return { scanned: true, found: true, creditError: done.status, txHash, lastScannedBlock: scannedTo.toString(), latestBlock: latest.toString(), scanPending: scannedTo < latest };
       }
       await store.updateRoninOrder(refId, { status: 'PAID', tx_hash: txHash, confirmations: Number(check.confirmations || RONIN_MIN_CONFIRMATIONS), paid_at: Date.now(), last_scanned_block: scannedTo.toString() });
-      return { scanned: true, found: true, paid: true, alreadyPaid: done.status === 'duplicate', txHash, confirmations: Number(check.confirmations || RONIN_MIN_CONFIRMATIONS), lastScannedBlock: scannedTo.toString(), latestBlock: latest.toString(), scanPending: scannedTo < latest };
+      return { scanned: true, found: true, paid: true, alreadyPaid: done.status === 'duplicate', txHash, confirmations: Number(check.confirmations || RONIN_MIN_CONFIRMATIONS), lastScannedBlock: blockNo.toString(), latestBlock: latest.toString(), scanPending: blockNo < latest };
     }
+    if (scannedTo < blockNo) break; // deadline reached mid-block; leave cursor before it to avoid skipping txs
+    scannedTo = blockNo;
   }
 
   if (scannedTo >= start) await store.updateRoninOrder(refId, { last_scanned_block: scannedTo.toString() });

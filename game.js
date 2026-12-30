@@ -2654,9 +2654,9 @@
     state.resources.iron += (((state.levels.mina * 14) * mult) + (terrBonus.iron || 0)) / 60;
     state.resources.gold += (((state.levels.moeda * 6) * mult) + (terrBonus.gold || 0)) / 60;
 
-    // Retaliação periódica a cada 45s em territórios dominados sem guarnição suficiente
+    // Retaliação periódica de 45s desativada para não drenar guarnição e Poder em idle
     warTickSec += 1;
-    if (warTickSec >= 45) {
+    if (false && warTickSec >= 45) {
       warTickSec = 0;
       let retaliated = false;
       TERRITORIES.forEach((t) => {

@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+
+const html = fs.readFileSync('index.html', 'utf8');
+const css = fs.readFileSync('style.css', 'utf8');
+const game = fs.readFileSync('game.js', 'utf8');
+const guards = fs.readFileSync('citadel-3d.js', 'utf8');
+const hud = fs.readFileSync('ui-hud-layout.js', 'utf8');
+const dock = fs.readFileSync('citadel-quick-dock.js', 'utf8');
+
+assert.match(html, /citadel-quick-dock\.js\?v=1/);
+assert.doesNotMatch(html, /class="quick-actions"[\s\S]*?data-collect="(?:food|wood|stone|iron)"/);
+assert.match(dock, /🌾 Colher tudo[\s\S]*?Fila ativa|🌾 Colher tudo/);
+assert.match(dock, /ts-cqd-queue/);
+assert.match(dock, /openBuildSpeedups/);
+assert.match(dock, /openRecruitment/);
+assert.deepEqual(
+  ['ts-cr-btn', 'ts-rx-btn', 'ts-extras-dock', 'ts-sv-btn'].filter((id) => dock.includes(id)).length,
+  4
+);
+
+assert.match(css, /#ts-cqd-row\s*\{[\s\S]*?display:\s*flex/);
+assert.match(css, /flex-direction:\s*row/);
+assert.match(css, /overflow-x:\s*auto/);
+assert.match(css, /white-space:\s*nowrap/);
+assert.match(css, /-webkit-overflow-scrolling:\s*touch/);
+assert.match(css, /#ts-cqd-panel\s*\{[\s\S]*?max-height:\s*0/);
+assert.match(css, /bottom:\s*calc\(var\(--ts-nav-h/);
+assert.match(css, /prefers-reduced-motion:\s*reduce/);
+
+assert.match(game, /Math\.max\(38, Math\.round\(fx\.h \* 0\.105\)\)/);
+assert.match(game, /Rota curta no corredor central livre/);
+assert.match(game, /if \(document\.hidden\)/);
+assert.match(game, /prefers-reduced-motion/);
+assert.match(game, /p\.dir = dx >= 0 \? 1 : -1/);
+
+assert.match(guards, /soldier\.scale\.setScalar\(0\.84\)/);
+assert.match(guards, /isDecorativeGuard = true/);
+assert.match(guards, /if \(decorativeGuard\) continue/);
+assert.match(guards, /targetX: x1/);
+assert.match(guards, /gr\.pause = 0\.55 \+ Math\.random\(\) \* 1\.2/);
+assert.match(guards, /prefers-reduced-motion/);
+assert.match(guards, /!document\.hidden/);
+
+assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
+console.log('ALL_CITADEL_QUICKDOCK_SMOKE_TESTS_PASSED');

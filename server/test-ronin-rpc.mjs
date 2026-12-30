@@ -251,7 +251,7 @@ async function main() {
     assert.ok(simultaneous.every(x => x.status === 200), 'parallel automatic checks return HTTP 200');
     const autoFinal = await api(baseUrl, 'GET', '/api/payments/ronin/status/' + encodeURIComponent(autoOrder.data.refId), token);
     assert.equal(autoFinal.status, 200);
-    assert.equal(autoFinal.data.paid, true);
+    assert.equal(autoFinal.data.paid, true, 'auto status response: ' + JSON.stringify(autoFinal.data));
     assert.equal(autoFinal.data.txHash, TX_AUTO);
     assert.equal(autoFinal.data.user.gold, goldBeforeAuto + 1000);
     console.log('PASS: auto-detected transfer credits once under simultaneous status checks');

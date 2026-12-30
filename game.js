@@ -298,7 +298,7 @@
         };
       });
       return {
-        ...structuredClone(DEFAULT_STATE),
+        ...cloneDefaultState(),
         ...parsed,
         resources: { ...DEFAULT_STATE.resources, ...(parsed.resources || {}) },
         levels: { ...DEFAULT_STATE.levels, ...(parsed.levels || {}) },

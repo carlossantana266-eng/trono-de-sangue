@@ -51,7 +51,9 @@ try {
       const paused = new Promise(resolve => cdp.once('Debugger.paused', resolve));
       await cdp.send('Debugger.pause');
       const event = await paused;
-      log.push('DEBUGGER_PAUSED_CALLFRAMES: '+event.callFrames.slice(0,18).map(f=>((f.functionName||'<anonymous>')+'@'+f.url+':'+f.location.lineNumber+':'+f.location.columnNumber)).join(' <- '));
+      log.push('DEBUGGER_PAUSED_CALLFRAMES: '+event.callFrames.slice(0,18).map(f=>((f.functionName||'<anonymous>')+'@'+f.url+':'+f.location.lineNumber+':'+f.location.columnNumber+' scriptId='+f.location.scriptId)).join(' <- '));
+      const top = event.callFrames[0];
+      if (top) { const source = await cdp.send('Debugger.getScriptSource', {scriptId:top.location.scriptId}); const lines=source.scriptSource.split('\\n'); const line=top.location.lineNumber; log.push('DEBUGGER_TOP_SOURCE: '+lines.slice(Math.max(0,line-4),Math.min(lines.length,line+5)).join('\\n')); }
     } catch (debugErr) { log.push('DEBUGGER_PAUSE_FAILED: '+debugErr.message); }
     throw err;
   }

@@ -1,0 +1,37 @@
+name: Check Server Syntax
+
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - '.github/workflows/check-server.yml'
+  push:
+    branches:
+      - main
+    paths:
+      - 'server/**'
+      - '.github/workflows/check-server.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  check-server:
+    name: Validar sintaxe de server/server.js
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v6
+
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+
+      - name: Checar sintaxe e integridade de server/server.js
+        run: |
+          node --check server/server.js
+          LINE_COUNT=$(wc -l < server/server.js)
+          echo "server/server.js possui ${LINE_COUNT} linhas."
+          test "$LINE_COUNT" -ge 1000
+          ! grep -qE '^@@ -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+ @@' server/server.js

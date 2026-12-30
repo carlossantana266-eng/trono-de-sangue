@@ -68,8 +68,8 @@ const RONIN_MIN_CONFIRMATIONS = (() => {
   return Number.isFinite(n) && n >= 1 ? n : 2;
 })();
 const RONIN_ORDER_TTL_MS = (() => {
-  const n = Math.floor(Number(process.env.RONIN_ORDER_TTL_MS || (30 * 60 * 1000)));
-  return Number.isFinite(n) && n >= 60000 ? n : (30 * 60 * 1000);
+  const n = Math.floor(Number(process.env.RONIN_ORDER_TTL_MS || 900000));
+  return Number.isFinite(n) && n >= 60000 ? n : 900000;
 })();
 const RONIN_EXPLORER_TX_BASE = 'https://saigon-explorer.roninchain.com/tx/';
 const RONIN_ALLOW_PRECREATED_TX = String(process.env.RONIN_ALLOW_PRECREATED_TX || '').trim().toLowerCase() === 'true';

@@ -10,10 +10,10 @@ const hud = fs.readFileSync('ui-hud-layout.js', 'utf8');
 const dock = fs.readFileSync('citadel-quick-dock.js', 'utf8');
 const sw = fs.readFileSync('sw.js', 'utf8');
 
-assert.match(html, /citadel-quick-dock\\.js\\?v=5/);
+assert.match(html, /citadel-quick-dock\.js\?v=5/);
 assert.match(html, /extras\.js\?v=8/);
-assert.match(html, /style\\.css\\?v=22/);
-assert.match(html, /game\\.js\\?v=25/);
+assert.match(html, /style\.css\?v=22/);
+assert.match(html, /game\.js\?v=25/);
 assert.doesNotMatch(html, /class="quick-actions"[\s\S]*?data-collect="(?:food|wood|stone|iron)"/);
 assert.match(dock, /🌾 Colher tudo[\s\S]*?Fila ativa|🌾 Colher tudo/);
 assert.match(dock, /ts-cqd-queue/);
@@ -38,7 +38,7 @@ assert.match(css, /overflow-x:\s*auto/);
 assert.match(css, /white-space:\s*nowrap/);
 assert.match(css, /-webkit-overflow-scrolling:\s*touch/);
 assert.match(css, /#ts-cqd-panel\s*\{[\s\S]*?max-height:\s*0/);
-assert.match(css, /position:\\s*relative/);
+assert.match(css, /position:\s*relative/);
 assert.match(css, /prefers-reduced-motion:\s*reduce/);
 
 assert.match(extras, /function adoptDockButtons\(\)[\s\S]*?if \(document\.body && document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\) return;/);
@@ -46,7 +46,7 @@ assert.match(game, /function cloneDefaultState\(\)[\s\S]*?JSON\.parse\(JSON\.str
 assert.ok(game.includes('...cloneDefaultState(),'));
 assert.match(game, /Math\.max\(38, Math\.round\(fx\.h \* 0\.105\)\)/);
 assert.match(game, /Rota curta no corredor central livre/);
-assert.match(game, /function drawCitadelGuard2D\\(ctx, guard, timeSec, targetH\\)[\\s\\S]*?drawHeroEntity\\(ctx, guard\\.heroId \\|\\| 'aldric', 'walk'/);
+assert.match(game, /function drawCitadelGuard2D\(ctx, guard, timeSec, targetH\)[\s\\S]*?drawHeroEntity\(ctx, guard\.heroId \|\| 'aldric', 'walk'/);
 assert.match(game, /guards:\s*\[/);
 assert.match(game, /TDS_CITADEL_PATROL_DEBUG/);
 assert.match(game, /if \(document\.hidden\)/);

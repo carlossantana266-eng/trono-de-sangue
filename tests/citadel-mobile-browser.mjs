@@ -34,8 +34,8 @@ try {
   await context.addInitScript(() => { try { delete window.structuredClone; } catch (_) {} });
   log.push('COMPATIBILITY: structuredClone disabled to simulate older mobile WebView');
   page.on('console', msg => { if(msg.type()==='error') log.push('CONSOLE_ERROR: '+msg.text()); });
-  page.on('request', req => { if(new URL(req.url()).origin===origin && /\\.js(?:\\?|$)/.test(req.url())) log.push('SCRIPT_REQUEST: '+req.url()); });
-  page.on('response', res => { if(new URL(res.url()).origin===origin && /\\.js(?:\\?|$)/.test(res.url())) log.push('SCRIPT_RESPONSE_'+res.status()+': '+res.url()); });
+  page.on('request', req => { if(new URL(req.url()).origin===origin && /\.js(?:\?|$)/.test(req.url())) log.push('SCRIPT_REQUEST: '+req.url()); });
+  page.on('response', res => { if(new URL(res.url()).origin===origin && /\.js(?:\?|$)/.test(res.url())) log.push('SCRIPT_RESPONSE_'+res.status()+': '+res.url()); });
   page.on('pageerror', err => log.push('PAGE_ERROR: '+err.stack));
   page.on('requestfailed', req => { if(new URL(req.url()).origin===origin) log.push('REQUEST_FAILED: '+req.url()+' :: '+req.failure()?.errorText); });
   page.on('response', res => { if(new URL(res.url()).origin===origin && res.status()>=400) log.push('HTTP_'+res.status()+': '+res.url()); });

@@ -1,0 +1,73 @@
+TRONO DE SANGUE — CITADEL MOBILE BROWSER DIAGNOSTIC
+Status: PASS
+Workflow run: 52814963764
+Commit tested: 727653852f7e659202fb1e301a67aca9d2762bb9
+Browser: Playwright Chromium headless (GitHub Actions)
+Viewport: 390x844 (mobile emulation, touch enabled)
+Compatibility case: window.structuredClone disabled to simulate an older Android WebView.
+
+ROOT-CAUSE REPRODUCTION (before the fix)
+DOM_CONTENTLOADED_TIMEOUT: page.waitForLoadState: Timeout 12000ms exceeded.
+DEBUGGER_PAUSED_CALLFRAMES: refreshBadge@:169:22 <- <anonymous>@:209:8
+Cause: Extras MutationObserver/adoptDockButtons reclaimed ts-cr-btn and ts-rx-btn into ts-bottom-dock while citadel-quick-dock moved them back into its row. That node-move ping-pong prevented DOMContentLoaded.
+Fix verified: Extras now respects body.ts-citadel-quickdock-active; quickdock observer is narrowed to direct dock children; base CSS display is none outside Citadel.
+
+FINAL MOBILE VALIDATION
+MOBILE_VIEWPORT: 390x844
+SAVE_LOAD: resources=["1.237","989","657","322","223"]; castleLevel="Nv. 4"; persisted building levels loaded; profile trigger present. Values include normal resource production ticks.
+HUD_DOCK: topBar=true; Online/Ranking/Alliance/Events controls all present; Chronicles/Central/Extras/Salvage controls all present; dock visible; bottom navigation visible.
+DOCK_EXPANDED: expanded=true; panelVisible=true; direction=row; overflowX=auto; quick actions include collect-all, active queue, accelerate build, recruit, plus existing Crônicas/Central/Extras/Espólios controls.
+DOCK_GEOMETRY_EXPANDED: rowBottom=741px; navTop=781px; dock remains above bottom navigation.
+OTHER_TAB: quickDock=none; globalDock=grid; Crônicas restored to ts-bottom-dock; active tab=castles; body quickdock class=false.
+SERVICE_WORKER_RELOAD: dock=true; top HUD=true; resources="1.243"; serviceWorker controller=true.
+CONSOLE_ERROR_COUNT: 0
+PAGE_ERROR_COUNT: 0
+HTTP_4XX_5XX_COUNT: 0
+REQUEST_FAILED_COUNT (excluding browser-cancelled requests): 0
+RESULT: PASS — mobile 390x844 startup, save hydration, HUD bars, quick dock expansion/scroll/placement, other-tab behavior, service-worker reload, zero console/network errors.
+
+ACTIVE SCRIPT REQUESTS (all returned HTTP 200; no script 404)
+game.js?v=23
+extras.js?v=8
+loja-extra.js?v=3
+reino-expansao.js?v=2
+cronicas-pack.js?v=4
+salvage-system.js?v=2
+speedups.js?v=6
+liveops-events.js?v=3
+realtime-alliance.js?v=3
+ranking-global.js?v=3
+visual-juice.js?v=1
+world-rpg-systems.js?v=5
+daily-missions.js?v=3
+addictive-trio.js?v=2
+heroes-gacha.js?v=3
+world-map-data.js?v=2
+world-expeditions.js?v=26
+salvage-combat.js?v=2
+online-client.js?v=9
+ui-hud-layout.js?v=3
+player-profile.js?v=3
+citadel-live.js?v=4
+citadel-systems.js?v=5
+citadel-quick-dock.js?v=3
+
+ASSET REQUESTS CANCELLED BY THE BROWSER (ERR_ABORTED; captured separately, not HTTP 404s or console errors)
+assets/world/1798574600033.png
+assets/world/fera-leao.png
+assets/world/javali-selvagem.png
+assets/world/urso-das-cavernas.png
+assets/world/serpente-gigante.png
+assets/world/aguia-gigante.png
+assets/world/grifo-das-montanhas.png
+assets/world/hidra-do-pantano.png
+assets/world/rec-campo.png
+assets/world/rec-floresta.png
+assets/world/rec-montanha.png
+assets/world/rec-mina.png
+assets/world/carruagem-farao.png
+assets/world/caravana_dourada.png
+assets/world/sprites-tropas.png
+assets/world/sprites-herois.png
+
+citadel-3d.js is not loaded by the default mobile 2D route; its syntax is checked by the workflow's node --check step. The active mobile script request list above was captured from Chromium.

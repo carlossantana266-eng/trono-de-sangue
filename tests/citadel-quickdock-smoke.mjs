@@ -40,6 +40,10 @@ assert.match(game, /prefers-reduced-motion/);
 assert.match(game, /p\.dir = dx >= 0 \? 1 : -1/);
 
 assert.match(guards, /soldier\.scale\.setScalar\(0\.84\)/);
+assert.ok(guards.includes('function buildHeroPatrol'));
+assert.ok(guards.includes('isDecorativeHero = true'));
+assert.ok(guards.includes('animated.hero ='));
+assert.ok(guards.includes('waypoints:'));
 assert.match(guards, /isDecorativeGuard = true/);
 assert.match(guards, /if \(decorativeGuard\) continue/);
 assert.match(guards, /targetX: x1/);

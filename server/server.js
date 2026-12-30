@@ -3620,9 +3620,9 @@ const server = http.createServer(async (req, res) => {
       }
 
       // Expiração (apenas se ainda não houver tx submetida em confirmação)
-      if (!ord.txHash && ord.expiresAt && Date.now() > Number(ord.expiresAt)) {
+      if (!ord.txHash && ord.expiresAt && Date.now() > Number(ord.expiresAt) + 60000) {
         await store.updateRoninOrder(refId, { status: 'EXPIRED' }).catch(() => {});
-        return sendJson(res, 400, { error: 'Pedido expirado. Crie um novo pedido antes de enviar a transação.', status: 'EXPIRED' });
+        return sendJson(res, 400, { error: 'Pedido expirado após a margem de 60 segundos. Crie um novo pedido antes de enviar a transação.', status: 'EXPIRED' });
       }
 
       // Impede reuso de txHash em outro pedido

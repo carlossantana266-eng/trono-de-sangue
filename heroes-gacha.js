@@ -722,6 +722,10 @@
   }
 
   function deliverPackRewards(pack, txMeta) {
+    if (!txMeta || txMeta.mode !== 'live' || !txMeta.txId) {
+      notify('Recompensa bloqueada: pagamento sem confirmação válida.', 'err');
+      return { ok: false, msg: 'Pagamento não confirmado.' };
+    }
     if (!state) loadState();
     ensureCycleFresh();
     const bought = safeInt(state.packPurchases[pack.id], 0, 0);
@@ -775,7 +779,7 @@
 
     state.packReceipts.unshift({
       ts: Date.now(), packId: pack.id, title: pack.title,
-      mode: (txMeta && txMeta.mode) || 'demo', txId: (txMeta && txMeta.txId) || ('demo_' + Date.now())
+      mode: 'live', txId: txMeta.txId
     });
     if (state.packReceipts.length > 20) state.packReceipts = state.packReceipts.slice(0, 20);
     saveState();

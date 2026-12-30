@@ -184,10 +184,19 @@
       }
     } catch (_) {}
 
+    let canonicalPower = 0;
+    let canonicalFort = 0;
+    if (window.TDS_GAME && typeof window.TDS_GAME.getKingdomPower === 'function') {
+      try { canonicalPower = safeInt(window.TDS_GAME.getKingdomPower(), 0, 0, 500000000); } catch (_) {}
+    }
+    if (window.TDS_GAME && typeof window.TDS_GAME.getFortressLevel === 'function') {
+      try { canonicalFort = safeInt(window.TDS_GAME.getFortressLevel(), 0, 1, 999); } catch (_) {}
+    }
+
     const hudPower = parseNumberFromHud('hud-power');
     const hudFortaleza = parseNumberFromHud('hud-castle-lv');
-    const poder = safeInt(Math.max(hudPower, savePower, 0), 0, 0, 500000000);
-    const fortalezaNv = safeInt(Math.max(hudFortaleza, saveFortaleza, 1), 1, 1, 999);
+    const poder = safeInt(canonicalPower || hudPower || savePower || 0, 0, 0, 500000000);
+    const fortalezaNv = safeInt(canonicalFort || Math.max(hudFortaleza, saveFortaleza, 1), 1, 1, 999);
 
     return { jogador, alianca, poder, fortaleza_nv: fortalezaNv };
   }
@@ -694,6 +703,9 @@
     });
     document.body.appendChild(overlay);
 
+    window.addEventListener('tds-power-updated', () => {
+      if (overlay && overlay.style.display === 'flex') render();
+    });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && overlay && overlay.style.display === 'flex') closeModal();
     });

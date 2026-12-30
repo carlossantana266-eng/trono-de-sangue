@@ -276,6 +276,8 @@
 
   function saveState() {
     try { origSetItem.call(localStorage, SYS_KEY, JSON.stringify(state)); } catch (_) {}
+    if (typeof queueMicrotask === 'function') queueMicrotask(notifyExternalPower);
+    else Promise.resolve().then(notifyExternalPower);
   }
 
   // ===== Bônus de Ciência, Tropas Efetivas & Recursos Disponíveis =====
@@ -1591,6 +1593,13 @@
     return true;
   }
 
+  function notifyExternalPower() {
+    try {
+      if (window.TDS_GAME && typeof window.TDS_GAME.refreshUI === 'function') window.TDS_GAME.refreshUI();
+      if (window.TDS_PROFILE && typeof window.TDS_PROFILE.refresh === 'function') window.TDS_PROFILE.refresh();
+    } catch (_) {}
+  }
+
   function mount() {
     injectStyles();
     buildLayer();
@@ -1622,6 +1631,7 @@
 
     if (uiTimer) clearInterval(uiTimer);
     uiTimer = setInterval(tick, 450);
+    notifyExternalPower();
 
     try {
       if (typeof window.CustomEvent === 'function' && typeof window.dispatchEvent === 'function') {

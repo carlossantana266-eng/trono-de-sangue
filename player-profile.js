@@ -232,17 +232,26 @@
     const save = readJson(SAVE_KEY);
     const levels = save && save.levels ? save.levels : {};
     let fortLv = safeInt(levels.fortaleza, 1, 1, 999);
-    const hudLvEl = document.getElementById('hud-castle-lv');
-    if (hudLvEl && hudLvEl.textContent) {
-      const m = hudLvEl.textContent.match(/\d+/);
-      if (m) fortLv = Math.max(fortLv, safeInt(m[0], fortLv, 1, 999));
+    if (window.TDS_GAME && typeof window.TDS_GAME.getFortressLevel === 'function') {
+      try { fortLv = Math.max(fortLv, safeInt(window.TDS_GAME.getFortressLevel(), fortLv, 1, 999)); } catch (_) {}
+    } else {
+      const hudLvEl = document.getElementById('hud-castle-lv');
+      if (hudLvEl && hudLvEl.textContent) {
+        const m = hudLvEl.textContent.match(/\d+/);
+        if (m) fortLv = Math.max(fortLv, safeInt(m[0], fortLv, 1, 999));
+      }
     }
 
     let power = 0;
-    const hudPowEl = document.getElementById('hud-power');
-    if (hudPowEl && hudPowEl.textContent) {
-      const digits = hudPowEl.textContent.replace(/\D+/g, '');
-      if (digits) power = safeInt(Number(digits), 0, 0);
+    if (window.TDS_GAME && typeof window.TDS_GAME.getKingdomPower === 'function') {
+      try { power = safeInt(window.TDS_GAME.getKingdomPower(), 0, 0); } catch (_) {}
+    }
+    if (!power) {
+      const hudPowEl = document.getElementById('hud-power');
+      if (hudPowEl && hudPowEl.textContent) {
+        const digits = hudPowEl.textContent.replace(/\D+/g, '');
+        if (digits) power = safeInt(Number(digits), 0, 0);
+      }
     }
     if (!power && save) {
       let totalLevels = 0;
@@ -914,6 +923,7 @@
   function openModal() {
     injectStyles();
     if (!state) loadState();
+    refreshHeader();
     formNotice = null;
     let ov = document.getElementById(MODAL_ID);
     if (!ov) {
@@ -953,16 +963,27 @@
     };
   }
 
+  function syncNow() {
+    refreshHeader();
+    if (modalOpen) renderModal();
+  }
+
   function init() {
     injectStyles();
     loadState();
     ensureHeaderTrigger();
     refreshHeader();
 
-    window.addEventListener('tds-dragon-updated', refreshHeader);
-    window.addEventListener('tds-profile-updated', () => {
-      refreshHeader();
-      if (modalOpen) renderModal();
+    window.addEventListener('tds-dragon-updated', syncNow);
+    window.addEventListener('tds-power-updated', syncNow);
+    window.addEventListener('tds-citadel-sys-ready', syncNow);
+    window.addEventListener('tds-profile-updated', syncNow);
+    document.addEventListener('click', (e) => {
+      const btn = e && e.target && e.target.closest ? e.target.closest('.hud-bottom .nav-btn') : null;
+      if (btn) setTimeout(syncNow, 0);
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncNow();
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && modalOpen) closeModal();

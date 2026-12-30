@@ -1398,7 +1398,7 @@
     };
   }
 
-  function getArmyAttackPower() {
+  function getArmyAttackPower(includeBuff = true) {
     const counts = getEffectiveArmyCounts();
     let bonusTier = 0;
     if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getTierPowerBonus === 'function') {
@@ -1413,24 +1413,47 @@
     const techMult = 1 + (state.techs.tactics || 0) * 0.1;
     const clanMult = getActiveClan() ? getActiveClan().atkMult : 1;
     const heroMult = getActiveHero().atkMult;
-    const buffMult = Date.now() < state.attackBuffUntil ? 1.25 : 1;
+    const buffMult = (includeBuff && Date.now() < state.attackBuffUntil) ? 1.25 : 1;
     return Math.round(base * forgeMult * techMult * clanMult * heroMult * buffMult);
   }
 
-  function getKingdomPower() {
+  function getKingdomPowerBreakdown() {
     const totalLevels = Object.values(state.levels).reduce((acc, lv) => acc + lv, 0);
     const totalTechs = (state.techs.engineering || 0) + (state.techs.economy || 0) + (state.techs.tactics || 0);
     const ownedTerritories = Object.values(state.territories).filter((t) => t.owner === 'player').length;
     const totalGarrison = Object.values(state.territories).reduce((acc, t) => acc + (t.garrison || 0), 0);
-    return Math.round(
-      totalLevels * 120 +
-      totalTechs * 180 +
-      state.levels.quartel * 150 +
-      state.levels.muralha * 130 +
-      ownedTerritories * 260 +
-      totalGarrison * 18 +
-      getArmyAttackPower()
-    );
+
+    const counts = getEffectiveArmyCounts();
+    const troopsCount = counts.infantry + counts.archers + counts.cavalry;
+    const buildings = Math.round(totalLevels * 120 + state.levels.quartel * 150 + state.levels.muralha * 130);
+    const techs = Math.round(totalTechs * 180);
+    const territories = Math.round(ownedTerritories * 260);
+    const garrison = Math.round(totalGarrison * 18);
+    const army = Math.round(getArmyAttackPower(false));
+    const total = buildings + techs + territories + garrison + army;
+
+    return {
+      total,
+      buildings,
+      techs,
+      territories,
+      garrison,
+      army,
+      counts: {
+        totalLevels,
+        fortalezaLv: Math.max(1, Math.floor((state.levels && state.levels.fortaleza) || 1)),
+        quartelLv: state.levels.quartel || 1,
+        muralhaLv: state.levels.muralha || 1,
+        totalTechs,
+        ownedTerritories,
+        totalGarrison,
+        troops: troopsCount
+      }
+    };
+  }
+
+  function getKingdomPower() {
+    return getKingdomPowerBreakdown().total;
   }
 
   function formatDuration(secs) {
@@ -1559,17 +1582,20 @@
 
     const counts = getEffectiveArmyCounts();
     const effTroopsTotal = counts.infantry + counts.archers + counts.cavalry;
-    const armyAtk = getArmyAttackPower();
-    const kingdomPower = getKingdomPower();
+    const armyAtk = getArmyAttackPower(true);
+    const powerBd = getKingdomPowerBreakdown();
+    const kingdomPower = powerBd.total;
     document.getElementById('hud-power').textContent = kingdomPower.toLocaleString('pt-BR');
     document.getElementById('hud-march').textContent = `${effTroopsTotal} / ${getMarchCap()}`;
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof window.CustomEvent === 'function') {
-      if (window.__TDS_LAST_POWER__ !== kingdomPower || window.__TDS_LAST_FORT_LV__ !== state.levels.fortaleza) {
+      const powerSig = `${kingdomPower}|${state.levels.fortaleza}|${powerBd.buildings}|${powerBd.techs}|${powerBd.territories}|${powerBd.garrison}|${powerBd.army}`;
+      if (window.__TDS_LAST_POWER_SIG__ !== powerSig) {
         window.__TDS_LAST_POWER__ = kingdomPower;
         window.__TDS_LAST_FORT_LV__ = state.levels.fortaleza;
+        window.__TDS_LAST_POWER_SIG__ = powerSig;
         try {
           window.dispatchEvent(new window.CustomEvent('tds-power-updated', {
-            detail: { power: kingdomPower, armyAtk, fortressLv: state.levels.fortaleza || 1 }
+            detail: { power: kingdomPower, breakdown: powerBd, armyAtk, fortressLv: state.levels.fortaleza || 1 }
           }));
         } catch (_) {}
       }
@@ -2642,8 +2668,6 @@
     );
   }
 
-  let warTickSec = 0;
-
   setInterval(() => {
     const mult = getProductionMult();
     const terrBonus = getTerritoryBonusPerMin();
@@ -2654,29 +2678,8 @@
     state.resources.iron += (((state.levels.mina * 14) * mult) + (terrBonus.iron || 0)) / 60;
     state.resources.gold += (((state.levels.moeda * 6) * mult) + (terrBonus.gold || 0)) / 60;
 
-    // Retaliação periódica de 45s desativada para não drenar guarnição e Poder em idle
-    warTickSec += 1;
-    if (false && warTickSec >= 45) {
-      warTickSec = 0;
-      let retaliated = false;
-      TERRITORIES.forEach((t) => {
-        const rec = state.territories[t.id];
-        if (rec && rec.owner === 'player') {
-          if ((rec.garrison || 0) > 0) {
-            rec.garrison = Math.max(0, rec.garrison - 1);
-          } else {
-            rec.control = Math.max(0, (rec.control || 100) - 20);
-            if (rec.control < 100) {
-              rec.owner = 'enemy';
-              retaliated = t.name;
-            }
-          }
-        }
-      });
-      if (retaliated) {
-        showToast(`Retaliação inimiga! ${retaliated} foi perdido — reforce a guarnição.`, 'error');
-      }
-    }
+    // A drenagem silenciosa automática de guarnição/domínio a cada 45s foi desativada
+    // para impedir perda passiva de Poder (-18 por guarda / -260 por território) enquanto ocioso.
 
     checkBuildCompletion();
     saveState();
@@ -2799,6 +2802,7 @@
       return true;
     },
     getKingdomPower: () => getKingdomPower(),
+    getKingdomPowerBreakdown: () => getKingdomPowerBreakdown(),
     getArmyAttackPower: () => getArmyAttackPower(),
     getFortressLevel: () => Math.max(1, Math.floor((state.levels && state.levels.fortaleza) || 1)),
     refreshUI: () => {

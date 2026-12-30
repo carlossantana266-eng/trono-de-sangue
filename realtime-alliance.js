@@ -207,8 +207,14 @@
     } catch (_) {}
   }
 
-  // ===== Poder Real do Jogador (somente leitura) =====
+  // ===== Poder Real do Jogador (fonte única em window.TDS_GAME) =====
   function getPlayerPower() {
+    try {
+      if (window.TDS_GAME && typeof window.TDS_GAME.getKingdomPower === 'function') {
+        const p = Math.round(Number(window.TDS_GAME.getKingdomPower()) || 0);
+        if (p > 0) return p;
+      }
+    } catch (_) {}
     let power = 250;
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -230,12 +236,6 @@
           }
           power = Math.max(150, troopP + lvSum * 25 + techSum * 40);
         }
-      }
-    } catch (_) {}
-    try {
-      if (window.TDSSalvageCombat && typeof window.TDSSalvageCombat.getMarchPreview === 'function') {
-        const pv = window.TDSSalvageCombat.getMarchPreview();
-        if (pv && Number.isFinite(pv.effectivePower)) power = Math.max(power, Math.round(pv.effectivePower));
       }
     } catch (_) {}
     return power;

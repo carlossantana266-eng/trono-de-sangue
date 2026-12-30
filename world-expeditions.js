@@ -1063,8 +1063,15 @@
   }
 
   function getPlayerAttackPower() {
+    if (window.TDS_GAME && typeof window.TDS_GAME.getArmyAttackPower === 'function') {
+      try {
+        const canonAtk = safeInt(window.TDS_GAME.getArmyAttackPower(), 0, 0);
+        if (canonAtk >= 0) return Math.round(canonAtk * getLiveOpsMult('ataque_bonus'));
+      } catch (_) {}
+    }
     const dom = document.getElementById('world-atk');
-    let base = dom ? safeInt((dom.textContent || '').replace(/[^\d]/g, ''), 0, 0) : 0;
+    const rawDom = dom ? String(dom.textContent || '').split('(')[0] : '';
+    let base = rawDom ? safeInt(rawDom.replace(/[^\d]/g, ''), 0, 0) : 0;
     if (base <= 0) {
       const t = getTroopsByType();
       const cb = getCitadelBonuses();
@@ -4057,11 +4064,13 @@
     const x = CASTLE_POS.x, y = CASTLE_POS.y, pending = totalPendingLoot();
     const sp = getWorldSprite('castle_player');
     const activeLod = lod || getZoomLod();
-    const idn = WD ? WD.getPlayerIdentity() : { name: 'Cavaleiro', label: 'Cavaleiro', fortLv: 1, avatarSrc: 'assets/heroes/alaric.png' };
+    const idn = WD ? WD.getPlayerIdentity() : { name: 'Cavaleiro', label: 'Cavaleiro', fortLv: 1, power: 0, avatarSrc: 'assets/heroes/alaric.png' };
     refreshPlayerAvatarImg(idn.avatarSrc);
     const avImg = (playerAvImg && playerAvImg.complete && playerAvImg.naturalWidth > 0) ? playerAvImg : null;
     const z = Math.max(0.16, cam.zoom || 0.50);
     const castleTitle = (avImg ? '' : '🏰 ') + idn.label + ' • Nv.' + idn.fortLv;
+    const castlePow = Number(idn.power) > 0 ? Number(idn.power) : ((window.TDS_GAME && typeof window.TDS_GAME.getKingdomPower === 'function') ? Number(window.TDS_GAME.getKingdomPower()) || 0 : 0);
+    const castleCloseTitle = castlePow > 0 ? (castleTitle + ' • ⚡' + formatNum(castlePow)) : castleTitle;
 
     if (activeLod === 'mid') {
       const r = 13.5 / z;
@@ -4136,7 +4145,7 @@
     if (drInfo && drInfo.fliesOnMap) {
       drawOrbitingDragon(c, x, y, uScale, drInfo);
     }
-    queueOrDrawLabel(c, x, y + (sp ? 29 : 25) * uScale, castleTitle, '#facc15', 'rgba(12,18,32,0.95)', '#fef3c7', false, false, { avatarImg: avImg });
+    queueOrDrawLabel(c, x, y + (sp ? 29 : 25) * uScale, castleCloseTitle, '#facc15', 'rgba(12,18,32,0.95)', '#fef3c7', false, false, { avatarImg: avImg });
     if (pending > 0) {
       queueOrDrawLabel(c, x, getCastleTowerTopY() - 16 / z, '🎁 +' + formatNum(pending), '#86efac', 'rgba(20,83,45,0.92)', '#dcfce7', true);
     }
@@ -7099,7 +7108,9 @@
       const free = getFreeTroopsByType();
       const wallLv = getWallLevel();
       const garPow = getGarrisonDefensePower();
-      const idn = WD && typeof WD.getPlayerIdentity === 'function' ? WD.getPlayerIdentity() : { label: 'Cavaleiro', fortLv: 1, power: getPlayerAttackPower(), avatarSrc: 'assets/heroes/alaric.png' };
+      const canonPow = (window.TDS_GAME && typeof window.TDS_GAME.getKingdomPower === 'function') ? Number(window.TDS_GAME.getKingdomPower()) : 0;
+      const idn = WD && typeof WD.getPlayerIdentity === 'function' ? WD.getPlayerIdentity() : { label: 'Cavaleiro', fortLv: 1, power: canonPow || getPlayerAttackPower(), avatarSrc: 'assets/heroes/alaric.png' };
+      const castleKingdomPower = canonPow > 0 ? canonPow : (idn.power || getPlayerAttackPower());
       const bm = WD && WD.BIOMES ? (WD.BIOMES[WD.biomeAt(CASTLE_POS.gx, CASTLE_POS.gy)] || WD.BIOMES.plains) : { name: 'Planície' };
       overlayEl.innerHTML =
         '<div class="ts-we-modal"><div class="ts-we-mhead"><div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
@@ -7111,7 +7122,7 @@
         '<div class="ts-we-stat"><span>Tropas Livres</span><strong>' + formatNum(getAvailableGuards()) + ' / ' + formatNum(getTotalTroops()) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Energia</span><strong>⚡ <span id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</span></strong></div>' +
         '<div class="ts-we-stat"><span>Defesa (Muralha Nv.' + wallLv + ')</span><strong style="color:#93c5fd;">🛡️ ' + formatNum(garPow) + '</strong></div>' +
-        '<div class="ts-we-stat"><span>Poder Reino</span><strong>⚔️ ' + formatNum(idn.power || getPlayerAttackPower()) + '</strong></div>' +
+        '<div class="ts-we-stat"><span>Poder Reino</span><strong>⚔️ ' + formatNum(castleKingdomPower) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Invasões Repelidas</span><strong>' + formatNum(state.stats.invasionsDefended) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Aliados Ajudados</span><strong>' + formatNum(state.stats.botsHelped) + '</strong></div></div>' +
         '<p class="ts-we-note">Disponível: 🛡️ ' + formatNum(free.infantry) + ' Inf • 🏹 ' + formatNum(free.archers) + ' Arq • 🐎 ' + formatNum(free.cavalry) + ' Cav • Regen: <strong id="ts-we-m-regen">' + esc(regenLabel) + '</strong></p>' +
@@ -7621,7 +7632,12 @@
     window.addEventListener('resize', () => { if (isWorldTabActive()) { resizeCanvas(); renderCanvas(); } }, { passive: true });
     window.addEventListener('tds-citadel-sys-ready', () => { if (isWorldTabActive()) syncHud(true); });
     window.addEventListener('tds-profile-updated', () => { refreshPlayerAvatarImg(); if (isWorldTabActive()) renderCanvas(); });
-    window.addEventListener('tds-power-updated', () => { if (isWorldTabActive()) renderCanvas(); });
+    window.addEventListener('tds-power-updated', () => {
+      if (isWorldTabActive()) {
+        renderCanvas();
+        if (activeModal && activeModal.kind === 'castle' && overlayEl && overlayEl.style.display === 'flex') renderModal();
+      }
+    });
     window.addEventListener('tds-castle-relocated', () => { ensureRouteOriginFresh(); if (isWorldTabActive()) renderCanvas(); });
     setTimeout(() => { if (isWorldTabActive()) syncHud(true); }, 180);
     document.addEventListener('click', (e) => {

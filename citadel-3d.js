@@ -954,7 +954,12 @@
     const skin = mat(0xf3d1b0, { roughness: 0.9 });
     const cape = mat(0x991b1b, { roughness: 0.86 });
     const steel = mat(0xcbd5e1, { roughness: 0.3, metalness: 0.72 });
-    // Base local em y=0.08: sola alinhada ao piso; dimensões humanas uniformes (~1.35 unidades).
+    const boots = mat(0x334155, { roughness: 0.82 });
+    // Base local em y=0.06: botas e pernas explícitas mantêm a sola alinhada ao terreno.
+    addMesh(hero, new THREE.BoxGeometry(0.18, 0.12, 0.24), boots, -0.09, 0.07, 0.03);
+    addMesh(hero, new THREE.BoxGeometry(0.18, 0.12, 0.24), boots, 0.09, 0.07, 0.03);
+    addMesh(hero, new THREE.CylinderGeometry(0.075, 0.085, 0.32, 5), armorLight, -0.09, 0.22, 0);
+    addMesh(hero, new THREE.CylinderGeometry(0.075, 0.085, 0.32, 5), armorLight, 0.09, 0.22, 0);
     addMesh(hero, new THREE.CylinderGeometry(0.16, 0.22, 0.5, 6), armor, 0, 0.48, 0);
     addMesh(hero, new THREE.BoxGeometry(0.32, 0.12, 0.25), gold, 0, 0.7, 0.02);
     addMesh(hero, new THREE.SphereGeometry(0.15, 7, 6), skin, 0, 0.83, 0);
@@ -965,7 +970,7 @@
     addMesh(hero, new THREE.BoxGeometry(0.07, 0.58, 0.07), steel, 0.36, 0.55, 0.04);
     addMesh(hero, new THREE.ConeGeometry(0.055, 0.18, 4), steel, 0.36, 0.91, 0.04);
     hero.scale.setScalar(0.88);
-    hero.position.set(-1.55, 0.08, 1.1);
+    hero.position.set(-1.55, 0.06, 1.1);
     scene.add(hero);
     animated.hero = {
       mesh: hero,
@@ -1579,7 +1584,7 @@
           h.mesh.rotation.y = Math.atan2(dx, dz);
         }
       }
-      h.mesh.position.y = 0.08 + Math.abs(Math.sin(simTime * 7.1 + h.phase)) * (h.pause > 0 ? 0.025 : 0.055);
+      h.mesh.position.y = 0.06 + Math.abs(Math.sin(simTime * 7.1 + h.phase)) * (h.pause > 0 ? 0.025 : 0.055);
       // Face espelhada conforme direção horizontal, sem distorcer altura/largura do modelo.
       h.mesh.scale.x = h.direction >= 0 ? h.baseScale : -h.baseScale;
     }

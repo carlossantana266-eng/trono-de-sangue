@@ -276,10 +276,16 @@
   let selectedBuilding = null;
   let audioCtx = null;
 
+  // Compatibilidade com WebViews/Chromium mobile antigos que ainda não expõem structuredClone.
+  function cloneDefaultState() {
+    if (typeof structuredClone === 'function') return structuredClone(DEFAULT_STATE);
+    return JSON.parse(JSON.stringify(DEFAULT_STATE));
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
-      if (!raw) return structuredClone(DEFAULT_STATE);
+      if (!raw) return cloneDefaultState();
       const parsed = JSON.parse(raw);
       const mergedTerritories = {};
       TERRITORIES.forEach((t) => {
@@ -292,7 +298,7 @@
         };
       });
       return {
-        ...structuredClone(DEFAULT_STATE),
+        ...cloneDefaultState(),
         ...parsed,
         resources: { ...DEFAULT_STATE.resources, ...(parsed.resources || {}) },
         levels: { ...DEFAULT_STATE.levels, ...(parsed.levels || {}) },

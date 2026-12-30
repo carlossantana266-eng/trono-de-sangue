@@ -630,7 +630,7 @@ body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !importan
   right: 0;
   bottom: calc(var(--ts-nav-h, 64px) + 5px);
   z-index: 29;
-  display: flex;
+  display: none;
   flex-direction: column;
   align-items: stretch;
   gap: 5px;

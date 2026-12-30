@@ -7,9 +7,14 @@ on:
       - 'index.html'
       - 'style.css'
       - 'game.js'
+      - 'extras.js'
       - 'citadel-3d.js'
       - 'ui-hud-layout.js'
       - 'citadel-quick-dock.js'
+      - 'citadel-live.js'
+      - 'citadel-systems.js'
+      - 'sw.js'
+      - 'tests/citadel-mobile-browser.mjs'
       - 'tests/citadel-quickdock-smoke.mjs'
       - 'package.json'
       - '.github/workflows/check-server.yml'
@@ -50,3 +55,28 @@ jobs:
           echo "server/server.js possui ${LINE_COUNT} linhas."
           test "$LINE_COUNT" -ge 1000
           ! grep -qE '^@@ -[0-9]+,[0-9]+ \+[0-9]+,[0-9]+ @@' server/server.js
+
+  mobile-browser:
+    name: Chromium mobile startup (390x844)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar repositório
+        uses: actions/checkout@v6
+      - name: Configurar Node.js 22
+        uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Instalar Playwright para Chromium
+        run: |
+          npm install --no-save --no-package-lock --ignore-scripts playwright
+          npx playwright install --with-deps chromium
+      - name: Diagnóstico real do frontend em mobile
+        run: node tests/citadel-mobile-browser.mjs
+      - name: Anexar log de console e requests do Chromium
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: citadel-mobile-console-log
+          path: tests/citadel-mobile-console.log
+          if-no-files-found: warn
+          retention-days: 14

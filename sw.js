@@ -1,5 +1,5 @@
-const CACHE_NAME = 'trono-de-sangue-v21';
-const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './salvage-system.js', './speedups.js', './world-rpg-systems.js', './daily-missions.js', './addictive-trio.js', './heroes-gacha.js', './world-map-data.js', './world-expeditions.js', './salvage-combat.js', './online-client.js', './ui-hud-layout.js', './player-profile.js', './citadel-live.js', './citadel-systems.js', './manifest.json'];
+const CACHE_NAME = 'trono-de-sangue-v25';
+const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './salvage-system.js', './speedups.js', './world-rpg-systems.js', './daily-missions.js', './addictive-trio.js', './heroes-gacha.js', './world-map-data.js', './world-expeditions.js', './salvage-combat.js', './online-client.js', './ui-hud-layout.js', './player-profile.js', './citadel-live.js', './citadel-systems.js', './citadel-quick-dock.js', './citadel-3d.js', './manifest.json'];
 const OPTIONAL = [
   './assets/world/1798574600033.png',
   './assets/world/caravana_dourada.png',
@@ -69,6 +69,6 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((r) => r || caches.match('./index.html')))
+      .catch(() => req.mode === 'navigate' ? caches.match('./index.html') : Response.error())
   );
 });

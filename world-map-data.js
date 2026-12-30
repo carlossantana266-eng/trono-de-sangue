@@ -820,12 +820,13 @@
     return { gx: DEFAULT_PLAYER_COORD.gx, gy: DEFAULT_PLAYER_COORD.gy };
   }
 
-  // ===== Identidade Real do Jogador (integração player-profile.js) =====
+  // ===== Identidade Real do Jogador (integração player-profile.js + fonte única TDS_GAME) =====
   function getPlayerIdentity() {
     let name = 'Cavaleiro';
     let tag = '';
     let fortLv = 1;
-    let power = 1200;
+    let power = 0;
+    let powerBreakdown = null;
     let avatarSrc = 'assets/heroes/alaric.png';
     let heroId = 'alaric';
 
@@ -836,7 +837,8 @@
           if (p.name) name = p.name;
           if (p.allianceTag) tag = p.allianceTag;
           if (p.fortressLv) fortLv = safeInt(p.fortressLv, 1, 1, 999);
-          if (p.power) power = safeInt(p.power, power, 0);
+          if (Number.isFinite(Number(p.power)) && Number(p.power) > 0) power = safeInt(p.power, 0, 0);
+          if (p.powerBreakdown) powerBreakdown = p.powerBreakdown;
           if (p.heroId) heroId = p.heroId;
         }
       } catch (_) {}
@@ -851,8 +853,8 @@
         avatarSrc = 'assets/heroes/' + heroId + '.png';
       }
     }
+    const save = readJson(SAVE_KEY);
     if (!tag) {
-      const save = readJson(SAVE_KEY);
       if (save && save.levels && save.levels.fortaleza) fortLv = Math.max(fortLv, safeInt(save.levels.fortaleza, 1, 1));
       if (save && save.clanId && GAME_CLAN_TAGS[save.clanId]) tag = GAME_CLAN_TAGS[save.clanId];
       if (!tag) {
@@ -863,14 +865,22 @@
         }
       }
     }
-    if (window.TDS_GAME && typeof window.TDS_GAME.getKingdomPower === 'function') {
+    if (window.TDS_GAME && typeof window.TDS_GAME.getKingdomPowerBreakdown === 'function') {
+      try {
+        const bd = window.TDS_GAME.getKingdomPowerBreakdown();
+        if (bd && Number.isFinite(Number(bd.total))) {
+          power = safeInt(bd.total, 0, 0);
+          powerBreakdown = bd;
+        }
+      } catch (_) {}
+    } else if (window.TDS_GAME && typeof window.TDS_GAME.getKingdomPower === 'function') {
       try { power = safeInt(window.TDS_GAME.getKingdomPower(), power, 0); } catch (_) {}
     }
     if (window.TDS_GAME && typeof window.TDS_GAME.getFortressLevel === 'function') {
       try { fortLv = safeInt(window.TDS_GAME.getFortressLevel(), fortLv, 1, 999); } catch (_) {}
     }
     const label = (tag ? (tag + ' ') : '') + name;
-    return { name, tag, label, fortLv, power, avatarSrc, heroId };
+    return { name, tag, label, fortLv, power, powerBreakdown, avatarSrc, heroId };
   }
 
   // ===== Cálculo Dinâmico de Rota em Grade Contínua (respeitando pontes do rio principal) =====

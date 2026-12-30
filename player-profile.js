@@ -243,7 +243,17 @@
     }
 
     let power = 0;
-    if (window.TDS_GAME && typeof window.TDS_GAME.getKingdomPower === 'function') {
+    let powerBreakdown = null;
+    if (window.TDS_GAME && typeof window.TDS_GAME.getKingdomPowerBreakdown === 'function') {
+      try {
+        const bd = window.TDS_GAME.getKingdomPowerBreakdown();
+        if (bd && Number.isFinite(Number(bd.total))) {
+          powerBreakdown = bd;
+          power = safeInt(bd.total, 0, 0);
+        }
+      } catch (_) {}
+    }
+    if (!power && window.TDS_GAME && typeof window.TDS_GAME.getKingdomPower === 'function') {
       try { power = safeInt(window.TDS_GAME.getKingdomPower(), 0, 0); } catch (_) {}
     }
     if (!power) {
@@ -253,16 +263,49 @@
         if (digits) power = safeInt(Number(digits), 0, 0);
       }
     }
-    if (!power && save) {
+    if (!powerBreakdown) {
       let totalLevels = 0;
       Object.keys(levels).forEach((k) => { totalLevels += safeInt(levels[k], 0, 0); });
-      const techs = save.techs || {};
+      const techs = save && save.techs ? save.techs : {};
       const totalTechs = safeInt(techs.engineering, 0, 0) + safeInt(techs.economy, 0, 0) + safeInt(techs.tactics, 0, 0);
-      const troops = save.troops || {};
+      const terrObj = save && save.territories ? save.territories : {};
+      let ownedTerritories = 0;
+      let totalGarrison = 0;
+      Object.keys(terrObj).forEach((tid) => {
+        const t = terrObj[tid];
+        if (t && t.owner === 'player') ownedTerritories += 1;
+        totalGarrison += safeInt(t && t.garrison, 0, 0);
+      });
+      const troops = save && save.troops ? save.troops : {};
+      const troopsCount = safeInt(troops.infantry, 0, 0) + safeInt(troops.archers, 0, 0) + safeInt(troops.cavalry, 0, 0);
       const troopBase = safeInt(troops.infantry, 0, 0) * 14 + safeInt(troops.archers, 0, 0) * 22 + safeInt(troops.cavalry, 0, 0) * 36;
       const forgeMult = 1 + safeInt(levels.forja, 1, 0) * 0.05;
       const techMult = 1 + safeInt(techs.tactics, 0, 0) * 0.1;
-      power = Math.round(totalLevels * 120 + totalTechs * 180 + safeInt(levels.quartel, 1, 0) * 150 + safeInt(levels.muralha, 1, 0) * 130 + troopBase * forgeMult * techMult);
+      const bPow = Math.round(totalLevels * 120 + safeInt(levels.quartel, 1, 0) * 150 + safeInt(levels.muralha, 1, 0) * 130);
+      const tPow = Math.round(totalTechs * 180);
+      const trPow = Math.round(ownedTerritories * 260);
+      const gPow = Math.round(totalGarrison * 18);
+      const aPow = Math.round(troopBase * forgeMult * techMult);
+      const fbTotal = bPow + tPow + trPow + gPow + aPow;
+      if (!power) power = fbTotal;
+      powerBreakdown = {
+        total: power,
+        buildings: bPow,
+        techs: tPow,
+        territories: trPow,
+        garrison: gPow,
+        army: aPow,
+        counts: {
+          totalLevels,
+          fortalezaLv: fortLv,
+          quartelLv: safeInt(levels.quartel, 1, 0),
+          muralhaLv: safeInt(levels.muralha, 1, 0),
+          totalTechs,
+          ownedTerritories,
+          totalGarrison,
+          troops: troopsCount
+        }
+      };
     }
 
     const heroes = getCatalogHeroes();
@@ -296,7 +339,7 @@
     }
 
     const alliance = readAllianceSummary();
-    return { fortLv, power, unlockedCount, totalHeroes, tokens, dragon, alliance };
+    return { fortLv, power, powerBreakdown, unlockedCount, totalHeroes, tokens, dragon, alliance };
   }
 
   function injectStyles() {
@@ -605,6 +648,33 @@
       }
       .ts-prof-stat-k { font-size: 9.5px; color: #94a3b8; }
       .ts-prof-stat-v { font: 800 11.4px/1.2 'Inter', system-ui, sans-serif; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .ts-prof-audit {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        background: rgba(15, 23, 42, 0.78);
+        border: 1px solid rgba(217, 178, 74, 0.24);
+        border-radius: 9px;
+        padding: 7px 9px;
+      }
+      .ts-prof-arow {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 10.6px;
+        color: #cbd5e1;
+      }
+      .ts-prof-ak small { color: #94a3b8; font-size: 9.6px; }
+      .ts-prof-av { color: #fde68a; font-weight: 800; white-space: nowrap; }
+      .ts-prof-arow.total {
+        border-top: 1px solid rgba(217, 178, 74, 0.28);
+        margin-top: 2px;
+        padding-top: 5px;
+        color: #fef3c7;
+        font-weight: 800;
+      }
+      .ts-prof-arow.total strong { color: #86efac; }
       .ts-prof-brand-foot {
         text-align: center;
         font: 700 9.5px/1.2 'Cinzel', Georgia, serif;
@@ -841,11 +911,23 @@
             '<div class="ts-prof-sec-title">📜 Resumo do Reino</div>' +
             '<div class="ts-prof-stats">' +
               '<div class="ts-prof-stat"><span class="ts-prof-stat-k">🏰 Fortaleza</span><span class="ts-prof-stat-v">Nível ' + sum.fortLv + '</span></div>' +
-              '<div class="ts-prof-stat"><span class="ts-prof-stat-k">⚔️ Poder Total</span><span class="ts-prof-stat-v">' + sum.power.toLocaleString('pt-BR') + '</span></div>' +
+              '<div class="ts-prof-stat"><span class="ts-prof-stat-k">⚔️ Poder Total</span><span class="ts-prof-stat-v" id="ts-prof-modal-total-pwr">' + sum.power.toLocaleString('pt-BR') + '</span></div>' +
               '<div class="ts-prof-stat"><span class="ts-prof-stat-k">🛡️ Aliança / Clã</span><span class="ts-prof-stat-v">' + esc(sum.alliance.name) + '</span></div>' +
               '<div class="ts-prof-stat"><span class="ts-prof-stat-k">👑 Heróis</span><span class="ts-prof-stat-v">' + sum.unlockedCount + ' / ' + sum.totalHeroes + '</span></div>' +
               '<div class="ts-prof-stat"><span class="ts-prof-stat-k">🐉 Companheiro Dragão</span><span class="ts-prof-stat-v">' + esc(sum.dragon.icon + ' ' + sum.dragon.name + ' (' + sum.dragon.stageLabel + ')') + '</span></div>' +
               '<div class="ts-prof-stat"><span class="ts-prof-stat-k">🎟️ Fichas de Altar</span><span class="ts-prof-stat-v">' + sum.tokens.toLocaleString('pt-BR') + '</span></div>' +
+            '</div>' +
+          '</div>' +
+
+          '<div class="ts-prof-sec">' +
+            '<div class="ts-prof-sec-title">📊 Auditoria de Poder (Fonte Única)</div>' +
+            '<div class="ts-prof-audit" id="ts-prof-audit-box">' +
+              '<div class="ts-prof-arow"><span class="ts-prof-ak">🏗️ Edifícios <small>(' + sum.powerBreakdown.counts.totalLevels + ' nvs • Qtl ' + sum.powerBreakdown.counts.quartelLv + ' • Mur ' + sum.powerBreakdown.counts.muralhaLv + ')</small></span><strong class="ts-prof-av">+' + sum.powerBreakdown.buildings.toLocaleString('pt-BR') + '</strong></div>' +
+              '<div class="ts-prof-arow"><span class="ts-prof-ak">🔬 Academia <small>(' + sum.powerBreakdown.counts.totalTechs + ' pesquisas × 180)</small></span><strong class="ts-prof-av">+' + sum.powerBreakdown.techs.toLocaleString('pt-BR') + '</strong></div>' +
+              '<div class="ts-prof-arow"><span class="ts-prof-ak">🗺️ Territórios <small>(' + sum.powerBreakdown.counts.ownedTerritories + ' dominados × 260)</small></span><strong class="ts-prof-av">+' + sum.powerBreakdown.territories.toLocaleString('pt-BR') + '</strong></div>' +
+              '<div class="ts-prof-arow"><span class="ts-prof-ak">🛡️ Guarnições <small>(' + sum.powerBreakdown.counts.totalGarrison + ' guardas × 18)</small></span><strong class="ts-prof-av">+' + sum.powerBreakdown.garrison.toLocaleString('pt-BR') + '</strong></div>' +
+              '<div class="ts-prof-arow"><span class="ts-prof-ak">⚔️ Exército <small>(' + sum.powerBreakdown.counts.troops + ' tropas + bônus)</small></span><strong class="ts-prof-av">+' + sum.powerBreakdown.army.toLocaleString('pt-BR') + '</strong></div>' +
+              '<div class="ts-prof-arow total"><span>⚖️ Soma Verificada (HUD / Perfil / Mapa)</span><strong>' + sum.powerBreakdown.total.toLocaleString('pt-BR') + '</strong></div>' +
             '</div>' +
           '</div>' +
 
@@ -959,13 +1041,17 @@
       hasCustomAvatar: !!(state.avatarType === 'custom' && state.customDataUrl),
       fortressLv: sum.fortLv,
       power: sum.power,
+      powerBreakdown: sum.powerBreakdown,
       updatedAt: state.updatedAt
     };
   }
 
   function syncNow() {
     refreshHeader();
-    if (modalOpen) renderModal();
+    if (!modalOpen) return;
+    const act = document.activeElement;
+    if (act && act.id === 'ts-prof-in') return;
+    renderModal();
   }
 
   function init() {

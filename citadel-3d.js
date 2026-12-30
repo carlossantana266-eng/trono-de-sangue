@@ -944,6 +944,44 @@
     finalizeBuilding('quartel', g);
   }
 
+  // Herói low-poly visível no modo Cidadela 3D: rota no corredor central sem cruzar footprints de prédios.
+  function buildHeroPatrol() {
+    const hero = new THREE.Group();
+    hero.userData.isDecorativeHero = true; // não é alvo do raycaster de construções
+    const armor = mat(0x1d4ed8, { roughness: 0.68, metalness: 0.12 });
+    const armorLight = mat(0x60a5fa, { roughness: 0.52, metalness: 0.2 });
+    const gold = mat(0xfacc15, { roughness: 0.32, metalness: 0.62 });
+    const skin = mat(0xf3d1b0, { roughness: 0.9 });
+    const cape = mat(0x991b1b, { roughness: 0.86 });
+    const steel = mat(0xcbd5e1, { roughness: 0.3, metalness: 0.72 });
+    // Base local em y=0.08: sola alinhada ao piso; dimensões humanas uniformes (~1.35 unidades).
+    addMesh(hero, new THREE.CylinderGeometry(0.16, 0.22, 0.5, 6), armor, 0, 0.48, 0);
+    addMesh(hero, new THREE.BoxGeometry(0.32, 0.12, 0.25), gold, 0, 0.7, 0.02);
+    addMesh(hero, new THREE.SphereGeometry(0.15, 7, 6), skin, 0, 0.83, 0);
+    addMesh(hero, new THREE.ConeGeometry(0.18, 0.25, 6), steel, 0, 1.03, 0);
+    addMesh(hero, new THREE.ConeGeometry(0.055, 0.22, 4), gold, 0, 1.23, 0);
+    addMesh(hero, new THREE.BoxGeometry(0.12, 0.43, 0.07), cape, -0.2, 0.47, -0.12);
+    addMesh(hero, new THREE.BoxGeometry(0.22, 0.32, 0.07), gold, 0.22, 0.48, 0.16);
+    addMesh(hero, new THREE.BoxGeometry(0.07, 0.58, 0.07), steel, 0.36, 0.55, 0.04);
+    addMesh(hero, new THREE.ConeGeometry(0.055, 0.18, 4), steel, 0.36, 0.91, 0.04);
+    hero.scale.setScalar(0.88);
+    hero.position.set(-1.55, 0.08, 1.1);
+    scene.add(hero);
+    animated.hero = {
+      mesh: hero,
+      waypoints: [
+        { x: -1.55, z: 1.1 }, { x: 1.55, z: 1.1 },
+        { x: 1.55, z: 3.35 }, { x: -1.55, z: 3.35 }
+      ],
+      waypointIndex: 1,
+      speed: 0.68 + Math.random() * 0.28,
+      pause: 0.7 + Math.random() * 1.1,
+      phase: Math.random() * Math.PI * 2,
+      direction: 1,
+      baseScale: 0.88
+    };
+  }
+
   function buildAcademia() {
     const g = createBuildingGroup('academia');
     const marble = mat(0xe2e8f0, { roughness: 0.72 });
@@ -1383,7 +1421,7 @@
       let decorativeGuard = false;
       // Guardas são sprites 3D decorativos: ignorar o mesh e todos os seus ancestrais na seleção.
       while (cur) {
-        if (cur.userData && cur.userData.isDecorativeGuard) decorativeGuard = true;
+        if (cur.userData && (cur.userData.isDecorativeGuard || cur.userData.isDecorativeHero)) decorativeGuard = true;
         cur = cur.parent;
       }
       if (decorativeGuard) continue;
@@ -1515,6 +1553,35 @@
     // Vagoneta da Mina
     if (animated.mineCart) {
       animated.mineCart.position.z = 1.48 + Math.sin(simTime * 0.95) * 0.56;
+    }
+
+    // Herói percorre a faixa interna livre entre Fortaleza, Quartéis, Academia e edifícios de produção.
+    if (animated.hero) {
+      const h = animated.hero;
+      const target = h.waypoints[h.waypointIndex];
+      if (h.pause > 0) {
+        h.pause = Math.max(0, h.pause - dt);
+      } else {
+        const dx = target.x - h.mesh.position.x;
+        const dz = target.z - h.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        const step = Math.max(0, h.speed * dt);
+        if (dist <= step + 0.001) {
+          h.mesh.position.x = target.x;
+          h.mesh.position.z = target.z;
+          h.waypointIndex = (h.waypointIndex + 1) % h.waypoints.length;
+          h.speed = 0.62 + Math.random() * 0.34;
+          h.pause = 0.65 + Math.random() * 1.35;
+        } else if (dist > 0.001) {
+          h.mesh.position.x += (dx / dist) * step;
+          h.mesh.position.z += (dz / dist) * step;
+          h.direction = dx >= 0 ? 1 : -1;
+          h.mesh.rotation.y = Math.atan2(dx, dz);
+        }
+      }
+      h.mesh.position.y = 0.08 + Math.abs(Math.sin(simTime * 7.1 + h.phase)) * (h.pause > 0 ? 0.025 : 0.055);
+      // Face espelhada conforme direção horizontal, sem distorcer altura/largura do modelo.
+      h.mesh.scale.x = h.direction >= 0 ? h.baseScale : -h.baseScale;
     }
 
     // Guardas patrulham as duas faixas abertas do pátio do Quartel, com velocidade/pausas desencontradas.
@@ -1799,6 +1866,7 @@
       buildFazenda();
       buildPedreira();
       buildQuartel();
+      buildHeroPatrol();
       buildAcademia();
       buildSerraria();
       buildForja();

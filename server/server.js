@@ -286,13 +286,13 @@ async function scanRoninOrderForPayment(ord) {
     return { scanned: false, expired: true };
   }
 
+  const deadline = Date.now() + RONIN_AUTO_SCAN_TIMEOUT_MS;
   const latestRaw = await roninRpcCall('eth_blockNumber', [], Math.max(10, deadline - Date.now()));
   const latest = parseWeiBigInt(latestRaw);
   if (latest === null) throw new Error('eth_blockNumber inválido');
   let start = ord.lastScannedBlock != null ? BigInt(ord.lastScannedBlock) + 1n : (ord.createdBlock != null && Number(ord.createdBlock) > 0 ? BigInt(ord.createdBlock) : (latest > 20n ? latest - 20n : 0n));
   if (start > latest) return { scanned: false, scanPending: false, latestBlock: latest.toString(), lastScannedBlock: ord.lastScannedBlock };
   const end = start + BigInt(RONIN_AUTO_SCAN_MAX_BLOCKS - 1) > latest ? latest : start + BigInt(RONIN_AUTO_SCAN_MAX_BLOCKS - 1);
-  const deadline = Date.now() + RONIN_AUTO_SCAN_TIMEOUT_MS;
   const expectedFrom = String(ord.walletAddress || '').toLowerCase();
   const expectedTo = String(ord.treasuryAddress || RONIN_TREASURY_ADDRESS).toLowerCase();
   const expectedWei = parseWeiBigInt(ord.expectedWei);

@@ -43,12 +43,23 @@
     }
 
     style.textContent = `
-      /* ===== Compactação leve do topo para acomodar a barra HUD medieval ===== */
+      /* ===== Compactação leve do topo para acomodar perfil + barra HUD medieval ===== */
       header.hud-top {
-        padding: 7px 10px 7px !important;
+        padding: max(6px, env(safe-area-inset-top, 0px)) 10px 6px !important;
       }
       header.hud-top .hud-brand {
-        margin-bottom: 5px !important;
+        margin-bottom: 4px !important;
+        gap: 8px !important;
+        min-height: 38px !important;
+      }
+      header.hud-top .hud-brand #ts-le-header-badge {
+        position: static !important;
+        top: auto !important;
+        right: auto !important;
+        max-width: 102px !important;
+        flex-shrink: 1 !important;
+        font-size: 9.5px !important;
+        padding: 3px 7px !important;
       }
 
       /* ===== Barra Superior Compacta: Online | Ranking | Aliança | Eventos ===== */
@@ -157,6 +168,11 @@
       }
       body #${TOP_BAR_ID} .tdso-dot {
         flex-shrink: 0 !important;
+        width: 7px !important;
+        height: 7px !important;
+        min-width: 7px !important;
+        border-radius: 50% !important;
+        display: inline-block !important;
       }
       body #${TOP_BAR_ID} .tdso-fab-badge,
       body #${TOP_BAR_ID} #ts-al-badge,

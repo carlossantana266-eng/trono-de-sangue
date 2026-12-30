@@ -2,19 +2,31 @@
 <html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Trono de Sangue — Crônicas do Rei</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
 </head>
 <body>
 
   <!-- Barra de Recursos Fixa (Topo) -->
   <header class="hud-top">
     <div class="hud-brand">
-      <span class="kingdom-title">Trono de Sangue</span>
+      <button type="button" id="ts-prof-btn" class="ts-prof-trigger" aria-label="Abrir Perfil do Comandante" title="Perfil do Comandante">
+        <span class="ts-prof-av-wrap">
+          <span class="ts-prof-av-clip">
+            <img id="ts-prof-av-img" class="ts-prof-av-img" src="assets/heroes/alaric.png" alt="Avatar" />
+            <span id="ts-prof-av-fb" class="ts-prof-av-fb"></span>
+          </span>
+          <span id="ts-prof-lv" class="ts-prof-lv">Nv. 1</span>
+        </span>
+        <span class="ts-prof-meta">
+          <span id="ts-prof-name" class="ts-prof-name">Cavaleiro</span>
+          <span id="ts-prof-sub" class="ts-prof-sub">Fortaleza Nv. 1 • Poder 1.200</span>
+        </span>
+      </button>
       <button id="btn-sound" class="icon-btn" aria-label="Alternar som" title="Som">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M11 5L6 9H2v6h4l5 4V5z"></path>
@@ -273,7 +285,7 @@
   <script src="extras.js?v=7"></script>
   <script src="loja-extra.js?v=3"></script>
   <script src="reino-expansao.js?v=2"></script>
-<script src="cronicas-pack.js?v=3"></script>
+<script src="cronicas-pack.js?v=4"></script>
   <script src="salvage-system.js?v=2"></script>
   <script src="speedups.js?v=5"></script>
  <script>
@@ -287,11 +299,12 @@
   <script src="world-rpg-systems.js?v=5"></script>
   <script src="daily-missions.js?v=3"></script>
   <script src="addictive-trio.js?v=2"></script>
-  <script src="heroes-gacha.js?v=2"></script>
+  <script src="heroes-gacha.js?v=3"></script>
   <script src="world-expeditions.js?v=24"></script>
   <script src="salvage-combat.js?v=2"></script>
-  <script src="online-client.js?v=7"></script>
-<script src="ui-hud-layout.js?v=1"></script>
+  <script src="online-client.js?v=8"></script>
+<script src="ui-hud-layout.js?v=2"></script>
+<script src="player-profile.js?v=1"></script>
 <script src="citadel-live.js?v=3"></script>
 <script src="citadel-systems.js?v=3"></script>
   <script> 

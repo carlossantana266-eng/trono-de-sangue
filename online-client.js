@@ -2221,13 +2221,32 @@
     document.body.removeChild(ta);
   }
 
+  var bootHealthRetryDone = false;
+  function scheduleSilentHealthCheck(delayMs) {
+    setTimeout(function () {
+      if (state.connected || state.connecting) return;
+      connectServer(true).then(function (ok) {
+        if (!ok && !bootHealthRetryDone && !state.connected) {
+          bootHealthRetryDone = true;
+          setTimeout(function () {
+            if (!state.connected && !state.connecting) connectServer(true);
+          }, 12000);
+        }
+      });
+    }, delayMs || 0);
+  }
+
   function init() {
     consumeHashReturn();
     buildUi();
     bindNativeAppListeners();
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'visible' && state.open && state.pixOrder && state.pixStatus === 'PENDING') {
-        verifyPixPayment(true);
+      if (document.visibilityState === 'visible') {
+        if (state.open && state.pixOrder && state.pixStatus === 'PENDING') {
+          verifyPixPayment(true);
+        } else if (!state.connected && !state.connecting) {
+          connectServer(true);
+        }
       }
     });
     if (state.pendingHashMsg) {
@@ -2237,7 +2256,11 @@
       setStatus(hm.text, hm.kind);
       return;
     }
-    if (state.token) connectServer(true);
+    if (state.token) {
+      connectServer(true);
+    } else {
+      scheduleSilentHealthCheck(350);
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

@@ -256,13 +256,27 @@
     saveState();
   }
 
+  const RES_LABELS_PT = {
+    gold: 'Ouro',
+    food: 'Comida',
+    wood: 'Madeira',
+    stone: 'Pedra',
+    iron: 'Ferro',
+    ore: 'Ferro',
+    shards: 'Frag. Crônicas'
+  };
+
+  function formatResName(k) {
+    return RES_LABELS_PT[String(k || '').toLowerCase()] || String(k || '');
+  }
+
   function spendPending(cost) {
     const b = getBalances();
     const keys = ['gold', 'food', 'wood', 'stone', 'iron', 'shards'];
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       if ((cost[k] || 0) > b[k]) {
-        toast('Falta ' + k + ' (precisa ' + Math.floor(cost[k]).toLocaleString('pt-BR') + ').', true);
+        toast('Falta ' + formatResName(k) + ' (precisa ' + Math.floor(cost[k]).toLocaleString('pt-BR') + ').', true);
         return false;
       }
     }
@@ -693,12 +707,13 @@
       .ts-cr-card {
         width: 100%; max-width: 410px; max-height: 89vh; overflow-y: auto;
         background: #14111b; color: #f0e6d2; border: 1px solid #c9a24b;
-        border-radius: 14px; padding: 12px; box-sizing: border-box;
+        border-radius: 14px; padding: 12px 12px 16px; box-sizing: border-box;
         font: 12.5px/1.35 system-ui, sans-serif; box-shadow: 0 12px 32px rgba(0,0,0,.85);
       }
       .ts-cr-head { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #352b47; padding-bottom: 7px; margin-bottom: 8px; }
       .ts-cr-head h3 { margin: 0; color: #f5d073; font-size: 15px; }
-      .ts-cr-bal { display: flex; flex-wrap: wrap; gap: 6px; font-size: 10.5px; background: #1f192b; border: 1px solid #3e3157; border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; justify-content: space-between; }
+      .ts-cr-bal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 10.5px; background: #1f192b; border: 1px solid #3e3157; border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; justify-content: space-between; }
+      .ts-cr-shard-pill { display: inline-flex; align-items: center; gap: 3px; padding: 2px 7px; border-radius: 999px; background: rgba(16, 185, 129, 0.14); border: 1px solid rgba(52, 211, 153, 0.48); color: #a7f3d0; font-weight: 700; font-size: 10px; }
       .ts-cr-sync { display: flex; justify-content: space-between; align-items: center; gap: 6px; background: #21341b; border: 1px solid #6cb556; border-radius: 8px; padding: 6px 8px; margin-bottom: 8px; font-size: 10.5px; color: #d8ffca; }
       .ts-cr-tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 3px; margin-bottom: 10px; }
       .ts-cr-tab { background: #221c2e; color: #cbbba0; border: 1px solid #403457; border-radius: 7px; padding: 7px 2px; font: 700 9.5px/1 system-ui, sans-serif; cursor: pointer; text-align: center; }
@@ -800,7 +815,7 @@
       '<span>🪵 ' + b.wood.toLocaleString('pt-BR') + '</span>' +
       '<span>🪨 ' + b.stone.toLocaleString('pt-BR') + '</span>' +
       '<span>⛏️ ' + b.iron.toLocaleString('pt-BR') + '</span>' +
-      '<span>🧩 ' + b.shards + '</span>';
+      '<span class="ts-cr-shard-pill" title="Fragmentos de Crônicas (usados no Mercado e Expedições de Crônicas; distintos dos fragmentos de evolução dos heróis)">🧩 Crôn.: <strong>' + b.shards.toLocaleString('pt-BR') + '</strong></span>';
     card.appendChild(bal);
 
     if (hasPendingChanges()) {
@@ -809,11 +824,22 @@
       const txt = document.createElement('span');
       const parts = [];
       ['gold', 'food', 'wood', 'stone', 'iron'].forEach((k) => {
-        if (state.pending[k]) parts.push(k + ':' + (state.pending[k] > 0 ? '+' : '') + state.pending[k]);
+        const val = state.pending[k];
+        if (val) {
+          const sign = val > 0 ? '+' : '-';
+          parts.push(sign + Math.abs(val).toLocaleString('pt-BR') + ' ' + formatResName(k));
+        }
       });
-      if (state.pendingCastle) parts.push('castelo:' + state.pendingCastle);
-      if (state.pendingClanId !== undefined) parts.push('clã:' + (state.pendingClanId || 'nenhum'));
-      txt.textContent = 'Pendente: ' + parts.join(' ');
+      if (state.pendingCastle) {
+        const cm = CASTLE_META[state.pendingCastle];
+        parts.push('Castelo: ' + (cm ? cm.name : state.pendingCastle));
+      }
+      if (state.pendingClanId !== undefined) {
+        const cp = CLAN_PRESETS.find((x) => x.id === state.pendingClanId);
+        const cname = cp ? cp.name : (state.clan && state.clan.id === state.pendingClanId ? state.clan.name : state.pendingClanId);
+        parts.push('Clã: ' + (cname || 'Nenhum'));
+      }
+      txt.textContent = 'Pendente: ' + parts.join(' • ');
       const ab = document.createElement('button');
       ab.type = 'button'; ab.className = 'ts-cr-btn sm'; ab.textContent = '💾 Aplicar';
       ab.onclick = applyPendingToKingdom;

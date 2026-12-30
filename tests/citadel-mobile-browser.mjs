@@ -121,7 +121,7 @@ try {
 
   await page.locator('.nav-btn[data-tab="castles"]').click();
   await page.waitForTimeout(250);
-  const otherTab = await page.evaluate(()=>({quickDock:getComputedStyle(document.querySelector('#ts-citadel-quickdock')).display,globalDock:getComputedStyle(document.querySelector('#ts-bottom-dock')).display,crParent:document.getElementById('ts-cr-btn')?.parentElement?.id,tabActive:document.getElementById('tab-castles')?.classList.contains('active')}));
+  const otherTab = await page.evaluate(()=>({quickDock:getComputedStyle(document.querySelector('#ts-citadel-quickdock')).display,globalDock:getComputedStyle(document.querySelector('#ts-bottom-dock')).display,crParent:document.getElementById('ts-cr-btn')?.parentElement?.id,tabActive:document.getElementById('tab-castles')?.classList.contains('active'),citadelActive:document.getElementById('tab-citadel')?.classList.contains('active'),bodyQuickDockClass:document.body.classList.contains('ts-citadel-quickdock-active'),activeNavTabs:[...document.querySelectorAll('.nav-btn.active')].map(b=>b.getAttribute('data-tab'))}));
   log.push('OTHER_TAB: '+JSON.stringify(otherTab));
   assert.equal(otherTab.quickDock,'none','quick dock should be hidden outside Citadel');
   assert.notEqual(otherTab.globalDock,'none','global shortcuts dock should return outside Citadel');

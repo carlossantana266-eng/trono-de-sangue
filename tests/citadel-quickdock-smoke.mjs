@@ -7,6 +7,7 @@ const game = fs.readFileSync('game.js', 'utf8');
 const guards = fs.readFileSync('citadel-3d.js', 'utf8');
 const hud = fs.readFileSync('ui-hud-layout.js', 'utf8');
 const dock = fs.readFileSync('citadel-quick-dock.js', 'utf8');
+const sw = fs.readFileSync('sw.js', 'utf8');
 
 assert.match(html, /citadel-quick-dock\.js\?v=1/);
 assert.doesNotMatch(html, /class="quick-actions"[\s\S]*?data-collect="(?:food|wood|stone|iron)"/);
@@ -52,4 +53,8 @@ assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 
 assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
+assert.match(sw, /trono-de-sangue-v22/);
+assert.ok(sw.includes("'./citadel-quick-dock.js'"));
+assert.ok(sw.includes("'./citadel-3d.js'"));
+assert.match(sw, /req\.mode === 'navigate' \? caches\.match\('\.\/index\.html'\) : Response\.error\(\)/);
 console.log('ALL_CITADEL_QUICKDOCK_SMOKE_TESTS_PASSED');

@@ -9,7 +9,7 @@ const hud = fs.readFileSync('ui-hud-layout.js', 'utf8');
 const dock = fs.readFileSync('citadel-quick-dock.js', 'utf8');
 const sw = fs.readFileSync('sw.js', 'utf8');
 
-assert.match(html, /citadel-quick-dock\.js\?v=2/);
+assert.match(html, /citadel-quick-dock\.js\?v=3/);
 assert.doesNotMatch(html, /class="quick-actions"[\s\S]*?data-collect="(?:food|wood|stone|iron)"/);
 assert.match(dock, /🌾 Colher tudo[\s\S]*?Fila ativa|🌾 Colher tudo/);
 assert.match(dock, /ts-cqd-queue/);
@@ -55,8 +55,10 @@ assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 
 assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
-assert.match(sw, /trono-de-sangue-v22/);
+assert.match(sw, /trono-de-sangue-v23/);
 assert.ok(sw.includes("'./citadel-quick-dock.js'"));
 assert.ok(sw.includes("'./citadel-3d.js'"));
 assert.match(sw, /req\.mode === 'navigate' \? caches\.match\('\.\/index\.html'\) : Response\.error\(\)/);
+assert.match(dock, /observer\.observe\(globalDock, \{ childList: true \}\)/);
+assert.doesNotMatch(dock, /observer\.observe\(document\.body, \{ childList: true, subtree: true, attributes: true/);
 console.log('ALL_CITADEL_QUICKDOCK_SMOKE_TESTS_PASSED');

@@ -25,12 +25,13 @@ const origin = 'http://127.0.0.1:' + server.address().port;
 let browser;
 try {
   browser = await chromium.launch({ headless:true, args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=swiftshader'] });
-  const context = await browser.newContext({ viewport:{width:390,height:844}, screen:{width:390,height:844}, deviceScaleFactor:1, isMobile:true, hasTouch:true });
+  const context = await browser.newContext({ viewport:{width:390,height:844}, screen:{width:390,height:844}, deviceScaleFactor:1, isMobile:true, hasTouch:true, reducedMotion:'no-preference' });
   // Mock external font/API hosts so console diagnostics focus on app startup and local asset integrity.
   await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, route => route.fulfill({status:200, contentType:'text/css', body:''}));
   await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
   await context.route(/https:\/\/trono-de-sangue\.onrender\.com\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'{"ok":true}', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
   const page = await context.newPage();
+  await page.addInitScript(() => { window.__TDS_CLICKED_BUILDINGS__ = []; document.addEventListener('click', e => { const pin=e.target.closest && e.target.closest('.map-pin[data-building]'); if(pin) window.__TDS_CLICKED_BUILDINGS__.push(pin.dataset.building); }, true); });
   const cdp = await context.newCDPSession(page);
   await cdp.send('Debugger.enable');
   // Simula WebViews Android mais antigos, nos quais structuredClone pode não existir.
@@ -121,17 +122,47 @@ try {
   assert.equal(dockLayout.direction,'row');
   assert(['auto','scroll'].includes(dockLayout.overflowX),'dock row must be horizontally scrollable');
 
-  await page.locator('.nav-btn[data-tab="castles"]').click();
-  await page.waitForTimeout(250);
+  const tabClickResults = [];
+  for (const tab of ['shop','castles','world','kingdom']) {
+    await page.locator('.nav-btn[data-tab="'+tab+'"]').click();
+    await page.waitForTimeout(180);
+    tabClickResults.push({tab, active: await page.locator('#tab-'+tab).evaluate(el=>el.classList.contains('active'))});
+  }
+  log.push('REAL_NAV_CLICKS: '+JSON.stringify(tabClickResults));
+  assert(tabClickResults.every(r=>r.active),'real taps on Loja, Castelos, Mundo, Reino must activate their tab');
   const otherTab = await page.evaluate(()=>({quickDock:getComputedStyle(document.querySelector('#ts-citadel-quickdock')).display,globalDock:getComputedStyle(document.querySelector('#ts-bottom-dock')).display,crParent:document.getElementById('ts-cr-btn')?.parentElement?.id,tabActive:document.getElementById('tab-castles')?.classList.contains('active'),citadelActive:document.getElementById('tab-citadel')?.classList.contains('active'),bodyQuickDockClass:document.body.classList.contains('ts-citadel-quickdock-active'),activeNavTabs:[...document.querySelectorAll('.nav-btn.active')].map(b=>b.getAttribute('data-tab'))}));
   log.push('OTHER_TAB: '+JSON.stringify(otherTab));
   assert.equal(otherTab.quickDock,'none','quick dock should be hidden outside Citadel');
   assert.notEqual(otherTab.globalDock,'none','global shortcuts dock should return outside Citadel');
   assert.equal(otherTab.tabActive,true);
 
-  // Revisit Citadel, then reload once with the service worker installed to check cache coherence.
+  // Patrol coordinate snapshots in mobile Chromium with reducedMotion explicitly no-preference.
   await page.locator('.nav-btn[data-tab="citadel"]').click();
-  await page.waitForTimeout(250);
+  await page.waitForTimeout(100);
+  const patrolSnapshots = [];
+  patrolSnapshots.push({t:0, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
+  await page.waitForTimeout(2000);
+  patrolSnapshots.push({t:2, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
+  await page.waitForTimeout(2000);
+  patrolSnapshots.push({t:4, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
+  log.push('PATROL_COORDINATES_390x844_NO_PREFERENCE: '+JSON.stringify(patrolSnapshots));
+  assert(patrolSnapshots.every(s=>!s.reducedMotion),'patrol sampling must use reducedMotion=no-preference');
+  assert(new Set(patrolSnapshots.map(s=>s.hero.x+','+s.hero.y)).size>1,'hero 2D patrol must move over 0-4s');
+  assert(patrolSnapshots.some(s=>s.guards.some((g,i)=>g.x!==patrolSnapshots[0].guards[i].x)),'2D courtyard guards must move over 0-4s');
+  const spriteAudit = await page.evaluate(()=>({backgroundSrc:document.querySelector('#citadel-map .map-bg')?.getAttribute('src'),backgroundComputed:getComputedStyle(document.querySelector('#citadel-map .map-bg')).backgroundImage,fxCanvas:document.querySelector('#citadel-fx-canvas')?.tagName,fxPointerEvents:getComputedStyle(document.querySelector('#citadel-fx-canvas')).pointerEvents,threeScript:[...document.scripts].some(s=>/citadel-3d\.js/.test(s.src))}));
+  log.push('CITADEL_DOM_IMAGE_AND_CANVAS: '+JSON.stringify(spriteAudit));
+  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=15','static Citadel background file must be confirmed');
+  assert.equal(spriteAudit.fxPointerEvents,'none','2D animation canvas must not block map pointer input');
+  assert.equal(spriteAudit.threeScript,false,'mobile default HTML must not load citadel-3d.js');
+  for (const building of ['fortaleza','fazenda','pedreira','quartel','academia','serraria','mina','moeda','muralha']) {
+    await page.locator('#citadel-map .map-pin[data-building="'+building+'"]').click({force:true});
+    await page.waitForTimeout(100);
+  }
+  const buildingClicks=await page.evaluate(()=>window.__TDS_CLICKED_BUILDINGS__);
+  log.push('REAL_BUILDING_PIN_CLICKS: '+JSON.stringify(buildingClicks));
+  assert.deepEqual(buildingClicks,['fortaleza','fazenda','pedreira','quartel','academia','serraria','mina','moeda','muralha'],'all building pin controls receive real browser clicks');
+
+  // Reload once with the service worker installed to check cache coherence.
   await page.waitForTimeout(500);
   await page.reload({waitUntil:'load'});
   await page.waitForTimeout(2300);

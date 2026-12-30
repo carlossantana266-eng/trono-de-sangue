@@ -77,6 +77,8 @@ assert.match(dock, /insertBefore\(dock, dashboard\)/);
 assert.doesNotMatch(heroes, /Simular Entrega \(Demo\)|Modo Teste \/ Demo|Sem cobrança real|Pix \/ Google Play Billing/i);
 assert.match(heroes, /isNativeConsumptionOnly/);
 assert.match(heroes, /if \(typeof externalProvider !== 'function'\)/);
+assert.match(heroes, /Recompensa bloqueada: pagamento sem confirmação válida/);
+assert.match(heroes, /res\.ok && res\.txId/);
 assert.match(heroes, /nativeConsumptionOnly \? '' : '<button/);
 assert.doesNotMatch(dock, /observer\.observe\(document\.body, \{ childList: true, subtree: true, attributes: true/);
 console.log('ALL_CITADEL_QUICKDOCK_SMOKE_TESTS_PASSED');

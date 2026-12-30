@@ -15,6 +15,7 @@ on:
       - .github/workflows/build-apk.yml
       - index.html
       - style.css
+      - sw.js
       - game.js
       - extras.js
       - loja-extra.js
@@ -24,7 +25,20 @@ on:
       - salvage-combat.js
       - liveops-events.js
       - realtime-alliance.js
+      - ranking-global.js
+      - visual-juice.js
+      - world-rpg-systems.js
+      - daily-missions.js
+      - addictive-trio.js
+      - heroes-gacha.js
+      - world-map-data.js
+      - world-expeditions.js
       - online-client.js
+      - ui-hud-layout.js
+      - player-profile.js
+      - citadel-live.js
+      - citadel-systems.js
+      - speedups.js
 
 permissions:
   contents: read

@@ -1378,11 +1378,37 @@
     return state.levels.fortaleza * 20;
   }
 
+  function getEffectiveArmyCounts() {
+    if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getEffectiveTroops === 'function') {
+      try {
+        const eff = window.TDS_CITADEL_SYS.getEffectiveTroops();
+        if (eff && typeof eff === 'object') {
+          return {
+            infantry: Math.max(0, Math.floor(Number(eff.infantry) || 0)),
+            archers: Math.max(0, Math.floor(Number(eff.archers) || 0)),
+            cavalry: Math.max(0, Math.floor(Number(eff.cavalry) || 0))
+          };
+        }
+      } catch (_) {}
+    }
+    return {
+      infantry: state.troops.infantry || 0,
+      archers: state.troops.archers || 0,
+      cavalry: state.troops.cavalry || 0
+    };
+  }
+
   function getArmyAttackPower() {
+    const counts = getEffectiveArmyCounts();
+    let bonusTier = 0;
+    if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.getTierPowerBonus === 'function') {
+      try { bonusTier = Math.max(0, Number(window.TDS_CITADEL_SYS.getTierPowerBonus()) || 0); } catch (_) {}
+    }
     const base =
-      (state.troops.infantry || 0) * 14 +
-      (state.troops.archers || 0) * 22 +
-      (state.troops.cavalry || 0) * 36;
+      counts.infantry * 14 +
+      counts.archers * 22 +
+      counts.cavalry * 36 +
+      bonusTier;
     const forgeMult = 1 + state.levels.forja * 0.05;
     const techMult = 1 + (state.techs.tactics || 0) * 0.1;
     const clanMult = getActiveClan() ? getActiveClan().atkMult : 1;
@@ -1531,14 +1557,28 @@
 
     document.getElementById('btn-sound').style.opacity = state.soundOn ? '1' : '0.45';
 
+    const counts = getEffectiveArmyCounts();
+    const effTroopsTotal = counts.infantry + counts.archers + counts.cavalry;
     const armyAtk = getArmyAttackPower();
-    document.getElementById('hud-power').textContent = getKingdomPower().toLocaleString('pt-BR');
-    document.getElementById('hud-march').textContent = `${getTotalTroops()} / ${getMarchCap()}`;
+    const kingdomPower = getKingdomPower();
+    document.getElementById('hud-power').textContent = kingdomPower.toLocaleString('pt-BR');
+    document.getElementById('hud-march').textContent = `${effTroopsTotal} / ${getMarchCap()}`;
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function' && typeof window.CustomEvent === 'function') {
+      if (window.__TDS_LAST_POWER__ !== kingdomPower || window.__TDS_LAST_FORT_LV__ !== state.levels.fortaleza) {
+        window.__TDS_LAST_POWER__ = kingdomPower;
+        window.__TDS_LAST_FORT_LV__ = state.levels.fortaleza;
+        try {
+          window.dispatchEvent(new window.CustomEvent('tds-power-updated', {
+            detail: { power: kingdomPower, armyAtk, fortressLv: state.levels.fortaleza || 1 }
+          }));
+        } catch (_) {}
+      }
+    }
 
     const worldAtk = document.getElementById('world-atk');
     const worldTroops = document.getElementById('world-troops');
     if (worldAtk) worldAtk.textContent = armyAtk.toLocaleString('pt-BR') + (Date.now() < state.attackBuffUntil ? ' (+25%)' : '');
-    if (worldTroops) worldTroops.textContent = `${getTotalTroops()} tropas`;
+    if (worldTroops) worldTroops.textContent = `${effTroopsTotal} tropas`;
 
     const progTitle = document.getElementById('progress-title');
     const progTime = document.getElementById('progress-time');
@@ -2758,6 +2798,9 @@
       if (selectedBuilding) renderSheet();
       return true;
     },
+    getKingdomPower: () => getKingdomPower(),
+    getArmyAttackPower: () => getArmyAttackPower(),
+    getFortressLevel: () => Math.max(1, Math.floor((state.levels && state.levels.fortaleza) || 1)),
     refreshUI: () => {
       renderHUD();
       renderShop();

@@ -1,18 +1,18 @@
-/* Trono de Sangue — Motor 2D HTML5 Canvas v19: Sistemas RPG do Mundo (world-expeditions.js)
- * 100% isolado: não altera assets/world/, speedups.js, loja-extra.js, game.js, extras.js, ui-hud-layout.js, ranking-global.js ou citadel-live.js.
+/* Trono de Sangue — Motor 2D HTML5 Canvas v25: Mundo Contínuo 100x100, 3 LODs & 6 Novas Feras (world-expeditions.js)
+ * 100% isolado: preserva todos os 17 PNGs anteriores de assets/world/ + 6 novas feras, 11 PNGs em assets/heroes/, 1798563308190.jpg, server/server.js e chaves legadas.
  *
- * Novidades v19 (PR #5):
- * - Afinidade de heróis por tipo de alvo + Combo de Esquadrão + XP/Nível dos heróis (world-rpg-systems.js).
- * - Caravana Dourada atravessando a estrada amarela e ponte principal com interceptação e Baú Misterioso (Eventos).
- * - Chefes Persistentes (Dragão Nv.6 e Horda Nv.5) com barra de vida, fases 75/50/25/0% e Rally da Aliança.
- * - Registro no Diário Visual (Crônicas > Diário) + repeatMarch() com 1 toque.
- * - Correção do bug 4 -> 15: fallback read-only de trono_citadel_systems_v1.troopDelta antes de TDS_CITADEL_SYS iniciar.
- * - Preserva integralmente os PRs #1, #2, #3 e #4.
+ * Novidades v25 (Mundo Contínuo 100x100):
+ * - Grade contínua 100x100 (0..99, 0..99) consumindo window.TDS_WORLD_DATA com 5 biomas, culling por viewport e rotas sobre pontes.
+ * - 3 Níveis de Zoom (Perto: avatar/[TAG]+Nome; Médio: brasões compactos; Longe: minimapa estratégico por pontos).
+ * - Identidade real do jogador no Castelo + avatar do perfil + Busca global (jogadores, [TAG], criaturas, X,Y) + Realocar Castelo (X,Y).
+ * - Novas feras integradas via catálogo extensível WORLD_CREATURES: Javali, Urso, Serpente, Águia, Grifo e Hidra.
  */
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v19) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v25) return;
+
+  const WD = window.TDS_WORLD_DATA || null;
 
   const SAVE_KEY = 'trono_de_sangue_v2';
   const STORE_KEY = 'trono_mundo_exp_v2';
@@ -33,6 +33,7 @@
   const CONTROLS_ID = 'ts-we-controls';
   const SEARCH_BTN_ID = 'ts-we-search-btn';
   const SEARCH_PANEL_ID = 'ts-we-search-panel';
+  const COORD_PILL_ID = 'ts-we-coord-pill';
   const OVERLAY_ID = 'ts-we-overlay';
   const TOAST_ID = 'ts-we-toast';
   const WORLD_BODY_CLS = 'ts-we-world-active';
@@ -48,6 +49,12 @@
     beast_scorpion: 'fera-escorpiao.png',
     beast_lion:     'fera-leao.png',
     beast_dragon:   'fera-dragao.png',
+    beast_javali:   'javali-selvagem.png',
+    beast_urso:     'urso-das-cavernas.png',
+    beast_serpente: 'serpente-gigante.png',
+    beast_aguia:    'aguia-gigante.png',
+    beast_grifo:    'grifo-das-montanhas.png',
+    beast_hidra:    'hidra-do-pantano.png',
     res_food:       'rec-campo.png',
     res_wood:       'rec-floresta.png',
     res_stone:      'rec-montanha.png',
@@ -67,13 +74,16 @@
     bram:   { cx: 0.44, cy: 0.20, size: 0.34 }
   };
 
-  const WORLD_W = 1200;
-  const WORLD_H = 1600;
-  const BRIDGE_Y = 898;
-  const BRIDGE_X1 = 786;
-  const BRIDGE_X2 = 966;
-  const BRIDGE_CX = 882;
-  const CASTLE_POS = { x: 438, y: 1160 };
+  const GRID_SIZE = WD ? WD.GRID_SIZE : 100;
+  const TILE_PX = WD ? WD.TILE_PX : 96;
+  const WORLD_W = WD ? WD.WORLD_W : (GRID_SIZE * TILE_PX); // 9600
+  const WORLD_H = WD ? WD.WORLD_H : (GRID_SIZE * TILE_PX); // 9600
+  const BRIDGE_POS = (WD && WD.BRIDGE_CELLS && WD.BRIDGE_CELLS[0])
+    ? WD.gridToWorld(WD.BRIDGE_CELLS[0].gx, WD.BRIDGE_CELLS[0].gy)
+    : { gx: 45, gy: 57, x: 45.5 * TILE_PX, y: 57.5 * TILE_PX };
+  let CASTLE_POS = (WD && typeof WD.getPlayerCastleCoord === 'function')
+    ? WD.getPlayerCastleCoord()
+    : { gx: 42, gy: 58, x: 42.5 * TILE_PX, y: 58.5 * TILE_PX };
 
   const MAX_MARCHES = 2;
   const MAX_PENDING = 5000000;
@@ -136,131 +146,72 @@
     gold:  { name: 'Ouro',    icon: '🪙', color: '#fde047' }
   };
 
-  // Linha central real do rio principal em 1798563308190.jpg (para reflexos sutis da água)
-  const RIVER_CENTER_PTS = [
-    { x: 924,  y: 320 },
-    { x: 876,  y: 384 },
-    { x: 924,  y: 464 },
-    { x: 1052, y: 552 },
-    { x: 1004, y: 636 },
-    { x: 912,  y: 720 },
-    { x: 868,  y: 800 },
-    { x: 876,  y: 868 },
-    { x: 882,  y: 898 }, // Ponte de pedra principal
-    { x: 842,  y: 1008 },
-    { x: 822,  y: 1120 },
-    { x: 888,  y: 1216 },
-    { x: 956,  y: 1312 },
-    { x: 996,  y: 1408 },
-    { x: 1032, y: 1504 },
-    { x: 1036, y: 1580 }
-  ];
+  const SPOTS = (WD && Array.isArray(WD.WORLD_SPOTS) && WD.WORLD_SPOTS.length) ? WD.WORLD_SPOTS : [];
+  const INVASION_SOURCES = ['beast_wolf', 'mob_west', 'raider_camp', 'beast_scorpion', 'raider_horde', 'mob_east', 'beast_lion', 'sp_javali_start', 'sp_aguia_start'];
 
-  const WATERFALL_MIST_PTS = [
-    { x: 768, y: 184, r: 30 },
-    { x: 978, y: 280, r: 34 }
-  ];
+  const _routeCache = Object.create(null);
+  const _invRouteCache = Object.create(null);
+  const _botPatrolCache = Object.create(null);
+  let _lastCastleKey = '';
 
-  function riverCenterX(y) {
-    if (y <= RIVER_CENTER_PTS[0].y) return RIVER_CENTER_PTS[0].x;
-    for (let i = 1; i < RIVER_CENTER_PTS.length; i++) {
-      const a = RIVER_CENTER_PTS[i - 1], b = RIVER_CENTER_PTS[i];
-      if (y <= b.y) {
-        const t = (y - a.y) / Math.max(1, b.y - a.y);
-        return a.x + (b.x - a.x) * t;
-      }
-    }
-    return RIVER_CENTER_PTS[RIVER_CENTER_PTS.length - 1].x;
-  }
-
-  // Coordenadas calibradas sobre as clareiras reais de 1798563308190.jpg (WORLD 1200x1600)
-  // v13: Dragão deslocado para baixo e Mina/Escorpião/Barão Draco/General Vex recuados da margem direita
-  const SPOTS = [
-    { id: 'res_wood',       kind: 'resource', icon: '🌲', short: 'Floresta',     name: 'Floresta (Madeira)',          res: 'wood',  level: 1, baseStock: 180, durationSec: 32, x: 156,  y: 832,  hitR: 66 },
-    { id: 'res_food',       kind: 'resource', icon: '🌾', short: 'Campo',        name: 'Campo (Comida)',              res: 'food',  level: 1, baseStock: 210, durationSec: 28, x: 432,  y: 776,  hitR: 68 },
-    { id: 'res_stone',      kind: 'resource', icon: '🪨', short: 'Montanha',     name: 'Montanha (Pedra)',            res: 'stone', level: 2, baseStock: 240, durationSec: 45, x: 558,  y: 264,  hitR: 66 },
-    { id: 'res_iron',       kind: 'resource', icon: '⛏️', short: 'Mina',         name: 'Mina (Ferro)',                res: 'iron',  level: 3, baseStock: 220, durationSec: 60, x: 1028, y: 760,  hitR: 66 },
-    // Alvos originais
-    { id: 'mob_west',       kind: 'monster',  icon: '⚔️', short: 'Bandidos',     name: 'Acampamento Bandido',         level: 2, power: 210, gold: 85,  bonusRes: 'wood',  bonusAmt: 110, respawnSec: 18, combatMs: 5600, energyCost: 15, x: 714,  y: 720,  hitR: 66 },
-    { id: 'mob_east',       kind: 'monster',  icon: '🛡️', short: 'Renegados',    name: 'Forte Renegado',              level: 4, power: 560, gold: 210, bonusRes: 'iron',  bonusAmt: 160, respawnSec: 22, combatMs: 6500, energyCost: 20, x: 828,  y: 552,  hitR: 70 },
-    { id: 'mob_dragon',     kind: 'monster',  icon: '🐉', short: 'Dragão',       name: 'Covil do Dragão (Chefe)',     level: 6, power: 980, gold: 480, bonusRes: 'stone', bonusAmt: 220, respawnSec: 28, combatMs: 7600, energyCost: 30, isBoss: true, isBeast: true, x: 808,  y: 242,  hitR: 80 },
-    // Saqueadores & Feras Selvagens v7
-    { id: 'beast_wolf',     kind: 'monster',  icon: '🐺', short: 'Lobo Alfa',    name: 'Lobo Alfa (Fera)',            level: 2, power: 185, gold: 78,  bonusRes: 'food',  bonusAmt: 105, respawnSec: 18, combatMs: 5200, energyCost: 14, archetype: 'beast_wolf',     isBeast: true, x: 258,  y: 1328, hitR: 66 },
-    { id: 'raider_camp',    kind: 'monster',  icon: '🪓', short: 'Saqueadores',  name: 'Saqueadores',                 level: 3, power: 320, gold: 140, bonusRes: 'wood',  bonusAmt: 145, respawnSec: 20, combatMs: 5800, energyCost: 16, archetype: 'raiders',        isRaider: true, x: 240,  y: 600,  hitR: 68 },
-    { id: 'beast_scorpion', kind: 'monster',  icon: '🦂', short: 'Escorpião',    name: 'Escorpião Gigante (Fera)',    level: 4, power: 490, gold: 205, bonusRes: 'stone', bonusAmt: 175, respawnSec: 22, combatMs: 6200, energyCost: 20, archetype: 'beast_scorpion', isBeast: true, x: 982,  y: 990,  hitR: 68 },
-    { id: 'raider_horde',   kind: 'monster',  icon: '🏴', short: 'Horda',        name: 'Horda de Saqueadores',        level: 5, power: 720, gold: 320, bonusRes: 'iron',  bonusAmt: 210, respawnSec: 24, combatMs: 6800, energyCost: 24, archetype: 'raider_horde',   isRaider: true, x: 348,  y: 248,  hitR: 72 },
-    { id: 'beast_lion',     kind: 'monster',  icon: '🦁', short: 'Leão Sangue',  name: 'Leão de Sangue (Fera)',       level: 6, power: 880, gold: 430, bonusRes: 'iron',  bonusAmt: 240, respawnSec: 26, combatMs: 7200, energyCost: 28, archetype: 'beast_lion',     isBeast: true, x: 744,  y: 1368, hitR: 74 },
-    // Bots de Reinos Vivos v8 (2 Aliados + 3 Rivais/Neutros)
-    { id: 'bot_lyra',  kind: 'bot', relation: 'ally',  tag: 'LUA',  icon: '🏰', short: 'Lady Lyra',    name: '[LUA] Lady Lyra',    level: 2, power: 240, helpGold: 50, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#2563eb', trimCol: '#fde047', patrolTarget: 'raider_camp',    x: 186,  y: 416,  hitR: 72 },
-    { id: 'bot_kael',  kind: 'bot', relation: 'ally',  tag: 'SOL',  icon: '🏰', short: 'Lorde Kael',   name: '[SOL] Lorde Kael',   level: 3, power: 390, helpGold: 70, helpCooldownMs: 120000, energyCost: 10, bannerCol: '#0284c7', trimCol: '#facc15', patrolTarget: 'beast_wolf',     x: 516,  y: 1424, hitR: 72 },
-    { id: 'bot_morv',  kind: 'bot', relation: 'rival', tag: 'UMBR', icon: '🏯', short: 'Duque Morvath',name: '[UMBR] Duque Morvath',level: 4, power: 510, gold: 195, bonusRes: 'stone', bonusAmt: 165, respawnSec: 40, combatMs: 6400, energyCost: 22, bannerCol: '#7e22ce', trimCol: '#e879f9', patrolTarget: 'mob_west',       x: 516,  y: 536,  hitR: 72 },
-    { id: 'bot_draco', kind: 'bot', relation: 'rival', tag: 'FER',  icon: '🏯', short: 'Barão Draco',  name: '[FER] Barão Draco',  level: 5, power: 680, gold: 295, bonusRes: 'iron',  bonusAmt: 195, respawnSec: 45, combatMs: 6800, energyCost: 25, bannerCol: '#b91c1c', trimCol: '#fb923c', patrolTarget: 'mob_dragon',     x: 686,  y: 408,  hitR: 74 },
-    { id: 'bot_vex',   kind: 'bot', relation: 'rival', tag: 'SANG', icon: '🏯', short: 'General Vex',  name: '[SANG] General Vex', level: 7, power: 1080,gold: 540, bonusRes: 'iron',  bonusAmt: 260, respawnSec: 50, combatMs: 7400, energyCost: 30, bannerCol: '#9f1239', trimCol: '#f43f5e', patrolTarget: 'beast_scorpion', x: 1092, y: 1150, hitR: 76 }
-  ];
-
-  const INVASION_SOURCES = ['beast_wolf', 'mob_west', 'raider_camp', 'beast_scorpion', 'raider_horde', 'mob_east', 'beast_lion'];
-
-  // Waypoints alinhados às estradas de terra e pontes reais de 1798563308190.jpg
-  // Margem leste do deserto (res_iron, beast_scorpion, bot_vex) cruza estritamente a ponte de pedra (786,874 -> 882,898 -> 966,948)
-  const ROUTE_TO_HUB = [
-    { x: 438, y: 1120 }, { x: 524, y: 1072 }, { x: 554, y: 1016 },
-    { x: 516, y: 932 },  { x: 528, y: 864 },  { x: 588, y: 808 }
-  ];
-  const BRIDGE_CROSS = [
-    { x: 684, y: 824 }, { x: 786, y: 874 }, { x: 882, y: 898 }, { x: 966, y: 948 }
-  ];
-
-  const ROUTE_DEFS = {
-    res_wood:       [{ x: 438, y: 1120 }, { x: 524, y: 1072 }, { x: 554, y: 1016 }, { x: 468, y: 960 }, { x: 378, y: 909 }, { x: 288, y: 896 }, { x: 216, y: 864 }],
-    res_food:       ROUTE_TO_HUB.concat([{ x: 516, y: 784 }, { x: 468, y: 778 }]),
-    mob_west:       ROUTE_TO_HUB.concat([{ x: 636, y: 756 }, { x: 682, y: 730 }]),
-    res_stone:      ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 588, y: 312 }, { x: 568, y: 282 }]),
-    mob_east:       ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 708, y: 528 }, { x: 792, y: 544 }]),
-    mob_dragon:     ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 628, y: 320 }, { x: 706, y: 274 }, { x: 778, y: 234 }]),
-    // Margem leste (atravessam a ponte de pedra)
-    res_iron:       ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1068, y: 940 }, { x: 1084, y: 856 }, { x: 1044, y: 790 }]),
-    beast_scorpion: ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 980, y: 986 }]),
-    bot_vex:        ROUTE_TO_HUB.concat(BRIDGE_CROSS, [{ x: 1032, y: 988 }, { x: 1082, y: 1060 }, { x: 1088, y: 1126 }]),
-    // Saqueadores & Feras
-    beast_wolf:     [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 480, y: 1280 }, { x: 384, y: 1312 }, { x: 304, y: 1324 }],
-    raider_camp:    ROUTE_TO_HUB.concat([{ x: 516, y: 716 }, { x: 408, y: 668 }, { x: 312, y: 628 }, { x: 274, y: 612 }]),
-    raider_horde:   ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 384 }, { x: 588, y: 312 }, { x: 468, y: 288 }, { x: 396, y: 262 }]),
-    beast_lion:     [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 588, y: 1248 }, { x: 624, y: 1312 }, { x: 696, y: 1352 }],
-    // Bots margem oeste
-    bot_lyra:       ROUTE_TO_HUB.concat([{ x: 516, y: 716 }, { x: 408, y: 668 }, { x: 312, y: 628 }, { x: 336, y: 520 }, { x: 264, y: 452 }, { x: 228, y: 430 }]),
-    bot_kael:       [{ x: 438, y: 1168 }, { x: 504, y: 1200 }, { x: 588, y: 1248 }, { x: 612, y: 1328 }, { x: 552, y: 1392 }],
-    bot_morv:       ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 576, y: 548 }, { x: 548, y: 540 }]),
-    bot_draco:      ROUTE_TO_HUB.concat([{ x: 636, y: 696 }, { x: 642, y: 576 }, { x: 612, y: 468 }, { x: 624, y: 408 }, { x: 662, y: 400 }])
-  };
-
-  // Patrulhas autônomas locais dos Bots (iniciam fora do castelo para não sobrepor torres)
-  const BOT_PATROL_ROUTES = {
-    bot_lyra:  [{ x: 252, y: 448 },  { x: 304, y: 504 },  { x: 320, y: 548 },  { x: 268, y: 588 }],
-    bot_kael:  [{ x: 446, y: 1372 }, { x: 416, y: 1352 }, { x: 344, y: 1336 }, { x: 294, y: 1326 }],
-    bot_morv:  [{ x: 588, y: 554 },  { x: 642, y: 576 },  { x: 668, y: 668 },  { x: 702, y: 704 }],
-    bot_draco: [{ x: 628, y: 356 },  { x: 658, y: 312 },  { x: 696, y: 278 },  { x: 778, y: 234 }],
-    bot_vex:   [{ x: 1068, y: 1068 },{ x: 1044, y: 1036 },{ x: 1012, y: 1016 }]
-  };
-
-  const ROUTE_CACHE = Object.create(null);
-  const INV_ROUTE_CACHE = Object.create(null);
-  const BOT_PATROL_CACHE = Object.create(null);
   function buildPolyline(pts) {
+    const clean = (Array.isArray(pts) && pts.length) ? pts : [{ x: CASTLE_POS.x, y: CASTLE_POS.y }, { x: CASTLE_POS.x + 80, y: CASTLE_POS.y - 60 }];
     const cum = [0];
     let total = 0;
-    for (let i = 1; i < pts.length; i++) {
-      total += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    for (let i = 1; i < clean.length; i++) {
+      total += Math.hypot(clean[i].x - clean[i - 1].x, clean[i].y - clean[i - 1].y);
       cum.push(total);
     }
-    return { pts, cum, total: Math.max(1, total) };
+    return { pts: clean, cum, total: Math.max(1, total) };
   }
-  Object.keys(ROUTE_DEFS).forEach((id) => {
-    ROUTE_CACHE[id] = buildPolyline(ROUTE_DEFS[id]);
-    INV_ROUTE_CACHE[id] = buildPolyline(ROUTE_DEFS[id].slice().reverse());
-  });
-  Object.keys(BOT_PATROL_ROUTES).forEach((id) => {
-    BOT_PATROL_CACHE[id] = buildPolyline(BOT_PATROL_ROUTES[id]);
-  });
+
+  function ensureRouteOriginFresh() {
+    if (!WD || typeof WD.getPlayerCastleCoord !== 'function') return;
+    const cur = WD.getPlayerCastleCoord();
+    const k = cur.gx + ',' + cur.gy;
+    if (k !== _lastCastleKey || CASTLE_POS.x !== cur.x || CASTLE_POS.y !== cur.y) {
+      CASTLE_POS = { gx: cur.gx, gy: cur.gy, x: cur.x, y: cur.y };
+      _lastCastleKey = k;
+      Object.keys(_routeCache).forEach((id) => { delete _routeCache[id]; });
+      Object.keys(_invRouteCache).forEach((id) => { delete _invRouteCache[id]; });
+    }
+  }
+
+  function getRoutePoly(spotId) {
+    ensureRouteOriginFresh();
+    if (_routeCache[spotId]) return _routeCache[spotId];
+    const s = getSpotById(spotId) || SPOTS[0] || { x: CASTLE_POS.x + 140, y: CASTLE_POS.y - 120 };
+    const pts = (WD && typeof WD.computeGridRoute === 'function')
+      ? WD.computeGridRoute(CASTLE_POS.x, CASTLE_POS.y, s.x, s.y)
+      : [{ x: CASTLE_POS.x, y: CASTLE_POS.y }, { x: s.x, y: s.y }];
+    const poly = buildPolyline(pts);
+    _routeCache[spotId] = poly;
+    return poly;
+  }
+
+  function getInvRoutePoly(spotId) {
+    ensureRouteOriginFresh();
+    const key = spotId || 'mob_west';
+    if (_invRouteCache[key]) return _invRouteCache[key];
+    const fwd = getRoutePoly(key);
+    const poly = buildPolyline(fwd.pts.slice().reverse());
+    _invRouteCache[key] = poly;
+    return poly;
+  }
+
+  function getBotPatrolPoly(botId) {
+    if (_botPatrolCache[botId]) return _botPatrolCache[botId];
+    const bot = getSpotById(botId);
+    if (!bot || bot.kind !== 'bot') return null;
+    const target = bot.patrolTarget ? getSpotById(bot.patrolTarget) : null;
+    const dest = target || { x: clamp(bot.x + 130, 60, WORLD_W - 60), y: clamp(bot.y + 95, 60, WORLD_H - 60) };
+    const rawPts = (WD && typeof WD.computeGridRoute === 'function')
+      ? WD.computeGridRoute(bot.x, bot.y, dest.x, dest.y)
+      : [{ x: bot.x, y: bot.y }, dest];
+    const poly = buildPolyline(rawPts);
+    _botPatrolCache[botId] = poly;
+    return poly;
+  }
 
   function samplePolyline(poly, dist) {
     if (!poly || !poly.pts.length) return { x: CASTLE_POS.x, y: CASTLE_POS.y, tx: 1, ty: 0 };
@@ -275,9 +226,9 @@
   }
 
   function routeTravelMs(spotId, speedMult) {
-    const poly = ROUTE_CACHE[spotId];
+    const poly = getRoutePoly(spotId);
     const spd = Math.max(0.5, Number(speedMult) || 1);
-    return Math.round(Math.max(2400, Math.min(8200, ((poly ? poly.total : 600) / (WALK_SPEED_PX_S * spd)) * 1000)));
+    return Math.round(clamp(((poly ? poly.total : 420) / (WALK_SPEED_PX_S * spd)) * 1000, 2600, 14000));
   }
 
   function formatClockHMS(sec) {
@@ -292,6 +243,8 @@
   let state = null;
   let frameEl = null, stageEl = null, canvasEl = null, ctx = null;
   let mapBgImg = null, mapBgReady = false, mapBgSrc = '', mapBgStarted = false;
+  let macroMapCanvas = null;
+  let playerAvImg = null, playerAvSrc = '';
   let worldSprites = Object.create(null), worldSpritesStarted = false;
   let marchSheetsStarted = false;
   let marchSprites = {
@@ -316,30 +269,67 @@
       heroes: { alaric: false, lyra: false, kael: false, bram: false },
       portraits: { alaric: false, lyra: false, kael: false, bram: false }
     },
-    world: { total: 12, ready: 0, failed: [] },
+    world: { total: Object.keys(WORLD_SPRITE_FILES).length, ready: 0, failed: [] },
     errors: []
   };
-  let hudEl = null, invAlertEl = null, caravanAlertEl = null, trioAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, overlayEl = null, toastEl = null;
+
+  function getZoomLod() {
+    const z = cam.zoom || 0.50;
+    if (z < 0.16) return 'far';
+    if (z < 0.48) return 'mid';
+    return 'close';
+  }
+
+  function refreshPlayerAvatarImg(src) {
+    const s = src || (WD && typeof WD.getPlayerIdentity === 'function' ? WD.getPlayerIdentity().avatarSrc : '') || 'assets/heroes/alaric.png';
+    if (!s || s === playerAvSrc) return;
+    playerAvSrc = s;
+    if (typeof Image !== 'function') return;
+    const im = new Image();
+    im.decoding = 'async';
+    im.onload = () => { if (isWorldTabActive()) renderCanvas(); };
+    im.src = s;
+    playerAvImg = im;
+  }
+
+  function getCaravanWorldRoute() {
+    if (WD && typeof WD.gridToWorld === 'function') {
+      return [
+        WD.gridToWorld(38, 52),
+        WD.gridToWorld(43, 56),
+        WD.gridToWorld(45, 57),
+        WD.gridToWorld(49, 60)
+      ];
+    }
+    return [
+      { x: BRIDGE_POS.x - 420, y: BRIDGE_POS.y - 320 },
+      { x: BRIDGE_POS.x - 160, y: BRIDGE_POS.y - 80 },
+      { x: BRIDGE_POS.x,       y: BRIDGE_POS.y },
+      { x: BRIDGE_POS.x + 360, y: BRIDGE_POS.y + 240 }
+    ];
+  }
+
+  let hudEl = null, invAlertEl = null, caravanAlertEl = null, trioAlertEl = null, trackerEl = null, arrowEl = null, controlsEl = null, searchBtnEl = null, searchPanelEl = null, coordPillEl = null, overlayEl = null, toastEl = null;
   let lastTrioAlertSig = '';
   let toastTimer = null, resizeObserver = null, tabObserver = null, rafId = null;
   let lastFrameTs = 0, simTime = 0, hudSyncAcc = 0, ambientSmokeAcc = 0;
   let viewW = 360, viewH = 500, dpr = 1;
-  let activeModal = null, nextSeq = 1, lastHudSig = '', lastHudPending = -1, lastInvAlertSig = '', lastCaravanAlertSig = '', lastTrackerSig = '', lastArrowSig = '', lastSearchSig = '', trackerCollapsed = false;
+  let activeModal = null, nextSeq = 1, lastHudSig = '', lastHudPending = -1, lastInvAlertSig = '', lastCaravanAlertSig = '', lastTrackerSig = '', lastArrowSig = '', lastSearchSig = '', lastCoordSig = '', trackerCollapsed = false;
   let dayNightMode = 'auto', debugHour = null;
   try { if (sessionStorage.getItem(DAYMODE_KEY) === 'day') dayNightMode = 'day'; } catch (_) {}
-  let searchOpen = false, searchTab = 'beasts', searchHighlight = null;
+  let searchOpen = false, searchTab = 'beasts', searchQuery = '', searchHighlight = null;
   let explorePulse = 0, hasCenteredInitial = false;
   let draft = { troops: { infantry: 0, archers: 0, cavalry: 0 }, heroes: ['alaric', 'lyra'], pickerSlot: -1, preset: 'balanced' };
 
   const cam = {
-    x: CASTLE_POS.x + 135, y: CASTLE_POS.y - 170, zoom: 0.56, minZoom: 0.34, maxZoom: 1.85,
+    x: CASTLE_POS.x, y: CASTLE_POS.y, zoom: 0.72, minZoom: 0.04, maxZoom: 1.85,
     vx: 0, vy: 0, targetX: null, targetY: null, targetZoom: null,
     shakeMag: 0, shakeTime: 0, shakeDur: 0.25
   };
 
   const gesture = {
     pointers: new Map(), isDragging: false, movedDist: 0,
-    lastX: 0, lastY: 0, lastTime: 0, pinchDist: 0, pinchZoom: 0.56
+    lastX: 0, lastY: 0, lastTime: 0, pinchDist: 0, pinchZoom: 0.72
   };
 
   let clouds = [], embers = [], glints = [], flock = [];
@@ -813,7 +803,23 @@
   function getCaravanInfo(now) {
     try {
       if (window.TDS_WORLD_RPG && typeof window.TDS_WORLD_RPG.getCaravanState === 'function') {
-        return window.TDS_WORLD_RPG.getCaravanState(now);
+        const raw = window.TDS_WORLD_RPG.getCaravanState(now);
+        if (!raw) return null;
+        const route = getCaravanWorldRoute();
+        if (route && route.length >= 2) {
+          const poly = buildPolyline(route);
+          const s = samplePolyline(poly, clamp(Number(raw.routeFrac) || 0, 0, 1) * poly.total);
+          const tx = raw.reverse ? -s.tx : s.tx;
+          const ty = raw.reverse ? -s.ty : s.ty;
+          return Object.assign({}, raw, {
+            x: s.x,
+            y: s.y,
+            tx,
+            ty,
+            dir: tx >= -0.05 ? 1 : -1
+          });
+        }
+        return raw;
       }
     } catch (_) {}
     return null;
@@ -1032,7 +1038,7 @@
     const speedMult = hb.speedMult * (cb.marchSpdMult || 1) * (aff.speedMult || 1) * (dr.speedMult || 1);
     let travelMs;
     if (spot && spot.kind === 'caravan') {
-      const dist = Math.hypot((spot.x || 882) - CASTLE_POS.x, (spot.y || 898) - CASTLE_POS.y);
+      const dist = Math.hypot((spot.x || BRIDGE_POS.x) - CASTLE_POS.x, (spot.y || BRIDGE_POS.y) - CASTLE_POS.y);
       travelMs = Math.max(2200, Math.round((dist / Math.max(60, WALK_SPEED_PX_S * 1.15 * speedMult)) * 1000));
     } else {
       travelMs = spot ? routeTravelMs(spot.id, speedMult) : routeTravelMs('res_wood', speedMult);
@@ -1206,7 +1212,7 @@
       base.marches = Array.isArray(loaded.marches)
         ? loaded.marches.filter((m) => m && typeof m === 'object' && m.id && (m.type === 'caravan' || (getSpotById(m.spotId) && (m.type === 'gather' || m.type === 'raid' || m.type === 'intercept' || m.type === 'aid')))).map(normalizeMarch)
         : [];
-      base.invasion = (loaded.invasion && typeof loaded.invasion === 'object' && loaded.invasion.id && INV_ROUTE_CACHE[loaded.invasion.sourceSpotId]) ? loaded.invasion : null;
+      base.invasion = (loaded.invasion && typeof loaded.invasion === 'object' && loaded.invasion.id && getSpotById(loaded.invasion.sourceSpotId)) ? loaded.invasion : null;
       base.invasionActiveMs = safeInt(loaded.invasionActiveMs, 0, 0, INVASION_MAX_MS * 2);
       base.invasionThresholdMs = clamp(safeInt(loaded.invasionThresholdMs, 210000, INVASION_MIN_MS, INVASION_MAX_MS), INVASION_MIN_MS, INVASION_MAX_MS);
       base.invasionCount = safeInt(loaded.invasionCount, 0, 0);
@@ -1409,7 +1415,7 @@
   }
 
   function getBotPatrolMotion(bot, patrol, now) {
-    const poly = BOT_PATROL_CACHE[bot.id];
+    const poly = getBotPatrolPoly(bot.id);
     if (!poly || !patrol) return null;
     if (now < patrol.arriveAt) {
       const t = clamp((now - patrol.startedAt) / Math.max(1, patrol.arriveAt - patrol.startedAt), 0, 1);
@@ -1430,7 +1436,7 @@
 
   function getInvasionMotion(inv, now) {
     if (!inv) return null;
-    const poly = INV_ROUTE_CACHE[inv.sourceSpotId] || INV_ROUTE_CACHE.mob_west;
+    const poly = getInvRoutePoly(inv.sourceSpotId);
     if (inv.status === 'intercepted' && Number.isFinite(Number(inv.interceptFrac))) {
       const dist = clamp(Number(inv.interceptFrac), 0.1, 0.9) * poly.total;
       const s = samplePolyline(poly, dist);
@@ -1459,11 +1465,11 @@
     }
     const waveIdx = safeInt(state.invasionCount, 0, 0);
     const pool = waveIdx < 2 ? ['beast_wolf', 'mob_west', 'raider_camp'] : INVASION_SOURCES;
-    const pickId = (sourceOverride && INV_ROUTE_CACHE[sourceOverride])
+    const pickId = (sourceOverride && getSpotById(sourceOverride))
       ? sourceOverride
       : pool[waveIdx % pool.length];
-    const src = getSpotById(pickId) || getSpotById('mob_west');
-    const poly = INV_ROUTE_CACHE[src.id];
+    const src = getSpotById(pickId) || getSpotById('mob_west') || SPOTS[0];
+    const poly = getInvRoutePoly(src.id);
     const travelMs = Math.round(clamp(poly.total * 28, 22000, 34000));
     const scale = 1 + Math.min(waveIdx, 6) * 0.08;
     const basePow = Math.min(Math.round(src.power * 0.72 * scale), Math.max(165, Math.round(getGarrisonDefensePower() * 0.92)));
@@ -1505,15 +1511,16 @@
     let poly;
     let spot;
     if (m.type === 'caravan') {
-      const tp = (m.targetPos && Number.isFinite(m.targetPos.x)) ? m.targetPos : { x: 882, y: 898 };
-      poly = buildPolyline([
+      const tp = (m.targetPos && Number.isFinite(m.targetPos.x)) ? m.targetPos : { x: BRIDGE_POS.x, y: BRIDGE_POS.y };
+      const cavPts = WD ? WD.computeGridRoute(CASTLE_POS.x, CASTLE_POS.y, tp.x, tp.y) : [
         { x: CASTLE_POS.x, y: CASTLE_POS.y },
         { x: (CASTLE_POS.x + tp.x) * 0.5, y: (CASTLE_POS.y + tp.y) * 0.5 - 24 },
         { x: tp.x, y: tp.y }
-      ]);
+      ];
+      poly = buildPolyline(cavPts);
       spot = makeCaravanSpot({ x: tp.x, y: tp.y, gold: m.gold, power: m.enemyPower });
     } else {
-      poly = ROUTE_CACHE[m.spotId] || ROUTE_CACHE.res_wood;
+      poly = getRoutePoly(m.spotId);
       spot = getSpotById(m.spotId) || SPOTS[0];
     }
     const targetDist = m.type === 'intercept' ? clamp(Number(m.interceptFrac) || 0.45, 0.15, 0.85) * poly.total : poly.total;
@@ -1544,12 +1551,12 @@
   // Mesma condição real que ativa "Coletando" no tracker e "Coleta 00:XX" no mapa
   const isGatheringInside = (m, info) => !!(m && info && m.type === 'gather' && info.phase === 'acting');
   function getCastleTowerTopY() {
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const z = Math.max(0.16, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
     return CASTLE_POS.y - 58 * uScale;
   }
   function getCastleFloatY() {
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const z = Math.max(0.16, cam.zoom || 0.50);
     return getCastleTowerTopY() - 36 / z;
   }
 
@@ -2372,7 +2379,7 @@
         if (s.kind !== 'bot') continue;
         const bs = state.botState[s.id];
         if (bs.patrol || getBotCooldownLeft(s.id, now) > 0 || findMarchForSpot(s.id)) continue;
-        if (now >= bs.nextPatrolAt && BOT_PATROL_CACHE[s.id]) {
+        if (now >= bs.nextPatrolAt && getBotPatrolPoly(s.id)) {
           const legMs = 5200 + Math.round(Math.random() * 2400);
           const actMs = 5200;
           bs.patrol = {
@@ -2413,27 +2420,24 @@
     }
     if (cam.shakeTime > 0) cam.shakeTime = Math.max(0, cam.shakeTime - dt);
 
-    // Fumaça ambiente das fogueiras, cabana da floresta, braseiros e vulcão
+    // Fumaça ambiente das fogueiras/acampamentos/vulcões visíveis (culled pelo viewport)
     ambientSmokeAcc += dt;
-    if (ambientSmokeAcc >= 0.24) {
+    if (ambientSmokeAcc >= 0.24 && getZoomLod() === 'close') {
       ambientSmokeAcc = 0;
-      if (getSpotRespawnAt('mob_west') <= now) {
-        spawnSmoke(687 + (Math.random() - 0.5) * 6, 476, 8 + Math.random() * 8, -22 - Math.random() * 12, 4.5, 'rgba(203,213,225,0.34)', 1.7, 13);
-      }
-      if (getSpotRespawnAt('raider_camp') <= now) {
-        spawnSmoke(196 + (Math.random() - 0.5) * 6, 200, 7 + Math.random() * 7, -21 - Math.random() * 12, 4.4, 'rgba(203,213,225,0.32)', 1.65, 13);
-      }
-      if (getSpotRespawnAt('raider_horde') <= now) {
-        spawnSmoke(1446, 746, 7 + Math.random() * 6, -20 - Math.random() * 10, 4.2, 'rgba(148,163,184,0.32)', 1.6, 12);
-        spawnSmoke(1494, 746, 7 + Math.random() * 6, -20 - Math.random() * 10, 4.2, 'rgba(148,163,184,0.32)', 1.6, 12);
-      }
-      if (getSpotRespawnAt('mob_east') <= now) {
-        spawnSmoke(1339, 526, 6 + Math.random() * 6, -18 - Math.random() * 10, 3.8, 'rgba(148,163,184,0.30)', 1.4, 10);
-        spawnSmoke(1411, 526, 6 + Math.random() * 6, -18 - Math.random() * 10, 3.8, 'rgba(148,163,184,0.30)', 1.4, 10);
-      }
-      spawnSmoke(242, 598, 7 + Math.random() * 5, -16 - Math.random() * 10, 4, 'rgba(226,232,240,0.28)', 1.8, 12);
-      if (Math.random() < 0.7) {
-        spawnSmoke(1265 + Math.random() * 90, 185 + Math.random() * 50, (Math.random() - 0.5) * 14, -20 - Math.random() * 12, 7, 'rgba(38,24,20,0.32)', 2.1, 18);
+      const halfVW = (viewW * 0.65) / Math.max(0.2, cam.zoom);
+      const halfVH = (viewH * 0.65) / Math.max(0.2, cam.zoom);
+      const smokeSpots = ['mob_west', 'raider_camp', 'raider_horde', 'mob_east', 'mob_dragon', 'sp_hidra_center'];
+      for (let i = 0; i < smokeSpots.length; i++) {
+        const sp = getSpotById(smokeSpots[i]);
+        if (!sp || getSpotRespawnAt(sp.id) > now) continue;
+        if (Math.abs(sp.x - cam.x) > halfVW || Math.abs(sp.y - cam.y) > halfVH) continue;
+        if (sp.isBoss) {
+          if (Math.random() < 0.65) {
+            spawnSmoke(sp.x + (Math.random() - 0.5) * 44, sp.y - 24 + (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 14, -20 - Math.random() * 12, 6.5, 'rgba(38,24,20,0.30)', 2.0, 16);
+          }
+        } else {
+          spawnSmoke(sp.x + (Math.random() - 0.5) * 8, sp.y - 14, 7 + Math.random() * 6, -20 - Math.random() * 10, 4.0, 'rgba(203,213,225,0.30)', 1.55, 12);
+        }
       }
     }
 
@@ -2825,9 +2829,9 @@
   }
 
   // =========================================================
-  // CÂMERA & HIT-TEST
+  // CÂMERA & HIT-TEST (MUNDO 100x100 + CULLING)
   // =========================================================
-  const computeMinZoom = () => Math.max(0.34, Math.max(viewW / WORLD_W, viewH / WORLD_H));
+  const computeMinZoom = () => clamp(Math.min(viewW / WORLD_W, viewH / WORLD_H) * 0.94, 0.035, 0.34);
   function clampCamera() {
     cam.minZoom = computeMinZoom();
     cam.zoom = clamp(cam.zoom, cam.minZoom, cam.maxZoom);
@@ -2838,12 +2842,12 @@
   function focusOnWorld(wx, wy, zoom) {
     cam.vx = 0; cam.vy = 0;
     cam.targetX = wx; cam.targetY = wy;
-    cam.targetZoom = clamp(zoom || cam.zoom || 0.85, computeMinZoom(), 1.55);
+    cam.targetZoom = clamp(zoom || cam.zoom || 0.72, computeMinZoom(), cam.maxZoom);
     ensureLoop();
   }
   function centerOnCastle(smooth) {
-    const z = clamp(viewW < 420 ? 0.50 : 0.60, computeMinZoom(), 1.15);
-    const tx = CASTLE_POS.x + 112, ty = CASTLE_POS.y - 165;
+    const z = clamp(viewW < 420 ? 0.70 : 0.78, computeMinZoom(), 1.25);
+    const tx = CASTLE_POS.x, ty = CASTLE_POS.y;
     if (smooth) {
       cam.vx = 0; cam.vy = 0; cam.targetX = tx; cam.targetY = ty; cam.targetZoom = z; ensureLoop();
     } else {
@@ -2851,9 +2855,17 @@
       cam.zoom = z; cam.x = tx; cam.y = ty; clampCamera();
     }
   }
-  function zoomBy(factor) {
+  function zoomBy(factorOrDir) {
+    let mult = Number(factorOrDir);
+    if (mult === 1) {
+      mult = cam.zoom < 0.16 ? 1.75 : (cam.zoom < 0.45 ? 1.48 : 1.26);
+    } else if (mult === -1) {
+      mult = cam.zoom > 0.45 ? 0.76 : (cam.zoom > 0.16 ? 0.65 : 0.56);
+    } else if (!Number.isFinite(mult) || mult <= 0) {
+      mult = 1.2;
+    }
     cam.targetX = cam.x; cam.targetY = cam.y;
-    cam.targetZoom = clamp(cam.zoom * factor, computeMinZoom(), cam.maxZoom);
+    cam.targetZoom = clamp(cam.zoom * mult, computeMinZoom(), cam.maxZoom);
     ensureLoop();
   }
   function screenToWorld(clientX, clientY) {
@@ -2862,10 +2874,13 @@
   }
   function hitTestWorld(wx, wy) {
     const now = Date.now();
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const lod = getZoomLod();
+    if (lod === 'far') return null;
+    const z = Math.max(0.16, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
+    const minTapWorld = lod === 'mid' ? (24 / z) : 28;
     const cv = getCaravanInfo(now);
-    if (cv && Math.hypot(wx - cv.x, wy - (cv.y - 4 * uScale)) <= Math.max(28, 25 * uScale)) {
+    if (cv && Math.hypot(wx - cv.x, wy - (cv.y - 4 * uScale)) <= Math.max(minTapWorld, 25 * uScale)) {
       return { kind: 'caravan' };
     }
     if (state && state.invasion && state.invasion.status === 'marching') {
@@ -2874,7 +2889,6 @@
         return { kind: 'invasion' };
       }
     }
-    // Permite tocar numa coluna em deslocamento pela estrada para ver heróis + composição
     if (state && Array.isArray(state.marches)) {
       const mHitR = Math.max(36, Math.round(44 * uScale));
       for (let i = state.marches.length - 1; i >= 0; i--) {
@@ -2885,13 +2899,19 @@
         }
       }
     }
-    for (let i = SPOTS.length - 1; i >= 0; i--) {
-      const s = SPOTS[i];
+    let candidates = SPOTS;
+    if (WD && WD.provider) {
+      const tg = WD.worldToGrid(wx, wy);
+      const vis = WD.provider.queryViewport({ minGx: tg.gx - 2, maxGx: tg.gx + 2, minGy: tg.gy - 2, maxGy: tg.gy + 2 });
+      candidates = vis.spawns.concat(vis.castles);
+    }
+    for (let i = candidates.length - 1; i >= 0; i--) {
+      const s = candidates[i];
       const baseCssR = s.kind === 'bot' ? 41 : (s.isBoss ? 38 : (s.isBeast ? 28 : 31));
-      const hitR = Math.max(30, Math.round(baseCssR * uScale));
+      const hitR = Math.max(minTapWorld, Math.round(baseCssR * uScale));
       if (Math.hypot(wx - s.x, wy - (s.y - 6 * uScale)) <= hitR) return { kind: 'spot', spot: s };
     }
-    if (Math.hypot(wx - CASTLE_POS.x, wy - (CASTLE_POS.y - 8 * uScale)) <= Math.max(42, Math.round(45 * uScale))) return { kind: 'castle' };
+    if (Math.hypot(wx - CASTLE_POS.x, wy - (CASTLE_POS.y - 8 * uScale)) <= Math.max(42, Math.max(minTapWorld, Math.round(45 * uScale)))) return { kind: 'castle' };
     return null;
   }
 
@@ -3252,58 +3272,336 @@
     });
   }
 
-  function drawMapBackground(c) {
-    if (mapBgReady && mapBgImg) {
-      const iw = mapBgImg.naturalWidth || mapBgImg.width || WORLD_W;
-      const ih = mapBgImg.naturalHeight || mapBgImg.height || WORLD_H;
-      const imgRatio = iw / Math.max(1, ih);
-      const worldRatio = WORLD_W / WORLD_H;
-      if (Math.abs(imgRatio - worldRatio) < 0.02) {
-        c.drawImage(mapBgImg, 0, 0, WORLD_W, WORLD_H);
-      } else if (imgRatio > worldRatio) {
-        const sw = ih * worldRatio;
-        c.drawImage(mapBgImg, (iw - sw) * 0.5, 0, sw, ih, 0, 0, WORLD_W, WORLD_H);
-      } else {
-        const sh = iw / worldRatio;
-        c.drawImage(mapBgImg, 0, (ih - sh) * 0.5, iw, sh, 0, 0, WORLD_W, WORLD_H);
+  function ensureMacroMapCanvas() {
+    if (macroMapCanvas) return macroMapCanvas;
+    try {
+      const size = GRID_SIZE * 2; // 200x200px ultra-leve
+      const mc = document.createElement('canvas');
+      mc.width = size;
+      mc.height = size;
+      const mctx = mc.getContext('2d');
+      if (mctx && WD) {
+        const bmMap = WD.BIOMES || {};
+        for (let gy = 0; gy < GRID_SIZE; gy++) {
+          for (let gx = 0; gx < GRID_SIZE; gx++) {
+            let col;
+            if (WD.isBridgeCell(gx, gy)) {
+              col = '#b59d78';
+            } else if (WD.isRiverTile(gx, gy)) {
+              col = '#1e587a';
+            } else {
+              const bm = bmMap[WD.biomeAt(gx, gy)] || bmMap.plains;
+              const alt = ((gx * 37 + gy * 17) & 3) === 0;
+              col = alt ? bm.groundB : bm.groundA;
+            }
+            mctx.fillStyle = col;
+            mctx.fillRect(gx * 2, gy * 2, 2, 2);
+          }
+        }
+        // Realça região central (45..55)
+        mctx.strokeStyle = 'rgba(249, 115, 22, 0.45)';
+        mctx.lineWidth = 1.5;
+        mctx.strokeRect(45 * 2, 45 * 2, 11 * 2, 11 * 2);
       }
+      macroMapCanvas = mc;
+      return mc;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function tileHash01(gx, gy, salt) {
+    let h = ((gx * 374761393) ^ (gy * 668265263) ^ ((salt || 0) * 1442695041)) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  }
+
+  function drawMapBackground(c, minGx, maxGx, minGy, maxGy, lod) {
+    const x0 = clamp(minGx | 0, 0, GRID_SIZE - 1);
+    const x1 = clamp(maxGx | 0, 0, GRID_SIZE - 1);
+    const y0 = clamp(minGy | 0, 0, GRID_SIZE - 1);
+    const y1 = clamp(maxGy | 0, 0, GRID_SIZE - 1);
+
+    if (lod === 'far') {
+      const mc = ensureMacroMapCanvas();
+      if (mc) {
+        c.drawImage(mc, 0, 0, WORLD_W, WORLD_H);
+      } else {
+        c.fillStyle = '#253c24';
+        c.fillRect(0, 0, WORLD_W, WORLD_H);
+      }
+      if (mapBgReady && mapBgImg) {
+        c.save();
+        c.globalAlpha = 0.22;
+        c.drawImage(mapBgImg, 0, 0, WORLD_W, WORLD_H);
+        c.restore();
+      }
+      c.save();
+      c.strokeStyle = 'rgba(255,255,255,0.07)';
+      c.lineWidth = Math.max(12, 1.2 / Math.max(0.032, cam.zoom));
+      for (let g = 20; g < GRID_SIZE; g += 20) {
+        c.beginPath(); c.moveTo(g * TILE_PX, 0); c.lineTo(g * TILE_PX, WORLD_H); c.stroke();
+        c.beginPath(); c.moveTo(0, g * TILE_PX); c.lineTo(WORLD_W, g * TILE_PX); c.stroke();
+      }
+      c.restore();
       return;
     }
-    const bg = c.createLinearGradient(0, 0, WORLD_W, WORLD_H);
-    bg.addColorStop(0, '#2c4627');
-    bg.addColorStop(0.55, '#1f3622');
-    bg.addColorStop(1, '#162519');
-    c.fillStyle = bg;
-    c.fillRect(0, 0, WORLD_W, WORLD_H);
+
+    const bmMap = (WD && WD.BIOMES) ? WD.BIOMES : {};
+    const isClose = lod === 'close';
+
+    // 1. Terreno orgânico sem quinas quadriculadas (base contínua + manchas suaves de bioma)
+    const gxStart = Math.max(0, x0 - 1), gxEnd = Math.min(GRID_SIZE - 1, x1 + 1);
+    const gyStart = Math.max(0, y0 - 1), gyEnd = Math.min(GRID_SIZE - 1, y1 + 1);
+    for (let gy = gyStart; gy <= gyEnd; gy++) {
+      const py = gy * TILE_PX;
+      for (let gx = gxStart; gx <= gxEnd; gx++) {
+        const px = gx * TILE_PX;
+        const bmId = WD ? WD.biomeAt(gx, gy) : 'plains';
+        const bm = bmMap[bmId] || { groundA: '#3d5a2b', groundB: '#4a6b34', accent: '#84cc16' };
+        c.fillStyle = bm.groundA;
+        c.fillRect(px, py, TILE_PX + 1, TILE_PX + 1);
+      }
+    }
+    c.save();
+    for (let gy = gyStart; gy <= gyEnd; gy++) {
+      const py = gy * TILE_PX;
+      for (let gx = gxStart; gx <= gxEnd; gx++) {
+        const px = gx * TILE_PX;
+        const bmId = WD ? WD.biomeAt(gx, gy) : 'plains';
+        const bm = bmMap[bmId] || { groundA: '#3d5a2b', groundB: '#4a6b34', accent: '#84cc16' };
+        const n1 = tileHash01(gx, gy, 1);
+        const n2 = tileHash01(gx, gy, 3);
+        c.globalAlpha = 0.28 + n1 * 0.14;
+        c.fillStyle = bm.groundB;
+        c.beginPath();
+        c.arc(px + (0.2 + n1 * 0.6) * TILE_PX, py + (0.2 + n2 * 0.6) * TILE_PX, TILE_PX * 0.78, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+    c.restore();
+
+    // 2. Textura ilustrada sutil de 1798563308190.jpg em blocos de 12x12 tiles (mantém estética medieval coesa)
+    if (mapBgReady && mapBgImg) {
+      const chunkTiles = 12;
+      const chunkPx = chunkTiles * TILE_PX;
+      const cMinX = Math.floor(x0 / chunkTiles);
+      const cMaxX = Math.floor(x1 / chunkTiles);
+      const cMinY = Math.floor(y0 / chunkTiles);
+      const cMaxY = Math.floor(y1 / chunkTiles);
+      c.save();
+      c.globalAlpha = isClose ? 0.22 : 0.14;
+      for (let cy = cMinY; cy <= cMaxY; cy++) {
+        for (let cx = cMinX; cx <= cMaxX; cx++) {
+          const fx = (cx & 1) ? -1 : 1;
+          const fy = (cy & 1) ? -1 : 1;
+          if (fx === 1 && fy === 1) {
+            c.drawImage(mapBgImg, cx * chunkPx, cy * chunkPx, chunkPx, chunkPx);
+          } else {
+            c.save();
+            c.translate(cx * chunkPx + (fx < 0 ? chunkPx : 0), cy * chunkPx + (fy < 0 ? chunkPx : 0));
+            c.scale(fx, fy);
+            c.drawImage(mapBgImg, 0, 0, chunkPx, chunkPx);
+            c.restore();
+          }
+        }
+      }
+      c.restore();
+    }
+
+    // 3. Estradas arteriais suaves (sem feixes cruzando todos os nós)
+    if (isClose || lod === 'mid') {
+      const visSpots = WD && WD.provider ? WD.provider.queryViewport({ minGx: x0 - 2, maxGx: x1 + 2, minGy: y0 - 2, maxGy: y1 + 2 }) : { castles: [], spawns: [] };
+      const allVis = visSpots.castles.concat(visSpots.spawns);
+      c.save();
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.strokeStyle = 'rgba(138, 108, 66, 0.24)';
+      c.lineWidth = isClose ? 12 : 16;
+      let roadCount = 0;
+      for (let i = 0; i < allVis.length && roadCount < 8; i++) {
+        const s = allVis[i];
+        if (!s || (s.kind !== 'bot' && s.kind !== 'resource')) continue;
+        if (Math.hypot(s.x - CASTLE_POS.x, s.y - CASTLE_POS.y) > TILE_PX * 7) continue;
+        const poly = getRoutePoly(s.id);
+        if (!poly || poly.pts.length < 2) continue;
+        c.beginPath();
+        c.moveTo(poly.pts[0].x, poly.pts[0].y);
+        for (let k = 1; k < poly.pts.length; k++) c.lineTo(poly.pts[k].x, poly.pts[k].y);
+        c.stroke();
+        roadCount++;
+      }
+      c.restore();
+    }
+
+    // 3b. Rio contínuo sinuoso + pontes de pedra reais (culling vertical)
+    const rMinY = Math.max(-1, y0 - 2);
+    const rMaxY = Math.min(GRID_SIZE, y1 + 2);
+    let riverInView = false;
+    const rPts = [];
+    for (let gy = rMinY; gy <= rMaxY; gy++) {
+      const gxRiver = WD ? WD.riverXAtGridY(gy) : 45.2;
+      if (gxRiver >= x0 - 3 && gxRiver <= x1 + 3) riverInView = true;
+      rPts.push({ x: (gxRiver + 0.5) * TILE_PX, y: (gy + 0.5) * TILE_PX });
+    }
+    if (riverInView && rPts.length >= 2) {
+      const traceCurve = () => {
+        c.beginPath();
+        c.moveTo(rPts[0].x, rPts[0].y);
+        for (let i = 1; i < rPts.length - 1; i++) {
+          const mx = (rPts[i].x + rPts[i + 1].x) * 0.5;
+          const my = (rPts[i].y + rPts[i + 1].y) * 0.5;
+          c.quadraticCurveTo(rPts[i].x, rPts[i].y, mx, my);
+        }
+        c.lineTo(rPts[rPts.length - 1].x, rPts[rPts.length - 1].y);
+      };
+      c.save();
+      c.lineCap = 'round';
+      c.lineJoin = 'round';
+      c.strokeStyle = 'rgba(176, 146, 98, 0.56)'; c.lineWidth = 74; traceCurve(); c.stroke();
+      c.strokeStyle = '#184764'; c.lineWidth = 54; traceCurve(); c.stroke();
+      c.strokeStyle = '#25668a'; c.lineWidth = 34; traceCurve(); c.stroke();
+      c.restore();
+
+      const bridges = (WD && Array.isArray(WD.BRIDGE_CELLS)) ? WD.BRIDGE_CELLS : [];
+      for (let i = 0; i < bridges.length; i++) {
+        const b = bridges[i];
+        if (b.gx < x0 - 2 || b.gx > x1 + 2 || b.gy < y0 - 2 || b.gy > y1 + 2) continue;
+        const bx = ((WD ? WD.riverXAtGridY(b.gy) : b.gx) + 0.5) * TILE_PX;
+        const by = (b.gy + 0.5) * TILE_PX;
+        c.save();
+        c.fillStyle = 'rgba(9, 18, 28, 0.38)';
+        rr(c, bx - 64, by - 16, 128, 42, 8); c.fill();
+        c.fillStyle = '#6b5e4d';
+        c.strokeStyle = '#3d3328';
+        c.lineWidth = 2.2;
+        rr(c, bx - 62, by - 22, 124, 44, 7); c.fill(); c.stroke();
+        c.fillStyle = '#a39176';
+        rr(c, bx - 60, by - 15, 120, 30, 5); c.fill();
+        c.strokeStyle = 'rgba(61, 51, 40, 0.45)';
+        c.lineWidth = 1.4;
+        for (let ox = -44; ox <= 44; ox += 22) {
+          c.beginPath(); c.moveTo(bx + ox, by - 15); c.lineTo(bx + ox, by + 15); c.stroke();
+        }
+        c.restore();
+      }
+    }
+
+    // 4. Micro-detalhes de bioma (Close LOD apenas)
+    if (isClose) {
+      c.save();
+      for (let gy = y0; gy <= y1; gy++) {
+        const py = gy * TILE_PX;
+        for (let gx = x0; gx <= x1; gx++) {
+          if (WD && (WD.isRiverTile(gx, gy) || WD.isBridgeCell(gx, gy))) continue;
+          const h1 = tileHash01(gx, gy, 7);
+          if (h1 < 0.36) continue;
+          const px = gx * TILE_PX;
+          const h2 = tileHash01(gx, gy, 19);
+          const ox = px + 18 + h2 * (TILE_PX - 36);
+          const oy = py + 18 + tileHash01(gx, gy, 31) * (TILE_PX - 36);
+          const bmId = WD ? WD.biomeAt(gx, gy) : 'plains';
+          if (bmId === 'forest') {
+            ell(c, ox + 2, oy + 7, 11, 5, 'rgba(0,0,0,0.22)');
+            circ(c, ox, oy, 11, '#1a3a22', '#0d2312', 1.2);
+            circ(c, ox - 3, oy - 3, 7, '#2f6039');
+          } else if (bmId === 'desert') {
+            c.strokeStyle = 'rgba(217, 169, 98, 0.36)';
+            c.lineWidth = 2.2;
+            c.beginPath();
+            c.arc(ox, oy + 6, 15, Math.PI * 1.15, Math.PI * 1.85);
+            c.stroke();
+            if (h1 > 0.78) circ(c, ox + 8, oy, 4, '#b48a4f', '#6b4d24', 1);
+          } else if (bmId === 'swamp') {
+            ell(c, ox, oy + 3, 14, 7, 'rgba(20, 82, 80, 0.45)', h2 * 0.6);
+            c.strokeStyle = 'rgba(94, 234, 212, 0.25)';
+            c.lineWidth = 1;
+            c.beginPath(); c.ellipse(ox, oy + 3, 10, 4.5, h2 * 0.6, 0, Math.PI); c.stroke();
+          } else if (bmId === 'mountain') {
+            polyPath(c, [[ox - 10, oy + 6], [ox - 2, oy - 9], [ox + 10, oy + 6]], '#574a4d', '#231c1e', 1.2);
+            if (h1 > 0.84) {
+              c.strokeStyle = 'rgba(249, 115, 22, 0.55)';
+              c.lineWidth = 1.6;
+              c.beginPath(); c.moveTo(ox - 6, oy + 5); c.lineTo(ox + 2, oy - 1); c.lineTo(ox + 8, oy + 7); c.stroke();
+            }
+          } else {
+            c.fillStyle = h2 > 0.5 ? 'rgba(132, 204, 22, 0.35)' : 'rgba(250, 204, 21, 0.28)';
+            c.beginPath(); c.arc(ox, oy, 2.2, 0, Math.PI * 2); c.fill();
+            c.beginPath(); c.arc(ox + 6, oy + 3, 1.8, 0, Math.PI * 2); c.fill();
+          }
+        }
+      }
+      c.restore();
+    }
+
+    // 5. Grade tática sutil & fronteira de setor 10x10 & Zona Central (45..55)
+    c.save();
+    if (isClose) {
+      c.strokeStyle = 'rgba(255,255,255,0.045)';
+      c.lineWidth = 1;
+      c.beginPath();
+      for (let gx = x0; gx <= x1 + 1; gx++) {
+        c.moveTo(gx * TILE_PX, y0 * TILE_PX);
+        c.lineTo(gx * TILE_PX, (y1 + 1) * TILE_PX);
+      }
+      for (let gy = y0; gy <= y1 + 1; gy++) {
+        c.moveTo(x0 * TILE_PX, gy * TILE_PX);
+        c.lineTo((x1 + 1) * TILE_PX, gy * TILE_PX);
+      }
+      c.stroke();
+    }
+    c.strokeStyle = 'rgba(217, 178, 74, 0.14)';
+    c.lineWidth = Math.max(1.5, 1.8 / Math.max(0.16, cam.zoom));
+    for (let gx = Math.ceil(x0 / 10) * 10; gx <= x1 + 1; gx += 10) {
+      c.beginPath(); c.moveTo(gx * TILE_PX, y0 * TILE_PX); c.lineTo(gx * TILE_PX, (y1 + 1) * TILE_PX); c.stroke();
+    }
+    for (let gy = Math.ceil(y0 / 10) * 10; gy <= y1 + 1; gy += 10) {
+      c.beginPath(); c.moveTo(x0 * TILE_PX, gy * TILE_PX); c.lineTo((x1 + 1) * TILE_PX, gy * TILE_PX); c.stroke();
+    }
+    if (x1 >= 44 && x0 <= 56 && y1 >= 44 && y0 <= 56) {
+      c.strokeStyle = 'rgba(249, 115, 22, 0.42)';
+      c.lineWidth = 2.6;
+      c.setLineDash([12, 8]);
+      c.strokeRect(45 * TILE_PX, 45 * TILE_PX, 11 * TILE_PX, 11 * TILE_PX);
+    }
+    c.restore();
   }
 
   function generateDynamicProps() {
     const rand = hashRand(42077);
-    const dragon = SPOTS.find((s) => s.id === 'mob_dragon') || { x: 828, y: 184 };
+    const dragon = getSpotById('mob_dragon') || { x: 47 * TILE_PX, y: 50 * TILE_PX };
 
-    clouds = [
-      { x: 240, y: 310, rx: 175, ry: 66, speed: 17, alpha: 0.10 },
-      { x: 820, y: 690, rx: 215, ry: 80, speed: 13, alpha: 0.09 },
-      { x: 1020, y: 1180, rx: 190, ry: 72, speed: 15, alpha: 0.10 },
-      { x: 380, y: 1380, rx: 165, ry: 60, speed: 14, alpha: 0.08 }
-    ];
-
-    // Bando de 3 pássaros cruzando o céu ocasionalmente
-    flock = [
-      { x: -120, y: 390, vx: 66, wing: 0.2, phase: 0.0, s: 1.0 },
-      { x: -158, y: 366, vx: 66, wing: 1.4, phase: 1.2, s: 0.86 },
-      { x: -172, y: 412, vx: 66, wing: 2.6, phase: 2.5, s: 0.92 }
-    ];
-
-    // Reflexos cintilantes sutis sobre o rio real de 1798563308190.jpg
-    glints = [];
-    for (let i = 0; i < 32; i++) {
-      const gy = 330 + (i * (WORLD_H - 390)) / 32 + rand() * 14;
-      if (Math.abs(gy - BRIDGE_Y) < 42) continue;
-      glints.push({ x: riverCenterX(gy) + (rand() - 0.5) * 38, y: gy, phase: rand() * 6.28, spd: 2.1 + rand() * 2.4, w: 5 + rand() * 7 });
+    clouds = [];
+    for (let i = 0; i < 16; i++) {
+      clouds.push({
+        x: rand() * WORLD_W,
+        y: rand() * WORLD_H,
+        rx: 170 + rand() * 140,
+        ry: 65 + rand() * 48,
+        speed: 14 + rand() * 12,
+        alpha: 0.08 + rand() * 0.05
+      });
     }
 
-    // Brasas sutis ao redor do Covil do Dragão (no penhasco das cachoeiras)
+    flock = [
+      { x: CASTLE_POS.x - 420, y: CASTLE_POS.y - 240, vx: 66, wing: 0.2, phase: 0.0, s: 1.0 },
+      { x: CASTLE_POS.x - 458, y: CASTLE_POS.y - 264, vx: 66, wing: 1.4, phase: 1.2, s: 0.86 },
+      { x: CASTLE_POS.x - 472, y: CASTLE_POS.y - 218, vx: 66, wing: 2.6, phase: 2.5, s: 0.92 }
+    ];
+
+    glints = [];
+    for (let i = 0; i < 64; i++) {
+      const gy = (i / 64) * (GRID_SIZE - 1);
+      const rx = WD ? WD.riverXAtGridY(gy) : 45.2;
+      glints.push({
+        x: (rx + 0.5 + (rand() - 0.5) * 0.7) * TILE_PX,
+        y: (gy + rand()) * TILE_PX,
+        phase: rand() * 6.28,
+        spd: 2.1 + rand() * 2.4,
+        w: 6 + rand() * 8
+      });
+    }
+
     embers = [];
     for (let i = 0; i < 24; i++) {
       const life = 1.4 + rand() * 2.4;
@@ -3321,41 +3619,50 @@
   }
 
   // =========================================================
-  // RENDERIZAÇÃO ANIMADA SOBRE A ARTE (60 FPS)
+  // RENDERIZAÇÃO ANIMADA SOBRE O MUNDO CONTÍNUO (60 FPS)
   // =========================================================
-  function drawRiverAnimation(c) {
-    c.save(); c.lineCap = 'round';
-    // Correnteza suave acompanhando a curva real do rio (abaixo das cachoeiras)
-    for (let lane = -1; lane <= 1; lane++) {
-      const ox = lane * 11;
-      for (let seg = 0; seg < 12; seg++) {
-        const y0 = 320 + ((seg * 102 + simTime * (36 + lane * 6)) % (WORLD_H - 330));
-        const y1 = Math.min(WORLD_H - 12, y0 + 22 + (seg % 3) * 8);
-        if (Math.abs(y0 - BRIDGE_Y) < 34) continue;
-        c.strokeStyle = lane === 0 ? 'rgba(224,242,254,0.26)' : 'rgba(186,230,253,0.16)';
-        c.lineWidth = lane === 0 ? 2.4 : 1.6;
-        c.beginPath(); c.moveTo(riverCenterX(y0) + ox, y0); c.lineTo(riverCenterX(y1) + ox, y1); c.stroke();
+  function drawRiverAnimation(c, minGx, maxGx, minGy, maxGy, lod) {
+    if (lod === 'far') return;
+    const x0 = clamp((minGx | 0) - 2, 0, GRID_SIZE - 1);
+    const x1 = clamp((maxGx | 0) + 2, 0, GRID_SIZE - 1);
+    const y0 = clamp((minGy | 0) - 1, 0, GRID_SIZE - 1);
+    const y1 = clamp((maxGy | 0) + 1, 0, GRID_SIZE - 1);
+    c.save();
+    c.lineCap = 'round';
+    for (let gy = y0; gy <= y1; gy++) {
+      const rx = WD ? WD.riverXAtGridY(gy) : 45.2;
+      const gxRound = Math.round(rx);
+      if (gxRound < x0 || gxRound > x1) continue;
+      if (WD && WD.isBridgeCell(gxRound, gy)) {
+        const bx = (gxRound + 0.5) * TILE_PX;
+        const by = (gy + 0.5) * TILE_PX;
+        c.strokeStyle = 'rgba(224,242,254,' + (0.28 + Math.sin(simTime * 3.5 + gy) * 0.1).toFixed(2) + ')';
+        c.lineWidth = 2.4;
+        c.beginPath(); c.moveTo(bx - 24, by + 24); c.quadraticCurveTo(bx, by + 33, bx + 24, by + 24); c.stroke();
+        continue;
+      }
+      const cx = (rx + 0.5) * TILE_PX;
+      const wy = gy * TILE_PX + ((simTime * 42 + gy * 29) % (TILE_PX * 0.72));
+      c.strokeStyle = (gy % 2 === 0) ? 'rgba(224,242,254,0.26)' : 'rgba(186,230,253,0.17)';
+      c.lineWidth = (gy % 2 === 0) ? 2.3 : 1.5;
+      c.beginPath();
+      c.moveTo(cx + ((gy % 3) - 1) * 12, wy);
+      c.lineTo(cx + ((gy % 3) - 1) * 12, wy + 24);
+      c.stroke();
+    }
+    if (lod === 'close') {
+      const minX = x0 * TILE_PX, maxX = (x1 + 1) * TILE_PX;
+      const minY = y0 * TILE_PX, maxY = (y1 + 1) * TILE_PX;
+      for (let i = 0; i < glints.length; i++) {
+        const g = glints[i];
+        if (g.x < minX || g.x > maxX || g.y < minY || g.y > maxY) continue;
+        const a = Math.max(0, Math.sin(simTime * g.spd + g.phase));
+        if (a < 0.28) continue;
+        c.strokeStyle = 'rgba(240, 249, 255, ' + (a * 0.54).toFixed(2) + ')';
+        c.lineWidth = 1.8;
+        c.beginPath(); c.moveTo(g.x - g.w * a, g.y); c.lineTo(g.x + g.w * a, g.y); c.stroke();
       }
     }
-    // Reflexos cintilantes na água
-    for (let i = 0; i < glints.length; i++) {
-      const g = glints[i];
-      const a = Math.max(0, Math.sin(simTime * g.spd + g.phase));
-      if (a < 0.28) continue;
-      c.strokeStyle = 'rgba(240, 249, 255, ' + (a * 0.56).toFixed(2) + ')';
-      c.lineWidth = 1.8;
-      c.beginPath(); c.moveTo(g.x - g.w * a, g.y); c.lineTo(g.x + g.w * a, g.y); c.stroke();
-    }
-    // Névoa sutil nas bases das duas cachoeiras ao norte
-    for (let i = 0; i < WATERFALL_MIST_PTS.length; i++) {
-      const wf = WATERFALL_MIST_PTS[i];
-      const pulse = 0.20 + Math.sin(simTime * 2.4 + i * 1.9) * 0.08;
-      glow(c, wf.x, wf.y, wf.r + Math.sin(simTime * 1.8 + i) * 4, 'rgba(224,242,254,' + pulse.toFixed(2) + ')', 'rgba(224,242,254,0)');
-    }
-    // Espuma suave sob o arco da ponte de pedra real
-    c.strokeStyle = 'rgba(224,242,254,' + (0.28 + Math.sin(simTime * 3.5) * 0.1).toFixed(2) + ')';
-    c.lineWidth = 2.6;
-    c.beginPath(); c.moveTo(BRIDGE_CX - 26, BRIDGE_Y + 26); c.quadraticCurveTo(BRIDGE_CX, BRIDGE_Y + 35, BRIDGE_CX + 26, BRIDGE_Y + 26); c.stroke();
     c.restore();
   }
 
@@ -3455,7 +3762,7 @@
     c.restore();
   }
 
-  function drawBotCastle(c, bot, march, info, now) {
+  function drawBotCastle(c, bot, march, info, now, lod) {
     const x = bot.x, y = bot.y, lv = getSpotLevel(bot);
     const isAlly = bot.relation === 'ally';
     const rt = march && combatRuntime[march.id];
@@ -3468,7 +3775,32 @@
     const roofLit = isAlly ? '#2563eb' : (bot.bannerCol || '#b91c1c');
     const roofDark = isAlly ? '#1e3a8a' : '#3b0764';
     const sp = getWorldSprite(isAlly ? 'bot_ally' : 'bot_rival');
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const activeLod = lod || getZoomLod();
+    const z = Math.max(0.16, cam.zoom || 0.50);
+    const border = isAlly ? '#60a5fa' : (bot.trimCol || '#f43f5e');
+    const bg = isAlly ? 'rgba(10,24,52,0.94)' : 'rgba(38,10,28,0.94)';
+    const txt = isAlly ? '#e0f2fe' : '#fce7f3';
+
+    if (activeLod === 'mid') {
+      const r = 12 / z;
+      c.save();
+      if (onCd && !isAlly) c.globalAlpha = 0.65;
+      glow(c, x, y, r * 1.9, isAlly ? 'rgba(56,189,248,0.28)' : 'rgba(244,63,94,0.28)', 'rgba(0,0,0,0)');
+      if (march && info && info.phase !== 'ready') {
+        drawActivePulseRing(c, x, y, r * 1.45, r * 0.72, isAlly ? '#60a5fa' : '#fb7185');
+      }
+      c.fillStyle = bg;
+      c.strokeStyle = border;
+      c.lineWidth = Math.max(1.5, 2 / z);
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.font = Math.round(13.5 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(isAlly ? '🛡️' : '🏴', x, y + 0.5 / z);
+      c.restore();
+      queueOrDrawLabel(c, x, y + 16 / z, '[' + bot.tag + '] Nv.' + lv, border, bg, txt, true);
+      return;
+    }
+
     const uScale = getWorldEntityScale(z) / z;
     const targetH = isAlly ? 74 : 76;
     const drawH = targetH * uScale;
@@ -3517,9 +3849,6 @@
       drawBar(c, x, y - (sp ? 59 : 36) * uScale, 42 * uScale, Math.max(7, 4.5 * uScale), rt.enemyHp, '#ef4444', rt.enemyTrail);
     }
 
-    const border = isAlly ? '#60a5fa' : (bot.trimCol || '#f43f5e');
-    const bg = isAlly ? 'rgba(10,24,52,0.94)' : 'rgba(38,10,28,0.94)';
-    const txt = isAlly ? '#e0f2fe' : '#fce7f3';
     const lblY = y + (sp ? 25 : 19) * uScale;
     const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     const statusGap = Math.ceil(23 * invPill);
@@ -3600,12 +3929,12 @@
   let labelQueue = null;
   let medallionQueue = null;
 
-  function queueOrDrawLabel(c, x, y, text, border, bg, textColor, small, noClamp) {
+  function queueOrDrawLabel(c, x, y, text, border, bg, textColor, small, noClamp, opts) {
     if (labelQueue) {
-      labelQueue.push({ kind: 'pill', x, y, text, border, bg, textColor, small, noClamp });
+      labelQueue.push({ kind: 'pill', x, y, text, border, bg, textColor, small, noClamp, opts });
       return;
     }
-    drawLabelPill(c, x, y, text, border, bg, textColor, small, noClamp);
+    drawLabelPill(c, x, y, text, border, bg, textColor, small, noClamp, opts);
   }
 
   function queueOrDrawBar(c, x, y, w, h, ratio, fill, trailRatio) {
@@ -3616,12 +3945,22 @@
     drawBar(c, x, y, w, h, ratio, fill, trailRatio);
   }
 
-  function drawLabelPill(c, x, y, text, border, bg, textColor, small, noClamp) {
+  function drawLabelPill(c, x, y, text, border, bg, textColor, small, noClamp, opts) {
     c.save();
-    const z = Math.max(0.34, cam.zoom || 0.50);
-    const inv = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
+    const rawZoom = cam.zoom || 0.50;
+    const isFar = !!(noClamp && rawZoom < 0.25);
+    const z = isFar ? Math.max(0.032, rawZoom) : Math.max(0.16, rawZoom);
+    const inv = isFar
+      ? clamp(0.88 / z, 1.0, 28)
+      : (rawZoom < 0.48
+          ? clamp(0.84 / Math.max(0.16, rawZoom), 0.95, 4.6)
+          : clamp(0.76 / Math.max(0.4, rawZoom), 0.88, 1.24));
     c.font = '700 ' + (small ? 11.5 : 12.5) + 'px "Inter", system-ui, sans-serif';
-    const pw = Math.ceil(c.measureText(text).width) + 16;
+    const avImg = opts && opts.avatarImg;
+    const hasAv = !!(avImg && avImg.complete && avImg.naturalWidth > 0);
+    const avBox = small ? 16 : 18;
+    const avPad = hasAv ? (avBox + 5) : 0;
+    const pw = Math.ceil(c.measureText(text).width) + 16 + avPad;
     const ph = small ? 21 : 23;
     let drawX = x;
     let drawY = y;
@@ -3658,12 +3997,30 @@
     rr(c, -pw / 2, -ph / 2, pw, ph, ph / 2);
     c.fill();
     c.stroke();
+    if (hasAv) {
+      const ax = -pw / 2 + 4;
+      const ay = -avBox / 2;
+      c.save();
+      rr(c, ax, ay, avBox, avBox, 5);
+      c.clip();
+      const iw = avImg.naturalWidth || avBox;
+      const ih = avImg.naturalHeight || avBox;
+      const side = Math.min(iw, ih);
+      c.drawImage(avImg, (iw - side) * 0.5, (ih - side) * 0.5, side, side, ax, ay, avBox, avBox);
+      c.restore();
+      c.save();
+      c.strokeStyle = '#facc15';
+      c.lineWidth = 1.25;
+      rr(c, ax, ay, avBox, avBox, 5);
+      c.stroke();
+      c.restore();
+    }
     c.fillStyle = textColor || '#fef3c7';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.shadowColor = 'rgba(0,0,0,0.72)';
     c.shadowBlur = 2;
-    c.fillText(text, 0, 0.5);
+    c.fillText(text, avPad * 0.5, 0.5);
     c.restore();
   }
 
@@ -3696,10 +4053,35 @@
     c.strokeStyle = trimCol; c.lineWidth = 1.1; c.stroke();
   }
 
-  function drawCastle(c) {
+  function drawCastle(c, lod) {
     const x = CASTLE_POS.x, y = CASTLE_POS.y, pending = totalPendingLoot();
     const sp = getWorldSprite('castle_player');
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const activeLod = lod || getZoomLod();
+    const idn = WD ? WD.getPlayerIdentity() : { name: 'Cavaleiro', label: 'Cavaleiro', fortLv: 1, avatarSrc: 'assets/heroes/alaric.png' };
+    refreshPlayerAvatarImg(idn.avatarSrc);
+    const avImg = (playerAvImg && playerAvImg.complete && playerAvImg.naturalWidth > 0) ? playerAvImg : null;
+    const z = Math.max(0.16, cam.zoom || 0.50);
+    const castleTitle = (avImg ? '' : '🏰 ') + idn.label + ' • Nv.' + idn.fortLv;
+
+    if (activeLod === 'mid') {
+      const r = 13.5 / z;
+      c.save();
+      glow(c, x, y, r * 2.1, pending > 0 ? 'rgba(74,222,128,0.34)' : 'rgba(250,204,21,0.30)', 'rgba(0,0,0,0)');
+      c.fillStyle = 'rgba(12,28,22,0.95)';
+      c.strokeStyle = '#facc15';
+      c.lineWidth = Math.max(1.8, 2.4 / z);
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.font = Math.round(15 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText('🏰', x, y + 0.5 / z);
+      c.restore();
+      queueOrDrawLabel(c, x, y + 17 / z, castleTitle, '#facc15', 'rgba(12,18,32,0.95)', '#fef3c7', true, false, { avatarImg: avImg });
+      if (pending > 0) {
+        queueOrDrawLabel(c, x, y - 16 / z, '🎁 +' + formatNum(pending), '#86efac', 'rgba(20,83,45,0.92)', '#dcfce7', true);
+      }
+      return;
+    }
+
     const uScale = getWorldEntityScale(z) / z;
     const drawH = 82 * uScale;
     c.save();
@@ -3754,7 +4136,7 @@
     if (drInfo && drInfo.fliesOnMap) {
       drawOrbitingDragon(c, x, y, uScale, drInfo);
     }
-    queueOrDrawLabel(c, x, y + (sp ? 29 : 25) * uScale, '🏰 Seu Castelo', '#facc15', 'rgba(12,18,32,0.94)', '#fef3c7', false);
+    queueOrDrawLabel(c, x, y + (sp ? 29 : 25) * uScale, castleTitle, '#facc15', 'rgba(12,18,32,0.95)', '#fef3c7', false, false, { avatarImg: avImg });
     if (pending > 0) {
       queueOrDrawLabel(c, x, getCastleTowerTopY() - 16 / z, '🎁 +' + formatNum(pending), '#86efac', 'rgba(20,83,45,0.92)', '#dcfce7', true);
     }
@@ -3813,15 +4195,42 @@
   function drawResourceSpot(c, spot, march, info, now) {
     const x = spot.x, y = spot.y, lv = getSpotLevel(spot);
     const respawnAt = getSpotRespawnAt(spot.id), onCd = !march && respawnAt > now;
-    const spKey = spot.id; // res_wood, res_food, res_stone, res_iron
+    const resKind = spot.res || (spot.id === 'res_food' ? 'food' : (spot.id === 'res_stone' ? 'stone' : (spot.id === 'res_iron' ? 'iron' : 'wood')));
+    const spKey = (spot.spriteKey && WORLD_SPRITE_FILES[spot.spriteKey]) ? spot.spriteKey : ('res_' + resKind);
     const sp = getWorldSprite(spKey);
-    const z = Math.max(0.34, cam.zoom || 0.50);
-    const uScale = getWorldEntityScale(z) / z;
-    const targetH = spot.id === 'res_stone' ? 56 : 54;
-    const drawH = targetH * uScale;
-
+    const lod = getZoomLod();
+    const z = Math.max(0.16, cam.zoom || 0.50);
     const gathering = isGatheringInside(march, info);
     const rv = !onCd ? getTrioRichVein(spot.id, now) : null;
+
+    if (lod === 'mid') {
+      if (onCd && !march) return;
+      const r = (rv ? 10.5 : 8.5) / z;
+      const bdr = rv ? '#fde047' : '#d9b24a';
+      const bg = rv ? 'rgba(56,36,6,0.94)' : 'rgba(10,15,28,0.90)';
+      c.save();
+      if (rv) glow(c, x, y, r * 1.8, 'rgba(250,204,21,0.38)', 'rgba(250,204,21,0)');
+      else if (march && info && info.phase !== 'ready') drawActivePulseRing(c, x, y, r * 1.45, r * 0.72, '#fde047');
+      c.fillStyle = bg;
+      c.strokeStyle = bdr;
+      c.lineWidth = Math.max(1.2, 1.8 / z);
+      c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.font = Math.round(11.5 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(spot.icon || '🌲', x, y + 0.5 / z);
+      c.restore();
+      if (rv || march) {
+        queueOrDrawLabel(c, x, y + 14 / z, (rv ? '✨×' + rv.mult + ' ' : '') + spot.icon + ' Nv.' + lv, bdr, bg, '#fef3c7', true);
+      } else {
+        queueOrDrawLabel(c, x, y + 14 / z, spot.icon + ' Nv.' + lv, bdr, bg, '#fef3c7', true);
+      }
+      return;
+    }
+
+    const uScale = getWorldEntityScale(z) / z;
+    const targetH = resKind === 'stone' ? 56 : 54;
+    const drawH = targetH * uScale;
+
     c.save(); if (onCd) c.globalAlpha = 0.56;
     if (rv) {
       const vp = 0.52 + Math.sin(simTime * 4.4) * 0.22;
@@ -3839,7 +4248,7 @@
     if (onCd) {
       const rp = 0.45 + Math.sin(simTime * 3.2) * 0.2;
       c.save();
-      c.strokeStyle = (spot.id === 'res_food' || spot.id === 'res_wood') ? ('rgba(74,222,128,' + rp.toFixed(2) + ')') : ('rgba(148,163,184,' + rp.toFixed(2) + ')');
+      c.strokeStyle = (resKind === 'food' || resKind === 'wood') ? ('rgba(74,222,128,' + rp.toFixed(2) + ')') : ('rgba(148,163,184,' + rp.toFixed(2) + ')');
       c.lineWidth = 2;
       c.setLineDash([5, 5]);
       c.lineDashOffset = -simTime * 14;
@@ -3853,18 +4262,18 @@
     castShadow(c, x + 2.5 * uScale, y + 9 * uScale, (sp ? 28 : 24) * uScale, (sp ? 11 : 10) * uScale, 0.30);
 
     if (sp) {
-      const treeSway = (gathering && spot.id === 'res_wood') ? Math.sin(simTime * 7.8) * 0.026 : 0;
+      const treeSway = (gathering && resKind === 'wood') ? Math.sin(simTime * 7.8) * 0.026 : 0;
       drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: treeSway });
-      if (spot.id === 'res_iron' && !onCd) {
+      if (resKind === 'iron' && !onCd) {
         const lg = gathering ? (0.72 + Math.sin(simTime * 11.5) * 0.2) : (0.52 + Math.sin(simTime * 7.2) * 0.16);
         glow(c, x - 11 * uScale, y - 5 * uScale, (gathering ? 16 : 10) * uScale, 'rgba(250,204,21,' + lg.toFixed(2) + ')', 'rgba(250,204,21,0)');
-      } else if (spot.id === 'res_food' && !onCd) {
+      } else if (resKind === 'food' && !onCd) {
         const wg = gathering ? (0.28 + Math.sin(simTime * 6.5) * 0.08) : (0.14 + Math.sin(simTime * 2.5) * 0.05);
         glow(c, x + 8 * uScale, y + 2 * uScale, (gathering ? 28 : 22) * uScale, 'rgba(250,204,21,' + wg.toFixed(2) + ')', 'rgba(250,204,21,0)');
       }
       // Efeitos leves de trabalho enquanto as tropas coletam dentro do recurso
       if (gathering) {
-        if (spot.id === 'res_food') {
+        if (resKind === 'food') {
           // Pás do moinho girando acelerado + brisa dourada varrendo o trigal
           c.save();
           c.translate(x + 2 * uScale, y - 19 * uScale);
@@ -3893,7 +4302,7 @@
             c.stroke();
           }
           c.restore();
-        } else if (spot.id === 'res_wood') {
+        } else if (resKind === 'wood') {
           // Balanço sutil de folhagem esmeralda no topo da floresta
           c.save();
           c.strokeStyle = 'rgba(134,239,172,0.55)';
@@ -3906,7 +4315,7 @@
           c.arc(x + 11 * uScale - rustle * 0.7, y - 11 * uScale, 7 * uScale, -1.4, -0.2);
           c.stroke();
           c.restore();
-        } else if (spot.id === 'res_stone') {
+        } else if (resKind === 'stone') {
           // Pequenas faíscas rápidas de picareta batendo na pedreira
           const beat = (simTime * 4.4) % 1;
           if (beat < 0.38) {
@@ -3930,7 +4339,7 @@
           }
         }
       }
-    } else if (spot.id === 'res_wood') {
+    } else if (resKind === 'wood') {
       c.fillStyle = '#92400e'; c.strokeStyle = '#291507'; c.lineWidth = 2;
       c.fillRect(x - 26, y - 18, 18, 26); c.strokeRect(x - 26, y - 18, 18, 26);
       c.fillStyle = '#6c2e0a'; c.fillRect(x - 8, y - 18, 14, 26); c.strokeRect(x - 8, y - 18, 14, 26);
@@ -3941,7 +4350,7 @@
         c.fillStyle = '#b45309'; c.fillRect(x + 9, y - 11 + i * 7, 26, 7); c.strokeRect(x + 9, y - 11 + i * 7, 26, 7);
         ell(c, x + 35, y - 7.5 + i * 7, 3, 3.5, '#fde68a');
       }
-    } else if (spot.id === 'res_food') {
+    } else if (resKind === 'food') {
       c.fillStyle = '#ca8a04'; c.strokeStyle = '#713f12'; c.lineWidth = 2;
       rr(c, x - 46, y - 15, 92, 36, 9); c.fill(); c.stroke();
       const windShift = Math.sin(simTime * (gathering ? 6.2 : 2.4)) * (gathering ? 5 : 3);
@@ -3960,7 +4369,7 @@
         c.fillStyle = 'rgba(254,243,199,0.88)'; c.fillRect(1, -24, 6.5, 16);
       }
       c.restore();
-    } else if (spot.id === 'res_stone') {
+    } else if (resKind === 'stone') {
       polyPath(c, [[x - 44, y + 12], [x - 28, y - 24], [x + 8, y - 32], [x + 4, y + 12]], '#94a3b8', '#1e293b', 2);
       polyPath(c, [[x + 8, y - 32], [x + 40, y - 10], [x + 44, y + 12], [x + 4, y + 12]], '#475569', '#1e293b', 2);
       c.fillStyle = '#e2e8f0'; c.fillRect(x - 22, y - 4, 18, 12); c.strokeRect(x - 22, y - 4, 18, 12);
@@ -3969,7 +4378,7 @@
       c.beginPath(); c.moveTo(x + 25, y + 12); c.lineTo(x + 25, y - 30); c.lineTo(x - 5, y - 40); c.stroke();
       c.strokeStyle = '#e2e8f0'; c.lineWidth = 1.2;
       c.beginPath(); c.moveTo(x - 5, y - 40); c.lineTo(x - 5, y - 16); c.stroke();
-    } else if (spot.id === 'res_iron') {
+    } else if (resKind === 'iron') {
       c.fillStyle = '#64748b'; c.strokeStyle = '#0f172a'; c.lineWidth = 2.2;
       c.beginPath(); c.arc(x, y + 6, 38, Math.PI, 0); c.lineTo(x + 40, y + 16); c.lineTo(x - 40, y + 16); c.closePath(); c.fill(); c.stroke();
       c.fillStyle = '#090d16'; rr(c, x - 18, y - 18, 36, 32, 10); c.fill();
@@ -3986,7 +4395,7 @@
     const invPill = clamp(0.76 / Math.max(0.4, cam.zoom), 0.88, 1.24);
     const statusGap = Math.ceil(23 * invPill);
     if (onCd) {
-      const cdIco = (spot.id === 'res_food' || spot.id === 'res_wood') ? '🌱' : '⏳';
+      const cdIco = (resKind === 'food' || resKind === 'wood') ? '🌱' : '⏳';
       queueOrDrawLabel(c, x, lblY, cdIco + ' ' + spot.icon + ' ' + formatDuration((respawnAt - now) / 1000), cdIco === '🌱' ? '#86efac' : '#94a3b8', 'rgba(15,23,42,0.9)', '#e2e8f0', true);
     } else {
       queueOrDrawLabel(c, x, lblY, spot.icon + ' ' + spot.short + ' Nv.' + lv, rv ? '#fde047' : '#d9b24a', rv ? 'rgba(56,36,6,0.94)' : 'rgba(10,15,28,0.92)', rv ? '#fef9c3' : '#fef3c7', true);
@@ -4003,7 +4412,15 @@
   }
 
   function resolveEnemySpriteKey(spot) {
+    if (spot && spot.spriteKey && WORLD_SPRITE_FILES[spot.spriteKey]) return spot.spriteKey;
+    if (!spot) return 'camp';
+    if (spot.archetype === 'beast_hidra' || spot.archetype === 'beast_hydra') return 'beast_hidra';
     if (spot.isBoss) return 'beast_dragon';
+    if (spot.archetype === 'beast_grifo' || spot.archetype === 'beast_griffin') return 'beast_grifo';
+    if (spot.archetype === 'beast_aguia' || spot.archetype === 'beast_eagle') return 'beast_aguia';
+    if (spot.archetype === 'beast_urso' || spot.archetype === 'beast_bear') return 'beast_urso';
+    if (spot.archetype === 'beast_serpente' || spot.archetype === 'beast_serpent') return 'beast_serpente';
+    if (spot.archetype === 'beast_javali' || spot.archetype === 'beast_boar') return 'beast_javali';
     if (spot.archetype === 'beast_wolf') return 'beast_wolf';
     if (spot.archetype === 'beast_scorpion') return 'beast_scorpion';
     if (spot.archetype === 'beast_lion') return 'beast_lion';
@@ -4018,9 +4435,46 @@
     const respawnAt = getSpotRespawnAt(spot.id), onCd = !march && respawnAt > now;
     const spKey = resolveEnemySpriteKey(spot);
     const sp = getWorldSprite(spKey);
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const lod = getZoomLod();
+    const z = Math.max(0.16, cam.zoom || 0.50);
+
+    if (lod === 'mid') {
+      const bossSt = getRpgBossState(spot.id);
+      const bossOnCd = onCd || (bossSt && bossSt.respawnSec > 0);
+      if (bossOnCd && !march) return;
+      const r = (spot.isBoss ? 12.5 : (spot.isBeast ? 10 : 10.5)) / z;
+      const bdr = spKey === 'beast_hidra' ? '#10b981' : (spot.isBoss ? '#ef4444' : (spot.isBeast ? '#f59e0b' : '#f87171'));
+      const bg = spot.isBeast && !spot.isBoss ? 'rgba(42,24,10,0.94)' : 'rgba(38,12,16,0.94)';
+      c.save();
+      if (march && info && info.phase !== 'ready') {
+        drawActivePulseRing(c, spot.x, spot.y, r * 1.45, r * 0.72, bdr);
+      }
+      if (spot.isBoss) {
+        glow(c, spot.x, spot.y, r * 1.9, spKey === 'beast_hidra' ? 'rgba(16,185,129,0.34)' : 'rgba(249,115,22,0.34)', 'rgba(0,0,0,0)');
+      }
+      c.fillStyle = bg;
+      c.strokeStyle = bdr;
+      c.lineWidth = Math.max(1.4, 2 / z);
+      c.beginPath(); c.arc(spot.x, spot.y, r, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.font = Math.round(13 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(spot.icon || '⚔️', spot.x, spot.y + 0.5 / z);
+      c.restore();
+      queueOrDrawLabel(c, spot.x, spot.y + 15.5 / z, spot.icon + ' ' + spot.short + ' Nv.' + lv, bdr, bg, spot.isBeast && !spot.isBoss ? '#fef3c7' : '#fee2e2', true);
+      return;
+    }
+
     const uScale = getWorldEntityScale(z) / z;
-    const targetH = spot.isBoss ? 72 : (spot.archetype === 'beast_lion' ? 49 : (spot.archetype === 'beast_scorpion' ? 46 : (spot.archetype === 'beast_wolf' ? 44 : (spot.archetype === 'raider_horde' ? 58 : 56))));
+    const targetH = (spKey === 'beast_dragon' ? 72
+      : (spKey === 'beast_hidra' ? 70
+      : (spKey === 'beast_grifo' ? 56
+      : (spKey === 'beast_aguia' ? 52
+      : (spKey === 'beast_urso' ? 52
+      : (spot.archetype === 'beast_lion' ? 49
+      : (spKey === 'beast_serpente' ? 48
+      : (spot.archetype === 'beast_scorpion' ? 46
+      : (spKey === 'beast_javali' || spot.archetype === 'beast_wolf' ? 44
+      : (spot.archetype === 'raider_horde' ? 58 : 56))))))))));
     const drawH = targetH * uScale;
 
     c.save(); if (onCd) c.globalAlpha = 0.45;
@@ -4032,12 +4486,33 @@
     if (sp) {
       if (spot.isBoss) {
         const lavaPulse = 0.28 + Math.sin(simTime * 3.1) * 0.14;
-        glow(c, spot.x, spot.y + 2 * uScale, 58 * uScale, 'rgba(249,115,22,' + lavaPulse.toFixed(2) + ')', 'rgba(239,68,68,0)');
-        const bob = onCd ? 0 : Math.sin(simTime * (rt ? 5.6 : 2.9)) * (rt ? 5 : 3.2);
-        const breath = onCd ? 1 : (1 + Math.sin(simTime * (rt ? 6.0 : 2.6)) * 0.035);
-        drawSpriteFitted(c, sp, x, y + 18 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 + (breath - 1) * 0.9, hitF });
-        const fireJaw = rt ? rt.fireAnim : 0;
-        if (fireJaw > 0.1 && !onCd) glow(c, x - 18 * uScale, y - 16 * uScale + bob, 14 * uScale, 'rgba(254,240,138,' + (fireJaw * 0.9).toFixed(2) + ')', 'rgba(249,115,22,0)');
+        if (spKey === 'beast_hidra') {
+          glow(c, spot.x, spot.y + 2 * uScale, 56 * uScale, 'rgba(16,185,129,' + lavaPulse.toFixed(2) + ')', 'rgba(6,95,70,0)');
+          const bob = onCd ? 0 : Math.sin(simTime * (rt ? 5.2 : 2.7)) * (rt ? 4.5 : 2.8);
+          const breath = onCd ? 1 : (1 + Math.sin(simTime * 2.4) * 0.032);
+          drawSpriteFitted(c, sp, x, y + 18 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 + (breath - 1) * 0.85, hitF });
+        } else {
+          glow(c, spot.x, spot.y + 2 * uScale, 58 * uScale, 'rgba(249,115,22,' + lavaPulse.toFixed(2) + ')', 'rgba(239,68,68,0)');
+          const bob = onCd ? 0 : Math.sin(simTime * (rt ? 5.6 : 2.9)) * (rt ? 5 : 3.2);
+          const breath = onCd ? 1 : (1 + Math.sin(simTime * (rt ? 6.0 : 2.6)) * 0.035);
+          drawSpriteFitted(c, sp, x, y + 18 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 + (breath - 1) * 0.9, hitF });
+          const fireJaw = rt ? rt.fireAnim : 0;
+          if (fireJaw > 0.1 && !onCd) glow(c, x - 18 * uScale, y - 16 * uScale + bob, 14 * uScale, 'rgba(254,240,138,' + (fireJaw * 0.9).toFixed(2) + ')', 'rgba(249,115,22,0)');
+        }
+      } else if (spKey === 'beast_grifo' || spKey === 'beast_aguia') {
+        const aura = 0.18 + Math.sin(simTime * 3.4) * 0.08;
+        glow(c, spot.x, spot.y + 2 * uScale, 32 * uScale, (spKey === 'beast_grifo' ? 'rgba(250,204,21,' : 'rgba(56,189,248,') + aura.toFixed(2) + ')', 'rgba(0,0,0,0)');
+        const hover = onCd ? 0 : (-3.5 * uScale + Math.sin(simTime * (spKey === 'beast_aguia' ? 4.2 : 3.4)) * 3.0 * uScale);
+        const tilt = onCd ? 0 : Math.sin(simTime * 2.5) * 0.028;
+        drawSpriteFitted(c, sp, x, y + 15 * uScale + hover, drawH, { targetH: drawH, anchorBottom: true, rot: tilt, hitF });
+      } else if (spKey === 'beast_serpente') {
+        const tilt = onCd ? 0 : Math.sin(simTime * 2.7) * 0.026;
+        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.2) * 0.028);
+        drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: tilt, scaleX: breath, scaleY: breath, hitF });
+      } else if (spKey === 'beast_urso' || spKey === 'beast_javali') {
+        const bob = onCd ? 0 : Math.sin(simTime * (spKey === 'beast_javali' ? 3.8 : 2.6)) * 1.8 * uScale;
+        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.1) * 0.028);
+        drawSpriteFitted(c, sp, x, y + 16 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 / Math.max(0.96, breath * 0.99), hitF });
       } else if (spot.archetype === 'beast_lion') {
         const aura = 0.22 + Math.sin(simTime * 3.6) * 0.1;
         glow(c, spot.x, spot.y + 4, 34 * uScale, 'rgba(220,38,38,' + aura.toFixed(2) + ')', 'rgba(220,38,38,0)');
@@ -4280,10 +4755,10 @@
   }
 
   function getWorldEntityScale(zoom) {
-    const z = Math.max(0.34, Number(zoom) || 0.50);
-    // Curva única compartilhada em screen-space para TODAS as entidades do mapa Mundo:
-    // Castelos (74-82px), Dragão chefe (72px), Acampamentos/Recursos (54-58px),
-    // Feras comuns (44-49px), Carruagem/Heróis (41-45px), Esquadrões/Carroça (30-34px) no zoom padrão (0.50).
+    const z = Math.max(0.16, Number(zoom) || 0.50);
+    if (z < 0.48) {
+      return clamp(Math.pow(z / 0.50, 0.45), 0.58, 0.96);
+    }
     return clamp(Math.pow(z / 0.50, 0.25), 0.86, 1.48);
   }
   const computeMarchUnitCssScale = getWorldEntityScale;
@@ -4545,14 +5020,16 @@
     const roadTilt = walking ? clamp((info.ty || 0) * 0.16, -0.14, 0.14) : 0;
     const cabBounce = walking ? Math.sin(gallopCycle * 2) * 1.4 : (fighting ? Math.sin(simTime * 12) * 1.5 : Math.sin(simTime * 3) * 0.5);
     const sheen = (Math.sin(simTime * 5.2) + 1) * 0.5;
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const z = Math.max(0.22, cam.zoom || 0.50);
     const cssScale = computeMarchUnitCssScale(z);
     // Converte altura alvo em CSS px para unidades do mundo (compensação amortecida de zoom)
     const uScale = cssScale / z;
     const spec = getMarchFormationSpec(m, info);
 
     // Compacta levemente o espaçamento horizontal na ponte de pedra ou durante o combate para não invadir bordas/castelos
-    const onBridge = Math.abs(info.x - BRIDGE_CX) < 115 && Math.abs(info.y - BRIDGE_Y) < 75;
+    const onBridge = (WD && Array.isArray(WD.BRIDGE_CELLS))
+      ? WD.BRIDGE_CELLS.some((b) => Math.hypot(info.x - (b.gx + 0.5) * TILE_PX, info.y - (b.gy + 0.5) * TILE_PX) < 120)
+      : (Math.abs(info.x - BRIDGE_POS.x) < 115 && Math.abs(info.y - BRIDGE_POS.y) < 75);
     const spreadX = onBridge ? 0.72 : (walking ? 0.94 : 0.76);
     const spreadY = walking ? 0.88 : 0.78;
 
@@ -4884,9 +5361,9 @@
     return { phase: 'night', hour: h, tint: 'rgba(16,26,64,0.26)', tintAlpha: 0.26, warmAmt: 1.0 };
   }
 
-  function drawNightLights(c, warmAmt, now) {
+  function drawNightLights(c, warmAmt, now, minGx, maxGx, minGy, maxGy) {
     if (!warmAmt || warmAmt <= 0.04) return;
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const z = Math.max(0.18, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
     const flk = (seed) => (0.86 + Math.sin(simTime * 7.4 + seed) * 0.14);
     const light = (lx, ly, r, col, alpha) => {
@@ -4894,27 +5371,26 @@
       glow(c, lx, ly, r * uScale, 'rgba(' + col + ',' + a.toFixed(2) + ')', 'rgba(' + col + ',0)');
     };
 
-    // Seu Castelo: tochas do portão + janelas douradas das torres
-    light(CASTLE_POS.x, CASTLE_POS.y - 4 * uScale, 30, '251,191,36', 0.42 * flk(0.3));
-    light(CASTLE_POS.x - 16 * uScale, CASTLE_POS.y - 18 * uScale, 16, '253,224,71', 0.46 * flk(1.2));
-    light(CASTLE_POS.x + 15 * uScale, CASTLE_POS.y - 19 * uScale, 16, '253,224,71', 0.46 * flk(2.5));
-    light(CASTLE_POS.x, CASTLE_POS.y - 38 * uScale, 14, '251,146,60', 0.36 * flk(3.1));
+    const inVis = (gx, gy) => gx >= minGx - 1 && gx <= maxGx + 1 && gy >= minGy - 1 && gy <= maxGy + 1;
+    if (inVis(CASTLE_POS.gx, CASTLE_POS.gy)) {
+      light(CASTLE_POS.x, CASTLE_POS.y - 4 * uScale, 30, '251,191,36', 0.42 * flk(0.3));
+      light(CASTLE_POS.x - 16 * uScale, CASTLE_POS.y - 18 * uScale, 16, '253,224,71', 0.46 * flk(1.2));
+      light(CASTLE_POS.x + 15 * uScale, CASTLE_POS.y - 19 * uScale, 16, '253,224,71', 0.46 * flk(2.5));
+    }
 
-    for (let i = 0; i < SPOTS.length; i++) {
-      const s = SPOTS[i];
+    const vis = WD && WD.provider ? WD.provider.queryViewport({ minGx: minGx - 1, maxGx: maxGx + 1, minGy: minGy - 1, maxGy: maxGy + 1 }) : { castles: [], spawns: [] };
+    const items = vis.castles.concat(vis.spawns);
+    for (let i = 0; i < items.length; i++) {
+      const s = items[i];
       if (s.kind === 'bot') {
         const isAlly = s.relation === 'ally';
         const col = isAlly ? '253,224,71' : '251,146,60';
-        light(s.x, s.y - 5 * uScale, 26, col, 0.38 * flk(s.x * 0.03));
-        light(s.x - 17 * uScale, s.y - 14 * uScale, 13, col, 0.42 * flk(s.y * 0.05));
-        light(s.x + 17 * uScale, s.y - 13 * uScale, 13, col, 0.42 * flk(s.x * 0.07));
+        light(s.x, s.y - 5 * uScale, 24, col, 0.38 * flk(s.x * 0.03));
       } else if (s.kind === 'monster' && !s.isBeast && getSpotRespawnAt(s.id) <= now) {
-        // Fogueiras e braseiros dos acampamentos hostis
-        light(s.x, s.y - 3 * uScale, 28, '251,146,60', 0.46 * flk(s.x * 0.09));
-        light(s.x + 12 * uScale, s.y - 12 * uScale, 14, '253,224,71', 0.32 * flk(s.y * 0.04));
+        light(s.x, s.y - 3 * uScale, 26, '251,146,60', 0.44 * flk(s.x * 0.09));
       } else if (s.isBoss && getSpotRespawnAt(s.id) <= now) {
-        // Brilho quente da lava no covil do Dragão
-        light(s.x, s.y + 2 * uScale, 52, '249,115,22', 0.34 * flk(2.0));
+        const col = s.creatureId === 'hidra_pantano' ? '45,212,191' : '249,115,22';
+        light(s.x, s.y + 2 * uScale, 46, col, 0.34 * flk(2.0));
       }
     }
   }
@@ -4948,12 +5424,13 @@
   function drawCaravan(c, now) {
     const cv = getCaravanInfo(now);
     if (!cv) return;
-    const route = window.TDS_WORLD_RPG && Array.isArray(window.TDS_WORLD_RPG.CARAVAN_ROUTE) ? window.TDS_WORLD_RPG.CARAVAN_ROUTE : null;
+    const lod = getZoomLod();
+    const route = getCaravanWorldRoute();
     if (route && route.length > 1) {
       c.save();
       c.strokeStyle = 'rgba(250,204,21,0.42)';
-      c.lineWidth = 3.2;
-      c.setLineDash([8, 9]);
+      c.lineWidth = Math.max(2.5, 3.2 / Math.max(0.25, cam.zoom || 0.5) * 0.55);
+      c.setLineDash([10, 10]);
       c.lineDashOffset = -simTime * 34;
       c.beginPath();
       c.moveTo(route[0].x, route[0].y);
@@ -4961,61 +5438,38 @@
       c.stroke();
       c.restore();
     }
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const z = Math.max(0.18, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
     const cavSp = marchSprites.caravan;
     const bob = Math.sin(simTime * 5.8) * (cavSp ? 0.9 : 1.4);
     const dir = cv.dir >= 0 ? 1 : -1;
 
     c.save();
-    // Sombra suave de contato diretamente sob rodas e cavalo
     castShadow(c, cv.x + 1 * uScale, cv.y + 8.5 * uScale, 20 * uScale, 6 * uScale, 0.34);
     glow(c, cv.x, cv.y - 1 * uScale, 28 * uScale, 'rgba(253,224,71,0.22)', 'rgba(253,224,71,0)');
 
     if (cavSp) {
       c.translate(cv.x, cv.y + bob);
-      // caravana_dourada.png aponta originalmente para a esquerda; espelha quando vai para a direita
       c.scale((dir >= 0 ? -1 : 1) * uScale, uScale);
       const iw = cavSp.naturalWidth || cavSp.width || 512;
       const ih = cavSp.naturalHeight || cavSp.height || 384;
-      const drawW = 39; // ~36-40px proporcional aos castelos (74-82px) e monstros (44-58px)
+      const drawW = lod === 'mid' ? 30 : 39;
       const drawH = drawW * (ih / Math.max(1, iw));
       c.drawImage(cavSp, -drawW * 0.5, 9 - drawH, drawW, drawH);
     } else {
       c.translate(cv.x, cv.y + bob);
       c.scale(dir * uScale, uScale);
-      const wheelAng = simTime * 6.2;
       c.fillStyle = '#78350f'; c.strokeStyle = '#fde047'; c.lineWidth = 1.6;
       rr(c, -22, -10, 36, 15, 3); c.fill(); c.stroke();
       c.fillStyle = '#b91c1c'; c.strokeStyle = '#facc15'; c.lineWidth = 1.5;
       c.beginPath(); c.moveTo(-22, -10); c.quadraticCurveTo(-4, -26, 14, -10); c.closePath(); c.fill(); c.stroke();
-      c.fillStyle = '#fde047';
-      c.fillRect(-10, -19, 3, 9);
-      c.fillRect(-2, -21, 3, 11);
-      c.fillRect(6, -18, 3, 8);
-      c.fillStyle = '#facc15'; c.fillRect(-19, -7, 10, 6);
-      c.fillStyle = '#fef9c3'; c.fillRect(-17, -6, 4, 2);
-      c.strokeStyle = '#d97706'; c.lineWidth = 1.6;
-      c.beginPath(); c.moveTo(12, 2); c.lineTo(22, 1); c.stroke();
-      c.strokeStyle = '#92400e'; c.lineWidth = 2.1;
-      c.beginPath();
-      c.moveTo(18, 3); c.lineTo(17 + Math.sin(simTime * 11) * 3, 10);
-      c.moveTo(25, 3); c.lineTo(26 - Math.sin(simTime * 11) * 3, 10);
-      c.stroke();
-      ell(c, 22, 0.5, 7.2, 4.2, '#f8fafc');
-      c.strokeStyle = '#78350f'; c.lineWidth = 1.05; c.stroke();
-      polyPath(c, [[26, -1], [29.5, -9], [33.5, -7.2], [32.5, -4], [29, -0.5]], '#f8fafc', '#78350f', 1.05);
-      c.fillStyle = '#d97706'; c.fillRect(28.5, -9, 1.5, 5);
-      polyPath(c, [[29.5, -9], [30.4, -12], [31.5, -8.8]], '#f8fafc', '#78350f', 0.9);
-      drawSpokedWheel(c, -13, 8, 7.2, wheelAng, true);
-      drawSpokedWheel(c, 6, 8, 7.2, wheelAng, true);
       circ(c, -10, -24 + Math.sin(simTime * 8) * 2, 2.6, '#fef08a');
     }
     c.restore();
 
-    // Posiciona o selo ABAIXO da carroça para não encavalar embaixo de "Bandidos Nv.2"
-    const lblY = cv.y + 18.5 * uScale;
-    queueOrDrawLabel(c, cv.x, lblY, '💰 Caravana • ' + formatDuration(cv.remSec), '#facc15', 'rgba(42,28,8,0.96)', '#fef08a', true);
+    const lblY = cv.y + 21 * uScale;
+    const lblText = lod === 'mid' ? ('💰 ' + formatDuration(cv.remSec)) : ('💰 Caravana • ' + formatDuration(cv.remSec));
+    queueOrDrawLabel(c, cv.x, lblY, lblText, '#facc15', 'rgba(42,28,8,0.96)', '#fef08a', true);
   }
 
   function drawRetaliationPatrol(c, now) {
@@ -5026,7 +5480,8 @@
     if (!ret) return;
     const src = getSpotById(ret.clanId);
     if (!src) return;
-    const route = ROUTE_DEFS[ret.clanId] || [CASTLE_POS, src];
+    const dynPoly = getRoutePoly(ret.clanId);
+    const route = (dynPoly && dynPoly.pts && dynPoly.pts.length >= 2) ? dynPoly.pts : [CASTLE_POS, src];
     // Caminho reverso: do castelo do barão até Seu Castelo
     const rev = route.slice().reverse();
     const px = src.x + (CASTLE_POS.x - src.x) * ret.progress;
@@ -5051,7 +5506,7 @@
         }
       }
     }
-    const z = Math.max(0.34, cam.zoom || 0.50);
+    const z = Math.max(0.16, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
     c.save();
     c.strokeStyle = 'rgba(239,68,68,' + (0.48 + Math.sin(simTime * 5.2) * 0.22).toFixed(2) + ')';
@@ -5078,12 +5533,104 @@
     queueOrDrawLabel(c, rx, ry - 25 * uScale, '⚠️ [' + ret.clanTag + '] ' + formatDuration(ret.remSec), '#f87171', 'rgba(69,10,10,0.96)', '#fee2e2', true);
   }
 
+  function syncCoordPill(force) {
+    if (!coordPillEl) coordPillEl = document.getElementById(COORD_PILL_ID);
+    if (!coordPillEl) return;
+    const gx = WD ? WD.worldToGrid(cam.x, cam.y).gx : clamp(Math.floor(cam.x / TILE_PX), 0, 99);
+    const gy = WD ? WD.worldToGrid(cam.x, cam.y).gy : clamp(Math.floor(cam.y / TILE_PX), 0, 99);
+    const bmId = WD ? WD.biomeAt(gx, gy) : 'plains';
+    const bmName = (WD && WD.BIOMES && WD.BIOMES[bmId]) ? WD.BIOMES[bmId].name : 'Planície';
+    const sig = gx + ',' + gy + '|' + bmId;
+    if (!force && sig === lastCoordSig) return;
+    lastCoordSig = sig;
+    coordPillEl.textContent = '📍 X:' + gx + ' • Y:' + gy + ' • ' + bmName;
+  }
+
+  function drawStrategicFarLayer(c, now) {
+    const z = Math.max(0.032, cam.zoom || 0.06);
+    const inv = 1 / z;
+    // Grade macro e zona central (45..55, 45..55)
+    c.save();
+    c.strokeStyle = 'rgba(217, 178, 74, 0.28)';
+    c.lineWidth = 1.4 * inv;
+    c.setLineDash([6 * inv, 4 * inv]);
+    c.strokeRect(45 * TILE_PX, 45 * TILE_PX, 11 * TILE_PX, 11 * TILE_PX);
+    c.restore();
+
+    // Pontos dos recursos (discretos para destacar facções e chefes)
+    const dotRes = 2.4 * inv;
+    const dotNormal = 4.6 * inv;
+    const dotBot = 5.8 * inv;
+    const dotBoss = 7.4 * inv;
+
+    for (let i = 0; i < SPOTS.length; i++) {
+      const s = SPOTS[i];
+      if (s.kind === 'resource') {
+        const rv = getTrioRichVein(s.id, now);
+        c.fillStyle = rv ? 'rgba(250, 204, 21, 0.92)' : 'rgba(134, 239, 172, 0.36)';
+        c.beginPath(); c.arc(s.x, s.y, rv ? dotNormal : dotRes, 0, Math.PI * 2); c.fill();
+      } else if (s.kind === 'bot') {
+        const isAlly = s.relation === 'ally';
+        c.fillStyle = isAlly ? '#3b82f6' : '#ef4444';
+        c.strokeStyle = isAlly ? '#dbeafe' : '#1f080a';
+        c.lineWidth = 1.4 * inv;
+        c.beginPath(); c.arc(s.x, s.y, dotBot, 0, Math.PI * 2); c.fill(); c.stroke();
+      } else if (s.isBoss) {
+        if (getSpotRespawnAt(s.id) > now) continue;
+        glow(c, s.x, s.y, 16 * inv, 'rgba(250, 204, 21, 0.45)', 'rgba(250, 204, 21, 0)');
+        c.fillStyle = '#facc15';
+        c.strokeStyle = '#78350f';
+        c.lineWidth = 1.5 * inv;
+        c.beginPath(); c.arc(s.x, s.y, dotBoss, 0, Math.PI * 2); c.fill(); c.stroke();
+      } else {
+        if (getSpotRespawnAt(s.id) > now) continue;
+        c.fillStyle = '#ef4444';
+        c.beginPath(); c.arc(s.x, s.y, dotNormal * 0.86, 0, Math.PI * 2); c.fill();
+      }
+    }
+
+    // Caravana Dourada (ponto amarelo brilhante)
+    const cv = getCaravanInfo(now);
+    if (cv) {
+      glow(c, cv.x, cv.y, 15 * inv, 'rgba(253, 224, 71, 0.5)', 'rgba(253, 224, 71, 0)');
+      c.fillStyle = '#fef08a';
+      c.strokeStyle = '#b45309';
+      c.lineWidth = 1.4 * inv;
+      c.beginPath(); c.arc(cv.x, cv.y, dotBoss * 0.9, 0, Math.PI * 2); c.fill(); c.stroke();
+    }
+
+    // Trilhas de marchas ativas visíveis na visão estratégica
+    for (let i = 0; i < state.marches.length; i++) {
+      const m = state.marches[i], info = getMarchMotion(m, now);
+      if (info.phase === 'ready') continue;
+      c.fillStyle = '#fde047';
+      c.beginPath(); c.arc(info.x, info.y, dotNormal, 0, Math.PI * 2); c.fill();
+    }
+
+    // Jogador: ponto verde brilhante + anel pulsante + rótulo legível
+    const pulse = 0.55 + Math.sin(simTime * 4.2) * 0.3;
+    c.save();
+    c.strokeStyle = 'rgba(34, 197, 94, ' + pulse.toFixed(2) + ')';
+    c.lineWidth = 2.2 * inv;
+    c.beginPath(); c.arc(CASTLE_POS.x, CASTLE_POS.y, 12.5 * inv, 0, Math.PI * 2); c.stroke();
+    c.fillStyle = '#22c55e';
+    c.strokeStyle = '#f0fdf4';
+    c.lineWidth = 1.8 * inv;
+    c.beginPath(); c.arc(CASTLE_POS.x, CASTLE_POS.y, 8 * inv, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.restore();
+
+    const idn = WD ? WD.getPlayerIdentity() : { label: 'Você' };
+    drawLabelPill(c, CASTLE_POS.x, CASTLE_POS.y + 18 * inv, '🏰 ' + idn.label + ' (' + CASTLE_POS.gx + ',' + CASTLE_POS.gy + ')', '#4ade80', 'rgba(6, 36, 18, 0.94)', '#dcfce7', true, true);
+  }
+
   function renderCanvas(frameNow) {
     if (!ctx || !canvasEl) return;
+    ensureRouteOriginFresh();
     const now = Number.isFinite(frameNow) ? frameNow : Date.now();
     const dn = getDayNightPhase(now);
+    const lod = getZoomLod();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#14221a'; ctx.fillRect(0, 0, viewW, viewH);
+    ctx.fillStyle = '#0d1816'; ctx.fillRect(0, 0, viewW, viewH);
 
     let shX = 0, shY = 0;
     if (cam.shakeTime > 0) {
@@ -5092,28 +5639,67 @@
       shY = (Math.random() - 0.5) * 2 * cam.shakeMag * p;
     }
 
+    const visHalfW = (viewW * 0.5) / Math.max(0.03, cam.zoom);
+    const visHalfH = (viewH * 0.5) / Math.max(0.03, cam.zoom);
+    const minGx = clamp(Math.floor((cam.x - visHalfW) / TILE_PX) - 1, 0, GRID_SIZE - 1);
+    const maxGx = clamp(Math.ceil((cam.x + visHalfW) / TILE_PX) + 1, 0, GRID_SIZE - 1);
+    const minGy = clamp(Math.floor((cam.y - visHalfH) / TILE_PX) - 1, 0, GRID_SIZE - 1);
+    const maxGy = clamp(Math.ceil((cam.y + visHalfH) / TILE_PX) + 1, 0, GRID_SIZE - 1);
+
     ctx.save();
     ctx.translate(viewW / 2 + shX, viewH / 2 + shY);
     ctx.scale(cam.zoom, cam.zoom); ctx.translate(-cam.x, -cam.y);
 
-    drawMapBackground(ctx);
-    drawRiverAnimation(ctx);
+    drawMapBackground(ctx, minGx, maxGx, minGy, maxGy, lod);
+
+    if (lod === 'far') {
+      drawStrategicFarLayer(ctx, now);
+      if (dn.tint) {
+        ctx.save();
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = dn.tint;
+        ctx.fillRect(0, 0, viewW, viewH);
+        ctx.restore();
+      }
+      ctx.restore();
+      syncCoordPill(false);
+      updateCastleArrow();
+      return;
+    }
+
+    drawRiverAnimation(ctx, minGx, maxGx, minGy, maxGy, lod);
     drawActiveTrails(ctx, now);
-    for (let i = 0; i < SPOTS.length; i++) {
-      if (SPOTS[i].kind === 'bot') drawBotPatrol(ctx, SPOTS[i], now);
+
+    const vis = (WD && WD.provider)
+      ? WD.provider.queryViewport({ minGx: minGx - 2, maxGx: maxGx + 2, minGy: minGy - 2, maxGy: maxGy + 2 })
+      : { castles: SPOTS.filter((s) => s.kind === 'bot'), spawns: SPOTS.filter((s) => s.kind !== 'bot') };
+
+    for (let i = 0; i < vis.castles.length; i++) {
+      if (vis.castles[i].kind === 'bot') drawBotPatrol(ctx, vis.castles[i], now);
     }
     labelQueue = [];
     medallionQueue = [];
     try {
-      drawCastle(ctx);
-      for (let i = 0; i < SPOTS.length; i++) {
-        const s = SPOTS[i];
+      if (CASTLE_POS.gx >= minGx - 3 && CASTLE_POS.gx <= maxGx + 3 && CASTLE_POS.gy >= minGy - 3 && CASTLE_POS.gy <= maxGy + 3) {
+        drawCastle(ctx, lod);
+      } else if (hudEl && lastHudPending !== totalPendingLoot()) {
+        syncHud(true);
+      }
+      for (let i = 0; i < vis.spawns.length; i++) {
+        const s = vis.spawns[i];
         let m = findMarchForSpot(s.id);
         if (m && m.type === 'intercept') m = null;
         const info = m ? getMarchMotion(m, now) : null;
-        if (s.kind === 'resource') drawResourceSpot(ctx, s, m, info, now);
-        else if (s.kind === 'bot') drawBotCastle(ctx, s, m, info, now);
-        else drawEnemySpot(ctx, s, m, info, now);
+        if (s.kind === 'resource') drawResourceSpot(ctx, s, m, info, now, lod);
+        else drawEnemySpot(ctx, s, m, info, now, lod);
+      }
+      for (let i = 0; i < vis.castles.length; i++) {
+        const cObj = vis.castles[i];
+        if (cObj.kind !== 'bot') continue;
+        let m = findMarchForSpot(cObj.id);
+        if (m && m.type === 'intercept') m = null;
+        const info = m ? getMarchMotion(m, now) : null;
+        drawBotCastle(ctx, cObj, m, info, now, lod);
       }
       drawSearchHighlight(ctx, now);
       drawCaravan(ctx, now);
@@ -5123,7 +5709,6 @@
         const m = state.marches[i], info = getMarchMotion(m, now);
         if (info.phase !== 'ready' && !isGatheringInside(m, info)) drawSquad(ctx, m, info);
       }
-      // Filtro sutil de ciclo dia/noite sobre o terreno e entidades (mantém medalhões e rótulos 100% nítidos!)
       if (dn.tint) {
         ctx.save();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -5132,32 +5717,30 @@
         ctx.restore();
       }
       if (dn.warmAmt > 0.04) {
-        drawNightLights(ctx, dn.warmAmt, now);
+        drawNightLights(ctx, dn.warmAmt, now, minGx, maxGx, minGy, maxGy);
       }
-      // Camada dos medalhões compactos (acima dos sprites das tropas em marcha)
       const medItems = medallionQueue;
       medallionQueue = null;
-      for (let i = 0; i < medItems.length; i++) {
-        drawMarchMedallionEntry(ctx, medItems[i]);
+      if (lod === 'close') {
+        for (let i = 0; i < medItems.length; i++) {
+          drawMarchMedallionEntry(ctx, medItems[i]);
+        }
       }
-      // Camada superior de rótulos (castelos, acampamentos, feras, recursos, invasor e "Indo 00:XX")
-      // fica acima tanto dos sprites das tropas quanto dos medalhões de marcha
       const lblItems = labelQueue;
       labelQueue = null;
       for (let i = 0; i < lblItems.length; i++) {
         const it = lblItems[i];
         if (it.kind === 'bar') drawBar(ctx, it.x, it.y, it.w, it.h, it.ratio, it.fill, it.trailRatio);
         else if (it.kind === 'bossbar') drawBossHpBar(ctx, it.x, it.y, it.w, it.h, it.ratio, it.hasRally);
-        else drawLabelPill(ctx, it.x, it.y, it.text, it.border, it.bg, it.textColor, it.small, it.noClamp);
+        else drawLabelPill(ctx, it.x, it.y, it.text, it.border, it.bg, it.textColor, it.small, it.noClamp, it.opts);
       }
     } finally {
       labelQueue = null;
       medallionQueue = null;
     }
-    drawVfxAndAtmosphere(ctx);
+    if (lod === 'close') drawVfxAndAtmosphere(ctx);
     ctx.restore();
 
-    // Neblina / vinheta atmosférica sutil nas bordas do viewport
     const vRad = Math.max(viewW, viewH) * 0.72;
     const vig = ctx.createRadialGradient(viewW / 2, viewH / 2, vRad * 0.45, viewW / 2, viewH / 2, vRad);
     vig.addColorStop(0, 'rgba(0,0,0,0)');
@@ -5165,6 +5748,7 @@
     vig.addColorStop(1, 'rgba(6,12,18,0.46)');
     ctx.fillStyle = vig; ctx.fillRect(0, 0, viewW, viewH);
 
+    syncCoordPill(false);
     updateCastleArrow();
   }
 
@@ -5268,7 +5852,7 @@
       '#' + INV_ALERT_ID + ' { position: absolute; top: 41px; left: 7px; right: 7px; z-index: 28; display: none; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 9px; background: linear-gradient(90deg, rgba(127,29,29,0.95), rgba(69,10,10,0.95)); border: 1.5px solid #f87171; color: #fee2e2; font: 800 10px/1.15 "Inter", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(239,68,68,0.45); animation: tsWeInvPulse 1.4s ease-in-out infinite; }',
       '#' + CARAVAN_ALERT_ID + ' { position: absolute; top: 41px; left: 7px; right: 7px; z-index: 28; display: none; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; border-radius: 9px; background: linear-gradient(90deg, rgba(120,53,15,0.94), rgba(69,26,3,0.94)); border: 1.5px solid #facc15; color: #fef08a; font: 800 9.8px/1.15 "Inter", system-ui, sans-serif; box-shadow: 0 4px 14px rgba(250,204,21,0.3); }',
       '#' + STAGE_ID + '.ts-we-inv-on #' + CARAVAN_ALERT_ID + ' { top: 72px; }',
-      '#ts-we-trio-alert { position: absolute; bottom: 10px; left: 8px; right: 56px; z-index: 27; display: none; flex-wrap: wrap; align-items: center; gap: 4px; pointer-events: none; font-family: "Inter", system-ui, sans-serif; }',
+      '#ts-we-trio-alert { position: absolute; bottom: 10px; left: 8px; right: 204px; z-index: 27; display: none; flex-wrap: wrap; align-items: center; gap: 4px; pointer-events: none; font-family: "Inter", system-ui, sans-serif; }',
       '.ts-we-trio-pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 999px; font: 800 9.4px/1.15 "Inter", system-ui, sans-serif; background: rgba(15,23,42,0.92); border: 1px solid rgba(250,204,21,0.65); color: #fef08a; box-shadow: 0 4px 12px rgba(0,0,0,0.52); cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }',
       '.ts-we-trio-pill.ret { background: linear-gradient(90deg,rgba(127,29,29,0.96),rgba(69,10,10,0.96)); border-color: #f87171; color: #fee2e2; animation: tsWeInvPulse 1.4s ease-in-out infinite; }',
       '.ts-we-trio-pill.host { background: rgba(67,20,7,0.94); border-color: #fb923c; color: #fed7aa; }',
@@ -5442,7 +6026,21 @@
       '#' + STAGE_ID + '.ts-we-cav-on:not(.ts-we-inv-on) > #' + TOAST_ID + ' { top: 72px; }',
       '#' + STAGE_ID + '.ts-we-inv-on.ts-we-cav-on > #' + TOAST_ID + ' { top: 102px; }',
       '#' + TOAST_ID + '.show { opacity: 1; transform: translateX(-50%) translateY(0); } #' + TOAST_ID + '.win { border-color: #86efac; color: #dcfce7; } #' + TOAST_ID + '.err { border-color: #f87171; color: #fee2e2; }',
-      '@media (max-width: 410px) { #' + HUD_ID + ' { padding: 4px 5px; font-size: 9px; gap: 3px; } .ts-we-hud-left { gap: 4px; } .ts-we-hbtn { padding: 4px 5px; font-size: 8.6px; } body.' + WORLD_BODY_CLS + ' #tdso-fab, body.' + WORLD_BODY_CLS + ' #ts-lo-btn, body.' + WORLD_BODY_CLS + ' #ts-al-btn, body.' + WORLD_BODY_CLS + ' #ts-rg-btn { font-size: 9px !important; padding: 0 2px !important; } .ts-we-hslots { gap: 5px; } .ts-we-hslot { padding: 6px 7px; } .ts-we-metrics { gap: 4px; } .ts-we-metric strong { font-size: 10.6px; } }',
+      '#' + COORD_PILL_ID + ' { position: absolute; left: auto; right: 52px; bottom: 13px; z-index: 25; display: inline-flex; align-items: center; gap: 4px; padding: 4px 8px; border-radius: 999px; border: 1px solid rgba(217,178,74,0.55); background: rgba(9,14,25,0.88); backdrop-filter: blur(5px); color: #fef3c7; font: 700 9.6px/1 "Inter", system-ui, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; box-shadow: 0 3px 10px rgba(0,0,0,0.55); max-width: 148px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '#' + COORD_PILL_ID + ':active { transform: scale(0.96); }',
+      '.ts-we-sp-input-row { display: flex; gap: 5px; align-items: center; margin-bottom: 1px; }',
+      '.ts-we-sp-input { flex: 1; min-width: 0; background: #090f1d; color: #f8fafc; border: 1px solid rgba(217,178,74,0.48); border-radius: 8px; padding: 6px 8px; font: 600 11px/1.2 "Inter", system-ui, sans-serif; outline: none; }',
+      '.ts-we-sp-input:focus { border-color: #fde047; }',
+      '.ts-we-sp-go { border: 1px solid rgba(250,204,21,0.65); border-radius: 8px; padding: 6px 10px; background: linear-gradient(180deg,#facc15,#ca8a04); color: #1c1203; font: 800 10.5px/1 "Inter", system-ui, sans-serif; cursor: pointer; flex-shrink: 0; }',
+      '.ts-we-reloc-box { background: rgba(15,23,42,0.75); border: 1px solid rgba(217,178,74,0.36); border-radius: 10px; padding: 8px 9px; display: flex; flex-direction: column; gap: 6px; }',
+      '.ts-we-reloc-head { display: flex; align-items: center; justify-content: space-between; font: 700 10.5px/1.2 "Inter", system-ui, sans-serif; color: #cbd5e1; }',
+      '.ts-we-reloc-row { display: flex; align-items: center; gap: 6px; }',
+      '.ts-we-reloc-row label { display: flex; align-items: center; gap: 4px; font: 700 10.5px/1 system-ui, sans-serif; color: #fde68a; background: rgba(2,6,23,0.65); border: 1px solid rgba(148,163,184,0.32); border-radius: 7px; padding: 4px 6px; flex: 1; min-width: 0; }',
+      '.ts-we-reloc-row input { width: 100%; min-width: 0; background: transparent; border: 0; color: #f8fafc; font: 700 11.5px/1 system-ui, sans-serif; outline: none; }',
+      '.ts-we-reloc-row .ts-we-qbtn { flex: 0 0 auto; padding: 6px 10px; }',
+      '.ts-we-reloc-presets { display: flex; flex-wrap: wrap; gap: 4px; }',
+      '.ts-we-reloc-chip { border: 1px solid rgba(217,178,74,0.35); border-radius: 999px; background: rgba(30,41,59,0.85); color: #e2e8f0; padding: 3px 7px; font: 700 9.4px/1.15 system-ui, sans-serif; cursor: pointer; }',
+      '@media (max-width: 410px) { #' + HUD_ID + ' { padding: 4px 5px; font-size: 9px; gap: 3px; } .ts-we-hud-left { gap: 4px; } .ts-we-hbtn { padding: 4px 5px; font-size: 8.6px; } body.' + WORLD_BODY_CLS + ' #tdso-fab, body.' + WORLD_BODY_CLS + ' #ts-lo-btn, body.' + WORLD_BODY_CLS + ' #ts-al-btn, body.' + WORLD_BODY_CLS + ' #ts-rg-btn { font-size: 9px !important; padding: 0 2px !important; } .ts-we-hslots { gap: 5px; } .ts-we-hslot { padding: 6px 7px; } .ts-we-metrics { gap: 4px; } .ts-we-metric strong { font-size: 10.6px; } #' + COORD_PILL_ID + ' { font-size: 8.5px; padding: 3px 6px; right: 50px; bottom: 13px; max-width: 146px; } #ts-we-trio-alert { right: 200px; } }',
       '@media (max-width: 375px) { #' + HUD_ID + ' { padding: 3px 4px; font-size: 8.3px; gap: 2px; } .ts-we-hud-left { gap: 3px; } .ts-we-hbtn { padding: 4px 4px; font-size: 8.1px; } }'
     ].join('\n');
     document.head.appendChild(style);
@@ -5731,6 +6329,13 @@
 
   function updateCastleArrow() {
     if (!arrowEl || !canvasEl) return;
+    if (getZoomLod() === 'far') {
+      if (lastArrowSig !== 'off') {
+        lastArrowSig = 'off';
+        arrowEl.style.display = 'none';
+      }
+      return;
+    }
     const sx = (CASTLE_POS.x - cam.x) * cam.zoom + viewW / 2;
     const sy = (CASTLE_POS.y - cam.y) * cam.zoom + viewH / 2;
     if (sx >= 24 && sx <= viewW - 24 && sy >= 54 && sy <= viewH - 24) {
@@ -5751,7 +6356,7 @@
     const maxX = Math.max(minX + 10, viewW - 64);
     const invOn = !!(state && state.invasion);
     const minY = invOn ? 88 : 66;
-    const maxY = Math.max(minY + 10, viewH - 28);
+    const maxY = Math.max(minY + 10, viewH - 38);
     let t = Infinity;
     if (ux > 0.0001) t = Math.min(t, (maxX - cx) / ux);
     else if (ux < -0.0001) t = Math.min(t, (minX - cx) / ux);
@@ -5760,10 +6365,9 @@
     if (!Number.isFinite(t) || t < 0) t = 0;
     let px = Math.round(clamp(cx + ux * t, minX, maxX));
     let py = Math.round(clamp(cy + uy * t, minY, maxY));
-    // Evitar colidir com os controles de zoom (topo direito) ou rastreador (topo esquerdo)
     if (px > viewW - 104 && py < (invOn ? 202 : 168)) py = Math.min(maxY, invOn ? 206 : 172);
     if (state && state.marches && state.marches.length > 0 && px < 190 && py < (invOn ? 210 : 176)) py = Math.min(maxY, invOn ? 214 : 180);
-    if (px < 108 && py > viewH - 64) py = Math.max(minY, viewH - 68);
+    if (px < 146 && py > viewH - 64) py = Math.max(minY, viewH - 68);
     if (px > viewW - 118 && py > viewH - 68) py = Math.max(minY, viewH - 72);
     if (trioAlertEl && trioAlertEl.style.display !== 'none') {
       const th = trioAlertEl.offsetHeight || 0;
@@ -5774,13 +6378,13 @@
         if (r > maxRight) maxRight = r;
       }
       const avoidX = (maxRight > 0 ? maxRight + 16 : viewW - 56) + 56;
-      if (th > 0 && px < avoidX && py > viewH - th - 32) {
-        py = Math.max(minY, viewH - th - 32);
+      if (th > 0 && px < avoidX && py > viewH - th - 36) {
+        py = Math.max(minY, viewH - th - 36);
       }
     }
 
     const angDeg = Math.round((Math.atan2(dy, dx) * 180) / Math.PI);
-    const distKm = Math.max(1, Math.round(Math.hypot(CASTLE_POS.x - cam.x, CASTLE_POS.y - cam.y) / 18));
+    const distKm = Math.max(1, Math.round(Math.hypot((CASTLE_POS.x - cam.x) / TILE_PX, (CASTLE_POS.y - cam.y) / TILE_PX)));
     const sig = px + '|' + py + '|' + angDeg + '|' + distKm;
     if (sig === lastArrowSig) return;
     lastArrowSig = sig;
@@ -5790,7 +6394,7 @@
     const ic = arrowEl.querySelector('.ts-we-ha-icon');
     const tx = arrowEl.querySelector('.ts-we-ha-txt');
     if (ic) ic.style.transform = 'rotate(' + angDeg + 'deg)';
-    if (tx) tx.textContent = 'Castelo • ' + distKm + 'km';
+    if (tx) tx.textContent = 'Castelo (' + CASTLE_POS.gx + ',' + CASTLE_POS.gy + ') • ' + distKm + 'c';
   }
 
   function bindCanvasInputs() {
@@ -5834,7 +6438,12 @@
       if (tap) {
         if (searchOpen) closeSearchPanel();
         cam.vx = 0; cam.vy = 0;
-        const wp = screenToWorld(e.clientX, e.clientY), hit = hitTestWorld(wp.x, wp.y);
+        const wp = screenToWorld(e.clientX, e.clientY);
+        if (getZoomLod() === 'far') {
+          focusOnWorld(wp.x, wp.y, 0.78);
+          return;
+        }
+        const hit = hitTestWorld(wp.x, wp.y);
         if (hit) {
           if (hit.kind === 'caravan') openCaravanModal();
           else if (hit.kind === 'invasion') openInvasionModal();
@@ -5846,42 +6455,156 @@
     };
     canvasEl.addEventListener('pointerup', onUp);
     canvasEl.addEventListener('pointercancel', onUp);
-    canvasEl.addEventListener('wheel', (e) => { if (e.preventDefault) e.preventDefault(); zoomBy(e.deltaY < 0 ? 1.15 : 0.87); }, { passive: false });
+    canvasEl.addEventListener('wheel', (e) => { if (e.preventDefault) e.preventDefault(); zoomBy(e.deltaY < 0 ? 1 : -1); }, { passive: false });
   }
 
   function classifySearchTab(spot) {
     if (!spot) return '';
     if (spot.kind === 'resource') return 'resources';
-    if (spot.kind === 'bot') return 'bots';
-    if (spot.isBeast) return 'beasts';
+    if (spot.kind === 'bot' || spot.kind === 'player') return 'bots';
+    if (spot.isBeast || spot.isBoss) return 'beasts';
     return 'raiders';
   }
 
   function getSearchSpots(tab) {
     const key = tab || searchTab || 'beasts';
-    const list = SPOTS.filter((s) => classifySearchTab(s) === key);
-    if (key === 'bots') {
-      return list.slice().sort((a, b) => {
-        if (a.relation !== b.relation) return a.relation === 'ally' ? -1 : 1;
-        return getSpotLevel(a) - getSpotLevel(b);
-      });
+    const q = String(searchQuery || '').trim();
+    if (WD && WD.provider && typeof WD.provider.search === 'function') {
+      const mapped = key === 'bots' ? 'kingdoms' : key;
+      return WD.provider.search(q, mapped);
     }
+    const list = SPOTS.filter((s) => classifySearchTab(s) === key);
     return list.slice().sort((a, b) => getSpotLevel(a) - getSpotLevel(b) || a.short.localeCompare(b.short));
   }
 
+  function locateCoordTarget(gx, gy, label) {
+    const c = WD && typeof WD.gridToWorld === 'function' ? WD.gridToWorld(gx, gy) : { gx, gy, x: (gx + 0.5) * TILE_PX, y: (gy + 0.5) * TILE_PX };
+    closeSearchPanel();
+    searchHighlight = { spotId: '__coord_' + c.gx + '_' + c.gy, x: c.x, y: c.y, color: '#38bdf8', until: Date.now() + 6200 };
+    focusOnWorld(c.x, c.y, Math.max(0.76, Math.min(1.05, cam.zoom < 0.72 ? 0.84 : cam.zoom)));
+    ensureLoop();
+    showToast('🧭 ' + (label || ('X:' + c.gx + ' • Y:' + c.gy)) + ' centralizado!', 'win');
+    return true;
+  }
+
   function locateSpotById(spotId, openAfter) {
+    if (spotId === 'player_castle') {
+      closeSearchPanel();
+      searchHighlight = { spotId: 'player_castle', x: CASTLE_POS.x, y: CASTLE_POS.y, color: '#22c55e', until: Date.now() + 6200 };
+      centerOnCastle(true);
+      if (openAfter) openCastleModal();
+      else showToast('🏰 Seu Castelo localizado (X:' + CASTLE_POS.gx + ', Y:' + CASTLE_POS.gy + ')!', 'win');
+      return true;
+    }
+    if (typeof spotId === 'string' && spotId.indexOf('__coord_') === 0) {
+      const m = spotId.match(/^__coord_(\d+)_(\d+)$/);
+      if (m) return locateCoordTarget(Number(m[1]), Number(m[2]));
+    }
     const spot = getSpotById(spotId);
     if (!spot) return false;
     closeSearchPanel();
     const col = spot.kind === 'resource'
       ? '#4ade80'
-      : (isAllyBot(spot) ? '#60a5fa' : (spot.isBeast ? '#fb923c' : '#fde047'));
+      : (spot.kind === 'bot' ? (isAllyBot(spot) ? '#60a5fa' : '#f43f5e') : (spot.isBoss ? '#facc15' : (spot.isBeast ? '#fb923c' : '#fde047')));
     searchHighlight = { spotId: spot.id, x: spot.x, y: spot.y, color: col, until: Date.now() + 6200 };
-    focusOnWorld(spot.x, spot.y, Math.max(0.95, Math.min(1.12, cam.zoom < 0.9 ? 1.02 : cam.zoom)));
+    focusOnWorld(spot.x, spot.y, Math.max(0.78, Math.min(1.08, cam.zoom < 0.74 ? 0.86 : cam.zoom)));
     ensureLoop();
     if (openAfter) openSpotModal(spot.id);
-    else showToast('📍 ' + spot.name + ' localizado!', 'win');
+    else showToast('📍 ' + spot.name + ' (X:' + spot.gx + ', Y:' + spot.gy + ') localizado!', 'win');
     return true;
+  }
+
+  function buildSearchRowsHtml(items, now) {
+    const sigParts = [searchTab, searchQuery];
+    const rowsHtml = items.map((s) => {
+      if (s.isCoord) {
+        sigParts.push(s.id);
+        return (
+          '<div class="ts-we-sp-item coord">' +
+          '<div class="ts-we-sp-ico">🧭</div>' +
+          '<div class="ts-we-sp-info">' +
+          '<div class="ts-we-sp-name">' + esc(s.name) + '</div>' +
+          '<div class="ts-we-sp-meta ally">' + esc(s.subtitle || '') + '</div>' +
+          '</div>' +
+          '<div class="ts-we-sp-acts">' +
+          '<button type="button" class="ts-we-sp-open" data-locate-spot="' + esc(s.id) + '">Ir</button>' +
+          '</div></div>'
+        );
+      }
+      if (s.kind === 'player') {
+        const distTxt = 'Você • (' + s.gx + ',' + s.gy + ')';
+        sigParts.push('player:' + s.gx + ',' + s.gy);
+        return (
+          '<div class="ts-we-sp-item ally">' +
+          '<div class="ts-we-sp-ico">🏰</div>' +
+          '<div class="ts-we-sp-info">' +
+          '<div class="ts-we-sp-name">' + esc(s.name) + ' <span style="color:#86efac;">Nv.' + safeInt(s.level, 1, 1) + '</span></div>' +
+          '<div class="ts-we-sp-meta ally">' + esc(distTxt) + ' • Poder ' + formatNum(s.power) + '</div>' +
+          '</div>' +
+          '<div class="ts-we-sp-acts">' +
+          '<button type="button" class="ts-we-sp-loc" data-locate-spot="player_castle">Localizar</button>' +
+          '<button type="button" class="ts-we-sp-open" data-open-spot="player_castle">Abrir</button>' +
+          '</div></div>'
+        );
+      }
+      const lv = getSpotLevel(s);
+      const distCells = Math.max(1, Math.round(Math.hypot((s.gx || 0) - CASTLE_POS.gx, (s.gy || 0) - CASTLE_POS.gy)));
+      const coordTag = '(' + s.gx + ',' + s.gy + ')';
+      const m = findMarchForSpot(s.id);
+      const rsp = getSpotRespawnAt(s.id);
+      const bcd = s.kind === 'bot' ? getBotCooldownLeft(s.id, now) : 0;
+      const waitMs = Math.max(rsp - now, bcd);
+      let metaText = '';
+      let metaCls = '';
+      if (m && m.type !== 'intercept') {
+        metaText = 'Em marcha • ' + coordTag + ' • ' + distCells + 'c';
+        metaCls = 'busy';
+      } else if (waitMs > 0) {
+        metaText = (isAllyBot(s) ? 'Apoio em ' : 'Retorno ') + formatDuration(waitMs / 1000) + ' • ' + coordTag;
+        metaCls = 'wait';
+      } else if (s.kind === 'resource') {
+        const rm = RES_LABELS[s.res] || RES_LABELS.wood;
+        metaText = rm.icon + ' ' + formatNum(getSpotStock(s)) + ' • ' + coordTag + ' • ' + distCells + 'c';
+      } else if (isAllyBot(s)) {
+        metaText = '🤝 Aliado • +' + formatNum(s.helpGold || 50) + ' Ouro • ' + coordTag;
+        metaCls = 'ally';
+      } else if (isRivalBot(s)) {
+        metaText = '⚔️ Rival • Pod. ' + formatNum(getSpotEnemyPower(s)) + ' • ' + coordTag;
+      } else {
+        metaText = '⚔️ Pod. ' + formatNum(getSpotEnemyPower(s)) + ' • ' + coordTag + ' • ' + distCells + 'c';
+      }
+      sigParts.push(s.id + ':' + lv + ':' + metaText);
+      const itemCls = s.kind === 'bot' ? (isAllyBot(s) ? ' ally' : ' rival') : '';
+      return (
+        '<div class="ts-we-sp-item' + itemCls + '">' +
+        '<div class="ts-we-sp-ico">' + s.icon + '</div>' +
+        '<div class="ts-we-sp-info">' +
+        '<div class="ts-we-sp-name">' + esc(s.name) + ' <span style="color:#fde68a;">Nv.' + lv + '</span></div>' +
+        '<div class="ts-we-sp-meta ' + metaCls + '">' + esc(metaText) + '</div>' +
+        '</div>' +
+        '<div class="ts-we-sp-acts">' +
+        '<button type="button" class="ts-we-sp-loc" data-locate-spot="' + s.id + '">Localizar</button>' +
+        '<button type="button" class="ts-we-sp-open" data-open-spot="' + s.id + '">Abrir</button>' +
+        '</div></div>'
+      );
+    }).join('');
+    return { rowsHtml, sig: sigParts.join('|') };
+  }
+
+  function wireSearchResultButtons(listEl) {
+    if (!listEl) return;
+    listEl.querySelectorAll('[data-locate-spot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        unlockAudio();
+        locateSpotById(btn.getAttribute('data-locate-spot'), false);
+      });
+    });
+    listEl.querySelectorAll('[data-open-spot]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        unlockAudio();
+        locateSpotById(btn.getAttribute('data-open-spot'), true);
+      });
+    });
   }
 
   function renderSearchPanel(force) {
@@ -5900,86 +6623,78 @@
       { id: 'beasts', label: 'Feras' },
       { id: 'raiders', label: 'Saquead.' },
       { id: 'resources', label: 'Recursos' },
-      { id: 'bots', label: 'Bots' }
+      { id: 'bots', label: 'Reinos' }
     ];
-    const sigParts = [searchTab];
-    const rowsHtml = items.map((s) => {
-      const lv = getSpotLevel(s);
-      const distKm = Math.max(1, Math.round(Math.hypot(s.x - CASTLE_POS.x, s.y - CASTLE_POS.y) / 18));
-      const m = findMarchForSpot(s.id);
-      const rsp = getSpotRespawnAt(s.id);
-      const bcd = s.kind === 'bot' ? getBotCooldownLeft(s.id, now) : 0;
-      const waitMs = Math.max(rsp - now, bcd);
-      let metaText = '';
-      let metaCls = '';
-      if (m && m.type !== 'intercept') {
-        metaText = 'Em marcha • ' + distKm + 'km';
-        metaCls = 'busy';
-      } else if (waitMs > 0) {
-        metaText = (isAllyBot(s) ? 'Apoio em ' : 'Retorno ') + formatDuration(waitMs / 1000) + ' • ' + distKm + 'km';
-        metaCls = 'wait';
-      } else if (s.kind === 'resource') {
-        const rm = RES_LABELS[s.res] || RES_LABELS.wood;
-        metaText = rm.icon + ' ' + formatNum(getSpotStock(s)) + ' • ' + s.durationSec + 's • ' + distKm + 'km';
-      } else if (isAllyBot(s)) {
-        metaText = '🤝 Aliado • +' + formatNum(s.helpGold || 50) + ' Ouro • ' + distKm + 'km';
-        metaCls = 'ally';
-      } else if (isRivalBot(s)) {
-        metaText = '⚔️ Rival • Pod. ' + formatNum(getSpotEnemyPower(s)) + ' • ' + distKm + 'km';
-      } else {
-        metaText = '⚔️ Pod. ' + formatNum(getSpotEnemyPower(s)) + ' • ' + distKm + 'km';
-      }
-      sigParts.push(s.id + ':' + lv + ':' + metaText);
-      const itemCls = s.kind === 'bot' ? (isAllyBot(s) ? ' ally' : ' rival') : '';
-      return (
-        '<div class="ts-we-sp-item' + itemCls + '">' +
-        '<div class="ts-we-sp-ico">' + s.icon + '</div>' +
-        '<div class="ts-we-sp-info">' +
-        '<div class="ts-we-sp-name">' + esc(s.name) + ' <span style="color:#fde68a;">Nv.' + lv + '</span></div>' +
-        '<div class="ts-we-sp-meta ' + metaCls + '">' + esc(metaText) + '</div>' +
-        '</div>' +
-        '<div class="ts-we-sp-acts">' +
-        '<button type="button" class="ts-we-sp-loc" data-locate-spot="' + s.id + '">Localizar</button>' +
-        '<button type="button" class="ts-we-sp-open" data-open-spot="' + s.id + '">Abrir</button>' +
-        '</div></div>'
-      );
-    }).join('');
-    const sig = sigParts.join('|');
-    if (!force && sig === lastSearchSig) return;
-    lastSearchSig = sig;
+    const built = buildSearchRowsHtml(items, now);
+    if (!force && built.sig === lastSearchSig) return;
+    lastSearchSig = built.sig;
     if (searchBtnEl && searchBtnEl.classList) searchBtnEl.classList.add('open');
     searchPanelEl.style.display = 'flex';
+
+    // Mantém input intacto se o shell já existe para nunca perder o foco de digitação
+    const existingList = searchPanelEl.querySelector('.ts-we-sp-list');
+    const existingInput = searchPanelEl.querySelector('#ts-we-search-input');
+    if (existingList && existingInput && !force) {
+      existingList.innerHTML = built.rowsHtml || '<div style="text-align:center;color:#94a3b8;padding:12px;">Nenhum alvo encontrado.</div>';
+      wireSearchResultButtons(existingList);
+      return;
+    }
+
     const tabsHtml = tabsMeta.map((t) =>
       '<button type="button" class="ts-we-sp-tab' + (searchTab === t.id ? ' active' : '') + '" data-search-tab="' + t.id + '">' + esc(t.label) + '</button>'
     ).join('');
     searchPanelEl.innerHTML =
-      '<div class="ts-we-sp-head"><strong>🔍 Busca Tática</strong><button type="button" class="ts-we-sp-close" id="ts-we-sp-close" aria-label="Fechar busca">✕</button></div>' +
+      '<div class="ts-we-sp-head"><strong>🔍 Busca Tática & Coordenadas</strong><button type="button" class="ts-we-sp-close" id="ts-we-sp-close" aria-label="Fechar busca">✕</button></div>' +
+      '<div class="ts-we-sp-input-row">' +
+        '<input type="text" id="ts-we-search-input" class="ts-we-sp-input" placeholder="Nome, [TAG], criatura ou X,Y (ex: 42,58)" value="' + esc(searchQuery) + '" />' +
+        '<button type="button" class="ts-we-sp-go" id="ts-we-search-go">Ir</button>' +
+      '</div>' +
       '<div class="ts-we-sp-tabs">' + tabsHtml + '</div>' +
-      '<div class="ts-we-sp-list">' + (rowsHtml || '<div style="text-align:center;color:#94a3b8;padding:12px;">Nenhum alvo encontrado.</div>') + '</div>';
+      '<div class="ts-we-sp-list">' + (built.rowsHtml || '<div style="text-align:center;color:#94a3b8;padding:12px;">Nenhum alvo encontrado.</div>') + '</div>';
+
     const clsBtn = searchPanelEl.querySelector('#ts-we-sp-close');
     if (clsBtn) clsBtn.addEventListener('click', closeSearchPanel);
+
+    const inpEl = searchPanelEl.querySelector('#ts-we-search-input');
+    const goEl = searchPanelEl.querySelector('#ts-we-search-go');
+    const triggerDirectSearch = () => {
+      const listNow = getSearchSpots(searchTab);
+      if (listNow && listNow.length) {
+        locateSpotById(listNow[0].id, false);
+      } else if (WD && WD.provider && typeof WD.provider.parseCoordQuery === 'function') {
+        const c = WD.provider.parseCoordQuery(searchQuery);
+        if (c) locateCoordTarget(c.gx, c.gy);
+      }
+    };
+    if (inpEl) {
+      inpEl.addEventListener('input', () => {
+        searchQuery = inpEl.value || '';
+        const listEl = searchPanelEl.querySelector('.ts-we-sp-list');
+        if (listEl) {
+          const b = buildSearchRowsHtml(getSearchSpots(searchTab), Date.now());
+          lastSearchSig = b.sig;
+          listEl.innerHTML = b.rowsHtml || '<div style="text-align:center;color:#94a3b8;padding:12px;">Nenhum alvo encontrado.</div>';
+          wireSearchResultButtons(listEl);
+        }
+      });
+      inpEl.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); triggerDirectSearch(); }
+      });
+    }
+    if (goEl) goEl.addEventListener('click', triggerDirectSearch);
+
     searchPanelEl.querySelectorAll('[data-search-tab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         searchTab = btn.getAttribute('data-search-tab') || 'beasts';
         renderSearchPanel(true);
       });
     });
-    searchPanelEl.querySelectorAll('[data-locate-spot]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        unlockAudio();
-        locateSpotById(btn.getAttribute('data-locate-spot'), false);
-      });
-    });
-    searchPanelEl.querySelectorAll('[data-open-spot]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        unlockAudio();
-        locateSpotById(btn.getAttribute('data-open-spot'), true);
-      });
-    });
+    wireSearchResultButtons(searchPanelEl.querySelector('.ts-we-sp-list'));
   }
 
-  function openSearchPanel(tab) {
+  function openSearchPanel(tab, prefillQuery) {
     if (tab && (tab === 'beasts' || tab === 'raiders' || tab === 'resources' || tab === 'bots')) searchTab = tab;
+    if (typeof prefillQuery === 'string') searchQuery = prefillQuery;
     searchOpen = true;
     renderSearchPanel(true);
   }
@@ -6000,8 +6715,12 @@
     stageEl = document.getElementById(STAGE_ID);
     if (!stageEl) {
       stageEl = document.createElement('div'); stageEl.id = STAGE_ID;
-      canvasEl = document.createElement('canvas'); canvasEl.id = CANVAS_ID; canvasEl.setAttribute('aria-label', 'Mapa 2D Interativo do Mundo');
+      canvasEl = document.createElement('canvas'); canvasEl.id = CANVAS_ID; canvasEl.setAttribute('aria-label', 'Mapa 2D Interativo 100x100');
       hudEl = document.createElement('div'); hudEl.id = HUD_ID;
+      coordPillEl = document.createElement('button'); coordPillEl.type = 'button'; coordPillEl.id = COORD_PILL_ID;
+      coordPillEl.setAttribute('aria-label', 'Coordenada atual no mapa');
+      coordPillEl.title = 'Toque para buscar coordenada';
+      coordPillEl.addEventListener('click', () => { unlockAudio(); openSearchPanel(null, CASTLE_POS.gx + ',' + CASTLE_POS.gy); });
       invAlertEl = document.createElement('div'); invAlertEl.id = INV_ALERT_ID;
       caravanAlertEl = document.createElement('div'); caravanAlertEl.id = CARAVAN_ALERT_ID;
       trioAlertEl = document.createElement('div'); trioAlertEl.id = 'ts-we-trio-alert';
@@ -6025,10 +6744,10 @@
       searchPanelEl = document.createElement('div'); searchPanelEl.id = SEARCH_PANEL_ID;
       searchPanelEl.setAttribute('role', 'region');
       searchPanelEl.setAttribute('aria-label', 'Busca Tática');
-      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(invAlertEl); stageEl.appendChild(caravanAlertEl); stageEl.appendChild(trioAlertEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); stageEl.appendChild(searchBtnEl); stageEl.appendChild(searchPanelEl); frameEl.appendChild(stageEl);
+      stageEl.appendChild(canvasEl); stageEl.appendChild(hudEl); stageEl.appendChild(coordPillEl); stageEl.appendChild(invAlertEl); stageEl.appendChild(caravanAlertEl); stageEl.appendChild(trioAlertEl); stageEl.appendChild(trackerEl); stageEl.appendChild(arrowEl); stageEl.appendChild(controlsEl); stageEl.appendChild(searchBtnEl); stageEl.appendChild(searchPanelEl); frameEl.appendChild(stageEl);
       ctx = canvasEl.getContext('2d'); bindCanvasInputs();
-      controlsEl.querySelector('#ts-we-zoom-in').addEventListener('click', () => zoomBy(1.25));
-      controlsEl.querySelector('#ts-we-zoom-out').addEventListener('click', () => zoomBy(0.8));
+      controlsEl.querySelector('#ts-we-zoom-in').addEventListener('click', () => zoomBy(1));
+      controlsEl.querySelector('#ts-we-zoom-out').addEventListener('click', () => zoomBy(-1));
       controlsEl.querySelector('#ts-we-center').addEventListener('click', () => centerOnCastle(true));
       controlsEl.querySelector('#ts-we-provoke').addEventListener('click', () => { unlockAudio(); triggerInvasion(true); });
       const dmBtn = controlsEl.querySelector('#ts-we-daymode');
@@ -6380,16 +7099,36 @@
       const free = getFreeTroopsByType();
       const wallLv = getWallLevel();
       const garPow = getGarrisonDefensePower();
+      const idn = WD && typeof WD.getPlayerIdentity === 'function' ? WD.getPlayerIdentity() : { label: 'Cavaleiro', fortLv: 1, power: getPlayerAttackPower(), avatarSrc: 'assets/heroes/alaric.png' };
+      const bm = WD && WD.BIOMES ? (WD.BIOMES[WD.biomeAt(CASTLE_POS.gx, CASTLE_POS.gy)] || WD.BIOMES.plains) : { name: 'Planície' };
       overlayEl.innerHTML =
-        '<div class="ts-we-modal"><div class="ts-we-mhead"><h3>🏰 Seu Castelo</h3><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
+        '<div class="ts-we-modal"><div class="ts-we-mhead"><div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+        '<img src="' + esc(idn.avatarSrc || 'assets/heroes/alaric.png') + '" alt="Avatar" style="width:30px;height:30px;border-radius:8px;border:1.5px solid #d9b24a;object-fit:cover;object-position:50% 18%;flex-shrink:0;" />' +
+        '<div style="min-width:0;"><h3 style="margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">🏰 ' + esc(idn.label) + '</h3>' +
+        '<div style="font-size:10px;color:#cbd5e1;">Fortaleza Nv.' + idn.fortLv + ' • X:' + CASTLE_POS.gx + ' Y:' + CASTLE_POS.gy + ' • ' + esc(bm.name) + '</div></div>' +
+        '</div><button type="button" class="ts-we-close" id="ts-we-mclose">✕</button></div>' +
         '<div class="ts-we-mbody"><div class="ts-we-statbox">' +
         '<div class="ts-we-stat"><span>Tropas Livres</span><strong>' + formatNum(getAvailableGuards()) + ' / ' + formatNum(getTotalTroops()) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Energia</span><strong>⚡ <span id="ts-we-m-energy">' + energy + '/' + ENERGY_MAX + '</span></strong></div>' +
         '<div class="ts-we-stat"><span>Defesa (Muralha Nv.' + wallLv + ')</span><strong style="color:#93c5fd;">🛡️ ' + formatNum(garPow) + '</strong></div>' +
-        '<div class="ts-we-stat"><span>Poder de Ataque</span><strong>⚔️ ' + formatNum(getPlayerAttackPower()) + '</strong></div>' +
+        '<div class="ts-we-stat"><span>Poder Reino</span><strong>⚔️ ' + formatNum(idn.power || getPlayerAttackPower()) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Invasões Repelidas</span><strong>' + formatNum(state.stats.invasionsDefended) + '</strong></div>' +
         '<div class="ts-we-stat"><span>Aliados Ajudados</span><strong>' + formatNum(state.stats.botsHelped) + '</strong></div></div>' +
         '<p class="ts-we-note">Disponível: 🛡️ ' + formatNum(free.infantry) + ' Inf • 🏹 ' + formatNum(free.archers) + ' Arq • 🐎 ' + formatNum(free.cavalry) + ' Cav • Regen: <strong id="ts-we-m-regen">' + esc(regenLabel) + '</strong></p>' +
+        '<div class="ts-we-reloc-box">' +
+          '<div class="ts-we-reloc-head"><span>🗺️ Realocar Castelo (Grade 0–99)</span><span style="color:#fde68a;">Atual: (' + CASTLE_POS.gx + ', ' + CASTLE_POS.gy + ')</span></div>' +
+          '<div class="ts-we-reloc-row">' +
+            '<label>X <input type="number" id="ts-we-reloc-x" min="0" max="99" value="' + CASTLE_POS.gx + '" /></label>' +
+            '<label>Y <input type="number" id="ts-we-reloc-y" min="0" max="99" value="' + CASTLE_POS.gy + '" /></label>' +
+            '<button type="button" class="ts-we-qbtn" id="ts-we-reloc-btn">Mover</button>' +
+            '<button type="button" class="ts-we-qbtn" id="ts-we-reloc-rand" title="Escolher ponto livre aleatório">🎲</button>' +
+          '</div>' +
+          '<div class="ts-we-reloc-presets">' +
+            '<button type="button" class="ts-we-reloc-chip" data-rel="47,53">🔥 Centro (47,53)</button>' +
+            '<button type="button" class="ts-we-reloc-chip" data-rel="24,42">🌲 Floresta (24,42)</button>' +
+            '<button type="button" class="ts-we-reloc-chip" data-rel="74,64">🏜️ Deserto (74,64)</button>' +
+          '</div>' +
+        '</div>' +
         (pending > 0 ? '<p class="ts-we-note good">Saque pendente: <strong>' + esc(summary) + '</strong></p><button type="button" class="ts-we-btn green" id="ts-we-mapply">Aplicar Saque no Reino</button>' : '<p class="ts-we-note">Defenda invasões automaticamente com a guarnição + Muralha ou intercepte na estrada com a Carruagem.</p>') +
         '<button type="button" class="ts-we-btn red" id="ts-we-minvade"' + (state.invasion ? ' disabled' : '') + '>' + (state.invasion ? '⚠️ Invasão em Andamento' : '⚔️ Provocar Invasão (Testar)') + '</button>' +
         '<button type="button" class="ts-we-btn" id="ts-we-mcenter">Centralizar Câmera</button></div></div>';
@@ -6399,6 +7138,33 @@
       if (ap) ap.addEventListener('click', () => { commitPendingLootToKingdom(); closeModal(); });
       const pv = overlayEl.querySelector('#ts-we-minvade');
       if (pv) pv.addEventListener('click', () => { triggerInvasion(true); closeModal(); });
+      const rxEl = overlayEl.querySelector('#ts-we-reloc-x');
+      const ryEl = overlayEl.querySelector('#ts-we-reloc-y');
+      overlayEl.querySelectorAll('[data-rel]').forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const parts = String(chip.getAttribute('data-rel') || '').split(',');
+          if (rxEl && parts[0]) rxEl.value = parts[0];
+          if (ryEl && parts[1]) ryEl.value = parts[1];
+        });
+      });
+      const rRand = overlayEl.querySelector('#ts-we-reloc-rand');
+      if (rRand && WD && typeof WD.findSafeRelocateCoord === 'function') {
+        rRand.addEventListener('click', () => {
+          const p = WD.findSafeRelocateCoord();
+          if (rxEl) rxEl.value = String(p.gx);
+          if (ryEl) ryEl.value = String(p.gy);
+        });
+      }
+      const rGo = overlayEl.querySelector('#ts-we-reloc-btn');
+      if (rGo) {
+        rGo.addEventListener('click', () => {
+          const gx = rxEl ? Number(rxEl.value) : CASTLE_POS.gx;
+          const gy = ryEl ? Number(ryEl.value) : CASTLE_POS.gy;
+          const out = relocateCastle(gx, gy);
+          if (!out.ok) showToast(out.reason || 'Coordenada indisponível.', 'err');
+          else closeModal();
+        });
+      }
       return;
     }
 
@@ -6820,6 +7586,24 @@
     syncHud(true); renderCanvas(); ensureLoop();
   }
 
+  function relocateCastle(gx, gy) {
+    if (!WD || typeof WD.relocatePlayerCastle !== 'function') {
+      return { ok: false, reason: 'Sistema de mapa indisponível.' };
+    }
+    const res = WD.relocatePlayerCastle(gx, gy);
+    if (!res.ok) return res;
+    ensureRouteOriginFresh();
+    if (isWorldTabActive()) {
+      centerOnCastle(true);
+      renderCanvas();
+    }
+    if (activeModal && activeModal.kind === 'castle') closeModal();
+    const c = res.coord || CASTLE_POS;
+    const bName = (WD.BIOMES[c.biome] && WD.BIOMES[c.biome].name) || '';
+    showToast('🏰 Castelo realocado para (X:' + c.gx + ', Y:' + c.gy + (bName ? ' • ' + bName : '') + ')!', 'win');
+    return res;
+  }
+
   function init() {
     injectStyles(); loadState(); generateDynamicProps(); loadMapBackground(); loadWorldSprites(); loadMarchSheets();
     let shouldReopen = false;
@@ -6836,6 +7620,9 @@
     }
     window.addEventListener('resize', () => { if (isWorldTabActive()) { resizeCanvas(); renderCanvas(); } }, { passive: true });
     window.addEventListener('tds-citadel-sys-ready', () => { if (isWorldTabActive()) syncHud(true); });
+    window.addEventListener('tds-profile-updated', () => { refreshPlayerAvatarImg(); if (isWorldTabActive()) renderCanvas(); });
+    window.addEventListener('tds-power-updated', () => { if (isWorldTabActive()) renderCanvas(); });
+    window.addEventListener('tds-castle-relocated', () => { ensureRouteOriginFresh(); if (isWorldTabActive()) renderCanvas(); });
     setTimeout(() => { if (isWorldTabActive()) syncHud(true); }, 180);
     document.addEventListener('click', (e) => {
       if (e.target && typeof e.target.closest === 'function' && e.target.closest('.nav-btn[data-tab="world"]')) { setTimeout(handleWorldOpen, 30); }
@@ -6920,7 +7707,7 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true, __v18: true, __v19: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true, __v18: true, __v19: true, __v25: true,
     addPendingLoot: (res, amt) => { addPendingLoot(res, amt); saveState(); syncHud(true); return true; },
     showToast,
     repeatMarch,
@@ -6946,9 +7733,13 @@
     isGatheringInside,
     setTrackerCollapsed: (v) => { trackerCollapsed = !!v; syncTracker(Date.now(), true); },
     spritesStatus,
-    worldSize: { w: WORLD_W, h: WORLD_H },
-    bridge: { x1: BRIDGE_X1, x2: BRIDGE_X2, cx: BRIDGE_CX, y: BRIDGE_Y },
-    getCastlePos: () => ({ x: CASTLE_POS.x, y: CASTLE_POS.y }),
+    worldSize: { w: WORLD_W, h: WORLD_H, cols: GRID_SIZE, rows: GRID_SIZE, tilePx: TILE_PX },
+    bridge: { x1: BRIDGE_POS.x - 48, x2: BRIDGE_POS.x + 48, cx: BRIDGE_POS.x, y: BRIDGE_POS.y },
+    getCastlePos: () => ({ x: CASTLE_POS.x, y: CASTLE_POS.y, gx: CASTLE_POS.gx, gy: CASTLE_POS.gy }),
+    relocateCastle,
+    getWorldData: () => WD,
+    getZoomLod,
+    openCastleModal,
     getMapBackgroundInfo: () => ({ src: mapBgSrc, ready: mapBgReady, candidates: MAP_BG_CANDIDATES.slice() }),
     getWorldSpritesInfo: () => {
       const keys = Object.keys(WORLD_SPRITE_FILES);
@@ -6961,7 +7752,11 @@
     getMarchFormationSpec,
     getMarchInfo,
     speedupMarch,
-    getRoutes: () => Object.assign({}, ROUTE_DEFS),
+    getRoutes: () => {
+      const out = {};
+      SPOTS.slice(0, 32).forEach((s) => { out[s.id] = getRoutePoly(s.id).pts; });
+      return out;
+    },
     open: handleWorldOpen, getState: () => state, closeModal,
     applyPending: commitPendingLootToKingdom, centerCamera: () => centerOnCastle(true),
     exploreRegion, sfx: SFX,
@@ -6995,7 +7790,7 @@
     getSearchResults: getSearchSpots,
     getHighlight: () => (searchHighlight ? Object.assign({}, searchHighlight) : null),
     focusWorld: focusOnWorld,
-    getCamera: () => ({ x: cam.x, y: cam.y, zoom: cam.zoom }),
+    getCamera: () => ({ x: cam.x, y: cam.y, zoom: cam.zoom, lod: getZoomLod() }),
     updateArrow: updateCastleArrow,
     openSpot: openSpotModal
   };

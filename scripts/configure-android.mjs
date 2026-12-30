@@ -70,6 +70,30 @@ export function patchAndroidManifest(xml) {
   return out;
 }
 
+export function patchAndroidStyles(xml) {
+  let out = String(xml || '');
+  const applyDarkItems = (body) => {
+    let b = body;
+    const ensureItem = (attrName, value) => {
+      const re = new RegExp(`(<item\\s+name="${attrName}"[^>]*>)([\\s\\S]*?)(<\\/item>)`);
+      if (re.test(b)) {
+        b = b.replace(re, `$1${value}$3`);
+      } else {
+        b = b + `\n        <item name="${attrName}">${value}</item>`;
+      }
+    };
+    ensureItem('android:statusBarColor', '#0c1220');
+    ensureItem('android:navigationBarColor', '#0c1220');
+    ensureItem('android:windowLightStatusBar', 'false');
+    return b;
+  };
+
+  out = out.replace(/(<style\b[^>]*name="AppTheme(?:\.NoActionBar)?"[^>]*>)([\s\S]*?)(<\/style>)/g,
+    (full, openTag, body, closeTag) => openTag + applyDarkItems(body) + closeTag
+  );
+  return out;
+}
+
 const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   const manifestPath = process.argv[2] ? path.resolve(process.argv[2]) : DEFAULT_MANIFEST;
@@ -81,4 +105,12 @@ if (isMain) {
   const updated = patchAndroidManifest(current);
   fs.writeFileSync(manifestPath, updated, 'utf8');
   console.log('AndroidManifest.xml atualizado com cleartext=false e deep link OAuth.');
+
+  const stylesPath = path.resolve(path.dirname(manifestPath), 'res', 'values', 'styles.xml');
+  if (fs.existsSync(stylesPath)) {
+    const curStyles = fs.readFileSync(stylesPath, 'utf8');
+    const nextStyles = patchAndroidStyles(curStyles);
+    fs.writeFileSync(stylesPath, nextStyles, 'utf8');
+    console.log('styles.xml atualizado com StatusBar escura (#0c1220) e ícones claros.');
+  }
 }

@@ -113,7 +113,6 @@
 
   // ===== Folha 3x2 de Ícones Ilustrados (recorte único em canvas offscreen) =====
   const ICON_SHEET_CANDIDATES = [
-    './assets/world/sprites-aceleradores.png',
     './assets/world/1798574600033.png'
   ];
   const ICON_GRID = [

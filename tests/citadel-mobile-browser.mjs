@@ -75,6 +75,8 @@ try {
   });
   await page.reload({waitUntil:'load'});
   await page.waitForTimeout(2600);
+  fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
+  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-390x844.png'),fullPage:true});
 
   const values = await page.evaluate(() => ({
     resources:['food','wood','stone','iron','gold'].map(k=>document.querySelector('#res-'+k)?.textContent),
@@ -117,6 +119,15 @@ try {
   const expandedDockBounds=await page.evaluate(()=>({rowBottom:document.querySelector('#ts-cqd-row').getBoundingClientRect().bottom,navTop:document.querySelector('.hud-bottom').getBoundingClientRect().top}));
   log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedDockBounds));
   assert(expandedDockBounds.rowBottom<=expandedDockBounds.navTop,'expanded quick dock row must remain above bottom navigation');
+  const flowBounds=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}};const dock=document.querySelector('#ts-citadel-quickdock'),queue=document.querySelector('#tab-citadel .build-progress-card');const a=r(dock),b=queue?r(queue):null;return {dock:a,queue:b,overlap:!!(b&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)}});
+  log.push('DOCK_QUEUE_FLOW_BOUNDS: '+JSON.stringify(flowBounds));
+  assert.equal(flowBounds.overlap,false,'quick dock must not overlap the construction queue card');
+  const badgeBefore=await page.locator('#ts-cqd-badge').textContent();
+  await page.locator('#ts-cqd-row').evaluate(el=>{el.scrollLeft=el.scrollWidth});
+  await page.waitForTimeout(350);
+  const badgeAfter=await page.locator('#ts-cqd-badge').textContent();
+  log.push('DOCK_BADGE_SCROLL_STABILITY: '+JSON.stringify({before:badgeBefore,after:badgeAfter}));
+  assert.equal(badgeAfter,badgeBefore,'badge must not change solely because the shortcut row scrolls');
   assert.equal(dockLayout.expanded,'true');
   assert.equal(dockLayout.panelVisible,true,'expanded quick dock panel should become visibly opaque after its transition');
   assert.equal(dockLayout.direction,'row');
@@ -147,7 +158,10 @@ try {
   patrolSnapshots.push({t:2, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
   await page.waitForTimeout(2000);
   patrolSnapshots.push({t:4, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
+  await page.waitForTimeout(2000);
+  patrolSnapshots.push({t:6, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
   log.push('PATROL_COORDINATES_390x844_NO_PREFERENCE: '+JSON.stringify(patrolSnapshots));
+  assert.deepEqual(patrolSnapshots.map(s=>s.t),[0,2,4,6]);
   assert(patrolSnapshots.every(s=>!s.reducedMotion),'patrol sampling must use reducedMotion=no-preference');
   assert(new Set(patrolSnapshots.map(s=>s.hero.x+','+s.hero.y)).size>1,'hero 2D patrol must move over 0-4s');
   assert(patrolSnapshots.some(s=>s.guards.some((g,i)=>g.x!==patrolSnapshots[0].guards[i].x)),'2D courtyard guards must move over 0-4s');

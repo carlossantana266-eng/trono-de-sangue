@@ -92,7 +92,7 @@ try {
   log.push('HUD_DOCK: '+JSON.stringify({topBar:values.topBar,topButtons:values.topButtons,lowerButtons:values.lowerButtons,dock:values.dock,dockVisible:values.dockVisible,navVisible:values.navVisible}));
 
   const seededResources=[1234,987,654,321,222];
-  const hydratedResources=values.resources.map(value=>Number(value.replace(/\\./g,'')));
+  const hydratedResources=values.resources.map(value=>Number(value.replace(/\./g,'')));
   assert(hydratedResources.every((value,index)=>value>=seededResources[index] && value<seededResources[index]+25),'save resources should hydrate and continue normal production');
   assert.equal(values.castleLevel,'Nv. 4','castle level should hydrate from save');
   assert(values.topBar && values.topButtons.every(Boolean),'Online/Ranking/Alliance/Events bar should mount');

@@ -100,8 +100,8 @@
   const HEROES = [
     {
       id: 'aldric',
-      name: 'Sir Aldric, o Baluarte',
-      short: 'Sir Aldric',
+      name: 'Sir Alaric, o Baluarte',
+      short: 'Sir Alaric',
       role: 'Guardião',
       rarity: 'gold',
       lv: 12,
@@ -239,7 +239,7 @@
     { name: 'Rei Valerius', clan: 'Ordem da Guarda Dourada', power: 8400 },
     { name: 'Duquesa Morgana', clan: 'Clã Lobos de Sangue', power: 5600 },
     { name: 'Lorde Draven', clan: 'Legião Coroa de Ferro', power: 3850 },
-    { name: 'Barão Alaric', clan: 'Ordem da Guarda Dourada', power: 2400 },
+    { name: 'Barão Aldric', clan: 'Ordem da Guarda Dourada', power: 2400 },
     { name: 'Sir Cedric', clan: 'Clã Lobos de Sangue', power: 1650 }
   ];
 
@@ -1503,11 +1503,11 @@
   }
 
   function renderHUD() {
-    document.getElementById('res-food').textContent = Math.floor(state.resources.food);
-    document.getElementById('res-wood').textContent = Math.floor(state.resources.wood);
-    document.getElementById('res-stone').textContent = Math.floor(state.resources.stone);
-    document.getElementById('res-iron').textContent = Math.floor(state.resources.iron);
-    document.getElementById('res-gold').textContent = Math.floor(state.resources.gold);
+    document.getElementById('res-food').textContent = Math.floor(state.resources.food).toLocaleString('pt-BR');
+    document.getElementById('res-wood').textContent = Math.floor(state.resources.wood).toLocaleString('pt-BR');
+    document.getElementById('res-stone').textContent = Math.floor(state.resources.stone).toLocaleString('pt-BR');
+    document.getElementById('res-iron').textContent = Math.floor(state.resources.iron).toLocaleString('pt-BR');
+    document.getElementById('res-gold').textContent = Math.floor(state.resources.gold).toLocaleString('pt-BR');
 
     const castle = getEquippedCastle();
     document.getElementById('hud-castle-lv').textContent = `Nv. ${state.levels.fortaleza}`;

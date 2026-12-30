@@ -26,7 +26,7 @@
   ];
 
   const HERO_META = {
-    aldric: { name: 'Aldric', icon: '⚔️' },
+    aldric: { name: 'Alaric', icon: '⚔️' },
     lyra: { name: 'Lyra', icon: '🏹' },
     kaelen: { name: 'Kaelen', icon: '🛡️' }
   };

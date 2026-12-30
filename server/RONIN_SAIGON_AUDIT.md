@@ -1,20 +1,16 @@
-# Auditoria de Backend — Restauração de `server/server.js` e Ronin Saigon Testnet (`chain_id=2021`)
+# Auditoria de Backend — Restauração de `server/server.js` e Ronin Saigon Testnet L2 (`chain_id=202601`)
 
-## 1. Restauração realizada
+## 1. Restauração realizada (PR #14)
 - `git show --stat 83c3ba3 -- server/` confirmou que o PR #12 (`83c3ba3`) **apenas criou** `server/sql/world_map_schema.sql` (129 linhas), sem tocar em `server/server.js`.
 - `server/server.js` foi restaurado integralmente a partir de `a678201` (3.039 linhas), preservando **PagBank, OAuth, Supabase e moderação**.
-- Reaplicado de forma limpa (sem marcadores de diff) o patch de OAuth Capacitor de `c2f49cd` (total final: **3.066 linhas**):
-  - `APP_OAUTH_SCHEME = 'br.com.tronodesangue.app:'`, `APP_OAUTH_HOST = 'oauth'`, `APP_OAUTH_PATH = '/callback'`
-  - `isAllowedReturnUrl(parsed)` aceitando `http:`/`https:` permitidos em `ALLOWED_ORIGINS`, `capacitor://localhost` e `br.com.tronodesangue.app://oauth/callback`
-  - `targetOrigin` seguro em `renderOAuthCallbackPage` (sem `'*'` nem `'null'`, com guard `if (targetOrigin && window.opener && !window.opener.closed)`)
-  - timeout de fallback ajustado de `350` ms para `250` ms
-- Adicionado workflow `.github/workflows/check-server.yml` validando `node --check server/server.js`, tamanho mínimo (>= 1.000 linhas) e ausência de marcadores `@@ -x,y +x,y @@`.
+- Reaplicado de forma limpa (sem marcadores de diff) o patch de OAuth Capacitor de `c2f49cd` (`APP_OAUTH_SCHEME`, `isAllowedReturnUrl`, `targetOrigin` seguro e timeout de `250` ms).
+- Workflow `.github/workflows/check-server.yml` valida `node --check server/server.js`, tamanho mínimo (>= 1.000 linhas) e ausência de marcadores `@@ -x,y +x,y @@`.
 
 ## 2. Rotas reais de `server/server.js` vs chamadas de `online-client.js`
 
 | Método | Rota no `server/server.js` | Chamada em `online-client.js` |
 |---|---|---|
-| `GET` | `/` e `/health` | — (health check) |
+| `GET` | `/` e `/health` | — (health check + flag `ronin`) |
 | `GET` | `/api/ranking` | `apiFetch('/api/ranking')` |
 | `GET` | `/api/chat` | `apiFetch('/api/chat')` |
 | `POST` | `/api/chat` | `apiFetch('/api/chat', { method: 'POST' })` |
@@ -43,29 +39,38 @@
 | `POST` | `/api/castle/shield` | `apiFetch('/api/castle/shield', { method: 'POST' })` |
 | `POST` | `/api/castle/attack` | `apiFetch('/api/castle/attack', { method: 'POST' })` |
 | `POST` | `/api/shop/buy` | — (exposta no servidor) |
-| `POST` | `/api/payments/pagbank/create` | `apiFetch('/api/payments/pagbank/create', { method: 'POST' })` |
-| `GET` | `/api/payments/pagbank/status/:refId` | `apiFetch('/api/payments/pagbank/status/:refId')` |
+| `POST` | `/api/payments/pagbank/create` | Legado (mantido intacto no backend) |
+| `GET` | `/api/payments/pagbank/status/:refId` | Legado (mantido intacto no backend) |
 | `POST` | `/api/payments/pagbank/webhook` e `/api/pb/:token` | Webhook PagBank |
+| `POST` | `/api/payments/ronin/create` | `apiFetch('/api/payments/ronin/create', { method: 'POST' })` (web-only) |
+| `POST` | `/api/payments/ronin/verify` | `apiFetch('/api/payments/ronin/verify', { method: 'POST' })` (web-only) |
+| `GET` | `/api/payments/ronin/status/:refId` | `apiFetch('/api/payments/ronin/status/:refId')` (web-only) |
 | `POST` | `/api/admin/grant` | `apiFetch('/api/admin/grant', { method: 'POST' })` |
 
-## 3. O que falta para suportar Ronin Saigon Testnet (`chain_id=2021`)
+## 3. Arquitetura Ronin Saigon Testnet L2 (`chain_id=202601` / `0x31769`)
 
-Atualmente **não existe nenhuma rota ou código Ronin/Web3** em `server/server.js`, `online-client.js`, `loja-extra.js` ou `heroes-gacha.js`. A tabela `tds_orders` já é usada por `createOrder`, `setOrderStatus`, `getOrder` e `completeOrder` em `server/server.js` (linhas 1468–1540) com as colunas `reference_id`, `username`, `package_id`, `status` e `created_at`.
+A rede **Ronin Saigon Testnet L2** opera com `chain_id=202601` (`0x31769`) desde o bloco `45.528.550` (**não** usar o `chain_id` legado `2021`). Explorador oficial de transações:
 
-Para adicionar suporte à **Ronin Saigon Testnet (`chain_id=2021`)** usando apenas variáveis de ambiente e reaproveitando `tds_orders`:
+`https://saigon-explorer.roninchain.com/tx/<hash>`
 
-1. **Variáveis de ambiente (nunca hardcoded):**
-   - `RONIN_RPC_URL` (endpoint RPC da Saigon Testnet, `chain_id=2021`)
-   - `RONIN_CHAIN_ID=2021`
-   - `RONIN_TREASURY_ADDRESS` (endereço recebedor dos pagamentos)
-   - `RONIN_MIN_CONFIRMATIONS` (ex.: `1` ou `3`)
-   - `RONIN_PRICE_MAP_JSON` (mapa opcional de `package_id` -> valor esperado em wei/RON)
-2. **Extensão aditiva em `tds_orders` (Supabase):**
-   - Colunas opcionais para manter compatibilidade total com PagBank: `provider` (`'pagbank' | 'ronin'`), `chain_id` (`integer`), `tx_hash` (`text unique`), `wallet_address` (`text`), `amount_wei` (`text`), `paid_at` (`bigint`).
-   - Constraint única em `tx_hash` (quando não nulo) para impedir replay/crédito duplicado.
-3. **Novas rotas no backend (`server/server.js`):**
-   - `POST /api/payments/ronin/create`: valida sessão e `package_id`, cria registro `PENDING` em `tds_orders` com `reference_id`, `amount_wei`, `chain_id: 2021` e `to: RONIN_TREASURY_ADDRESS`.
-   - `POST /api/payments/ronin/verify`: recebe `{ referenceId, txHash }`, consulta `eth_chainId` (`=== 2021`), `eth_getTransactionReceipt` (`status === 0x1`), `eth_getTransactionByHash` (confirma `to === RONIN_TREASURY_ADDRESS` e `value >= amount_wei`), checa confirmações (`latestBlock - receiptBlock + 1 >= RONIN_MIN_CONFIRMATIONS`), vincula `tx_hash` de forma única e reutiliza `completeOrder(refId, goldAmount, grantVip)` para creditar de forma idempotente.
-   - `GET /api/payments/ronin/status/:refId`: retorna o status (`PENDING` / `PAID`) lido de `tds_orders` (mesmo contrato de segurança do status PagBank).
-4. **Integração no frontend (em PR futuro):**
-   - Botão opcional de checkout Ronin Testnet no fluxo da loja chamando as 3 rotas acima e exibindo confirmação apenas quando `paid === true`.
+### Variáveis de ambiente (zero chave privada no backend)
+- `PAYMENTS_RONIN_ENABLED` — flag liga/desliga (`'true'` para habilitar)
+- `RONIN_RPC_URL` — endpoint JSON-RPC da Saigon Testnet L2
+- `RONIN_CHAIN_ID` — padrão `202601` (`0x31769`)
+- `RONIN_TREASURY_ADDRESS` — endereço `0x` + 40 hex recebedor dos pagamentos
+- `RONIN_MIN_CONFIRMATIONS` — padrão `2`
+- `RONIN_PRICE_MAP_JSON` — mapa JSON `itemId -> { label, priceWei, gold, vip? }` (preço em wei como string, validado com `BigInt`, sem ponto flutuante)
+
+### Migração SQL em `tds_orders`
+Arquivo idempotente: [`server/sql/ronin_orders_migration.sql`](sql/ronin_orders_migration.sql).
+
+Colunas aditivas (compatíveis com pedidos PagBank existentes): `provider`, `channel`, `chain_id`, `wallet_address`, `expected_wei`, `tx_hash` (índice único case-insensitive quando não nulo), `confirmations`, `expires_at` e `paid_at`.
+
+### Rotas web-only implementadas
+1. `POST /api/payments/ronin/create`: exige autenticação, `PAYMENTS_RONIN_ENABLED === 'true'`, `channel === 'web'`, `itemId` válido em `RONIN_PRICE_MAP_JSON` e `walletAddress` no formato `0x` + 40 hex. Cria pedido `PENDING` com expiração em `tds_orders`.
+2. `POST /api/payments/ronin/verify`: exige dono do `refId`, impede reuso de `txHash` e duplo crédito. Consulta via JSON-RPC nativo `eth_chainId` (`=== 202601`), `eth_getTransactionByHash`, `eth_getTransactionReceipt` e `eth_blockNumber`. Valida `status === '0x1'`, confirmações `>= RONIN_MIN_CONFIRMATIONS`, `tx.to === RONIN_TREASURY_ADDRESS`, `tx.from === order.wallet_address` e `BigInt(tx.value) >= BigInt(order.expected_wei)`. Retorna `confirming` enquanto faltar confirmação e só então marca como `PAID` e credita via `completeOrder`.
+3. `GET /api/payments/ronin/status/:refId`: exige dono do pedido e retorna `status`, `paid`, `confirming`, `txHash`, `confirmations`, `minConfirmations`, `explorerUrl` e detalhes do pacote.
+
+### Separação estrita de canal no frontend
+- Na **Web** (navegador desktop/mobile), a aba **Loja** exibe o checkout Ronin Saigon L2 usando `window.ronin?.provider` (EIP-1193) ou envio manual com colagem de `txHash`.
+- No **APK Android (Capacitor)** (`window.Capacitor?.isNativePlatform?.()` ou protocolo `capacitor:`), **nenhum** botão, modal de carteira, texto ou link de compra externa é renderizado (modo *consumption-only*).

@@ -44,6 +44,12 @@
     v4Ready: true,
     v5Ready: true,
     pagbankReady: false,
+    ronin: { enabled: false, ready: false, chainId: 202601, chainHex: '0x31769', treasuryAddress: '', minConfirmations: 2, explorerTxBase: 'https://saigon-explorer.roninchain.com/tx/', catalog: {} },
+    roninWallet: '',
+    roninOrder: null,
+    roninNotice: null,
+    roninBusy: false,
+    roninPollTimer: null,
     oauth: { google: false, discord: false, github: false },
     user: null,
     catalogBrl: FALLBACK_CATALOG_BRL,
@@ -333,6 +339,9 @@
   }
 
   function isNativeApp() {
+    try {
+      if (window.location && window.location.protocol === 'capacitor:') return true;
+    } catch (_) {}
     var cap = getCapacitor();
     if (!cap) return false;
     if (typeof cap.isNativePlatform === 'function') {
@@ -552,6 +561,7 @@
         state.connected = !!data.ok;
         state.connecting = false;
         state.pagbankReady = !!data.pagbankReady;
+        if (data.ronin && typeof data.ronin === 'object') state.ronin = data.ronin;
         state.v4Ready = data.v4Ready !== false;
         state.v5Ready = data.v5Ready !== false;
         if (data.oauth && typeof data.oauth === 'object') {
@@ -559,6 +569,7 @@
         }
         syncUrlRowVisibility();
         updateFab();
+        renderRoninShopCard();
         if (!silent || isTransientStatus(state.statusText)) {
           setConnectedStatus();
         }
@@ -566,6 +577,7 @@
         if (state.token) tasks.push(loadState(true));
         return Promise.all(tasks).then(function () {
           renderAccount();
+          renderRoninShopCard();
           return true;
         });
       })
@@ -590,6 +602,7 @@
         if (data.catalogBrl) state.catalogBrl = data.catalogBrl;
         if (data.catalogArmy) state.catalogArmy = data.catalogArmy;
         if (data.catalogShields) state.catalogShields = data.catalogShields;
+        if (data.ronin && typeof data.ronin === 'object') state.ronin = data.ronin;
         if (Array.isArray(data.avatars) && data.avatars.length) state.avatars = data.avatars;
         if (Array.isArray(data.frames) && data.frames.length) state.frames = data.frames;
         if (typeof data.unreadDmCount === 'number') state.dmUnread = data.unreadDmCount;
@@ -600,6 +613,7 @@
         updateBadges();
         renderAccount();
         renderChatView();
+        renderRoninShopCard();
         return data;
       })
       .catch(function (err) {
@@ -1961,17 +1975,7 @@
       '</div>',
       editorHtml,
       '<div class="tdso-card"><div class="tdso-card-title"><span>🔗 Vincular redes sociais</span></div>' + renderSocialButtonsHtml(u.linkedProviders || []) + '</div>',
-      '<div class="tdso-card"><div class="tdso-card-title"><span>💎 Recarga via Pix (PagBank)</span></div>',
-      state.pagbankReady ? '' : '<div class="tdso-note-warn">Configure <strong>PAGBANK_TOKEN</strong> e <strong>PAGBANK_WEBHOOK_SECRET</strong> no Render para liberar cobranças Pix.</div>',
-      '  <input id="tdso-pix-name" class="tdso-input" type="text" placeholder="Nome completo do comprador" value="' + esc(prevName) + '" />',
-      '  <input id="tdso-pix-email" class="tdso-input" type="email" placeholder="E-mail do comprador" autocapitalize="none" value="' + esc(prevEmail) + '" />',
-      '  <input id="tdso-pix-cpf" class="tdso-input" type="text" inputmode="numeric" maxlength="14" placeholder="CPF (11 dígitos)" value="' + esc(prevCpf) + '" />',
-      '  <div class="tdso-col">' + Object.keys(catalog).map(function (id) {
-        var p = catalog[id];
-        return '<div class="tdso-pkg"><div><div class="tdso-pkg-name">' + esc(p.label) + '</div><div class="tdso-pkg-price">' + esc(formatBRL(p.amountCents)) + '</div></div>' +
-          '<button type="button" class="tdso-btn tdso-btn-gold tdso-btn-sm" data-pkg="' + esc(id) + '"' + (state.busyPix ? ' disabled' : '') + '>Gerar Pix</button></div>';
-      }).join('') + '</div>',
-      pixHtml, '</div>', adminHtml,
+      adminHtml,
       '<button type="button" id="tdso-btn-logout" class="tdso-btn tdso-btn-danger" style="width:100%;">Sair</button>'
     ].join('');
 
@@ -1990,13 +1994,6 @@
       bindAttrClick(box, 'data-pick-av', function (av) { state.editAvatar = av; renderAccount(); });
       bindAttrClick(box, 'data-pick-fr', function (fc) { state.editFrame = fc; renderAccount(); });
       box.querySelector('#tdso-pe-save').addEventListener('click', saveProfile);
-    }
-    box.querySelector('#tdso-pix-cpf').addEventListener('input', function () { this.value = formatCpfInput(this.value); });
-    bindAttrClick(box, 'data-pkg', createPixOrder);
-    if (state.pixOrder) {
-      var cp = box.querySelector('#tdso-pix-copy'); if (cp) cp.addEventListener('click', function () { copyText(state.pixOrder.qrText); });
-      box.querySelector('#tdso-pix-check').addEventListener('click', function () { verifyPixPayment(false); });
-      box.querySelector('#tdso-pix-close').addEventListener('click', function () { stopPixPolling(); state.pixOrder = null; state.pixStatus = ''; renderAccount(); });
     }
     if (u.isAdmin) box.querySelector('#tdso-adm-grant').addEventListener('click', doAdminGrant);
     box.querySelector('#tdso-btn-logout').addEventListener('click', function () {
@@ -2222,6 +2219,404 @@
   }
 
   var bootHealthRetryDone = false;
+  // ===== Checkout Web-Only: Ronin Saigon Testnet L2 (chain_id=202601 / 0x31769) =====
+  var RONIN_DEFAULT_CHAIN_ID = 202601;
+  var RONIN_DEFAULT_CHAIN_HEX = '0x31769';
+  var RONIN_DEFAULT_EXPLORER_TX = 'https://saigon-explorer.roninchain.com/tx/';
+  var RONIN_STYLE_ID = 'tdso-ronin-styles';
+  var RONIN_MOUNT_ID = 'tdso-ronin-shop-mount';
+
+  function injectRoninStyles() {
+    if (document.getElementById(RONIN_STYLE_ID)) return;
+    var s = document.createElement('style');
+    s.id = RONIN_STYLE_ID;
+    s.textContent = [
+      '#' + RONIN_MOUNT_ID + ' { margin-top: 14px; }',
+      '.tdso-ronin-card { background: linear-gradient(180deg, rgba(16, 26, 48, 0.96), rgba(9, 15, 29, 0.98)); border: 1px solid rgba(56, 189, 248, 0.42); border-radius: 14px; padding: 12px; color: #e2e8f0; box-shadow: 0 8px 24px rgba(0,0,0,0.42); }',
+      '.tdso-ronin-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }',
+      '.tdso-ronin-title { font: 700 13.5px/1.2 "Cinzel", Georgia, serif; color: #f8e5a8; }',
+      '.tdso-ronin-badge { font: 700 10px/1 "Inter", system-ui, sans-serif; padding: 4px 8px; border-radius: 999px; background: rgba(14, 165, 233, 0.16); border: 1px solid rgba(56, 189, 248, 0.48); color: #7dd3fc; white-space: nowrap; }',
+      '.tdso-ronin-note { font-size: 11px; line-height: 1.4; color: #cbd5e1; margin: 6px 0; }',
+      '.tdso-ronin-warn { font-size: 11px; line-height: 1.38; color: #fde68a; background: rgba(120, 53, 15, 0.34); border: 1px solid rgba(251, 191, 36, 0.38); border-radius: 9px; padding: 7px 9px; margin: 6px 0; }',
+      '.tdso-ronin-ok { font-size: 11px; line-height: 1.38; color: #bbf7d0; background: rgba(20, 83, 45, 0.42); border: 1px solid rgba(74, 222, 128, 0.42); border-radius: 9px; padding: 7px 9px; margin: 6px 0; }',
+      '.tdso-ronin-err { font-size: 11px; line-height: 1.38; color: #fecaca; background: rgba(127, 29, 29, 0.45); border: 1px solid rgba(248, 113, 113, 0.45); border-radius: 9px; padding: 7px 9px; margin: 6px 0; }',
+      '.tdso-ronin-pkgs { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }',
+      '.tdso-ronin-pkg { display: flex; align-items: center; justify-content: space-between; gap: 8px; background: rgba(15, 23, 42, 0.78); border: 1px solid rgba(217, 178, 74, 0.24); border-radius: 10px; padding: 8px 10px; }',
+      '.tdso-ronin-pkg-name { font: 700 12px/1.2 "Inter", system-ui, sans-serif; color: #f8fafc; }',
+      '.tdso-ronin-pkg-sub { font-size: 10.5px; color: #93c5fd; margin-top: 2px; }',
+      '.tdso-ronin-row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-top: 7px; }',
+      '.tdso-ronin-input { width: 100%; box-sizing: border-box; background: rgba(2, 6, 23, 0.85); color: #f8fafc; border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 8px; padding: 8px 10px; font: 600 11.5px/1.2 ui-monospace, SFMono-Regular, monospace; }',
+      '.tdso-ronin-btn { border: 1px solid rgba(217, 178, 74, 0.55); border-radius: 9px; padding: 7px 11px; font: 700 11px/1 "Inter", system-ui, sans-serif; cursor: pointer; background: linear-gradient(180deg, #f59e0b, #b45309); color: #0b1120; white-space: nowrap; }',
+      '.tdso-ronin-btn.alt { background: rgba(30, 41, 59, 0.9); color: #e2e8f0; border-color: rgba(148, 163, 184, 0.42); }',
+      '.tdso-ronin-btn.blue { background: linear-gradient(180deg, #0ea5e9, #0369a1); color: #f0f9ff; border-color: rgba(125, 211, 252, 0.55); }',
+      '.tdso-ronin-btn:disabled { opacity: 0.55; cursor: not-allowed; }',
+      '.tdso-ronin-order { margin-top: 9px; background: rgba(2, 6, 23, 0.65); border: 1px solid rgba(56, 189, 248, 0.32); border-radius: 10px; padding: 9px; }',
+      '.tdso-ronin-link { color: #7dd3fc; font-weight: 700; text-decoration: underline; word-break: break-all; }'
+    ].join('\n');
+    (document.head || document.documentElement).appendChild(s);
+  }
+
+  function getRoninProvider() {
+    if (window.ronin && window.ronin.provider && typeof window.ronin.provider.request === 'function') {
+      return window.ronin.provider;
+    }
+    return null;
+  }
+
+  function formatWeiToRon(weiStr) {
+    try {
+      var w = BigInt(String(weiStr || '0'));
+      var base = 1000000000000000000n;
+      var whole = w / base;
+      var frac = (w % base).toString().padStart(18, '0').replace(/0+$/, '');
+      return frac ? (whole.toString() + '.' + frac.slice(0, 6) + ' RON') : (whole.toString() + ' RON');
+    } catch (_) {
+      return String(weiStr || '0') + ' wei';
+    }
+  }
+
+  function weiToHex(weiStr) {
+    return '0x' + BigInt(String(weiStr || '0')).toString(16);
+  }
+
+  function stopRoninPolling() {
+    if (state.roninPollTimer) {
+      clearInterval(state.roninPollTimer);
+      state.roninPollTimer = null;
+    }
+  }
+
+  function startRoninPolling(refId) {
+    stopRoninPolling();
+    if (isNativeApp() || !state.token || !refId) return;
+    state.roninPollTimer = setInterval(function () {
+      if (isNativeApp() || !state.token || !state.roninOrder || state.roninOrder.refId !== refId) {
+        stopRoninPolling();
+        return;
+      }
+      var st = String(state.roninOrder.status || '').toLowerCase();
+      if (st !== 'confirming') {
+        stopRoninPolling();
+        return;
+      }
+      pollRoninStatus(refId, true);
+    }, 5000);
+  }
+
+  function ensureRoninShopMount() {
+    // Modo consumption-only estrito no APK Android / Capacitor:
+    // nunca renderiza botão, carteira, texto ou link de compra externa.
+    if (isNativeApp()) {
+      var existingNative = document.getElementById(RONIN_MOUNT_ID);
+      if (existingNative && existingNative.parentNode) existingNative.parentNode.removeChild(existingNative);
+      stopRoninPolling();
+      return null;
+    }
+    var shopTab = document.getElementById('tab-shop');
+    if (!shopTab) return null;
+    injectRoninStyles();
+    var mount = document.getElementById(RONIN_MOUNT_ID);
+    if (!mount) {
+      mount = document.createElement('div');
+      mount.id = RONIN_MOUNT_ID;
+      shopTab.appendChild(mount);
+    }
+    return mount;
+  }
+
+  function setRoninNotice(text, kind) {
+    state.roninNotice = text ? { text: text, kind: kind || 'note' } : null;
+    renderRoninShopCard();
+  }
+
+  function connectRoninWallet() {
+    var provider = getRoninProvider();
+    if (!provider) {
+      setRoninNotice('Carteira Ronin não detectada neste navegador. Informe seu endereço 0x abaixo para envio manual.', 'warn');
+      return Promise.resolve('');
+    }
+    var chainHex = (state.ronin && state.ronin.chainHex) || RONIN_DEFAULT_CHAIN_HEX;
+    return provider.request({ method: 'eth_requestAccounts' })
+      .then(function (accounts) {
+        var addr = Array.isArray(accounts) && accounts[0] ? String(accounts[0]).trim().toLowerCase() : '';
+        if (!addr) throw new Error('Nenhuma conta Ronin retornada.');
+        state.roninWallet = addr;
+        return provider.request({ method: 'eth_chainId' })
+          .then(function (curHex) {
+            if (String(curHex || '').toLowerCase() !== String(chainHex).toLowerCase()) {
+              return provider.request({
+                method: 'wallet_switchEthereumChain',
+                params: [{ chainId: chainHex }]
+              }).catch(function () {
+                return provider.request({
+                  method: 'wallet_addEthereumChain',
+                  params: [{
+                    chainId: chainHex,
+                    chainName: 'Ronin Saigon Testnet',
+                    nativeCurrency: { name: 'RON', symbol: 'RON', decimals: 18 },
+                    rpcUrls: ['https://saigon-testnet.roninchain.com/rpc'],
+                    blockExplorerUrls: ['https://saigon-explorer.roninchain.com']
+                  }]
+                });
+              });
+            }
+            return null;
+          })
+          .then(function () {
+            setRoninNotice('Carteira conectada na rede Saigon L2 (' + chainHex + '): ' + addr.slice(0, 6) + '…' + addr.slice(-4), 'ok');
+            return addr;
+          });
+      })
+      .catch(function (err) {
+        setRoninNotice('Falha ao conectar carteira Ronin: ' + ((err && err.message) || 'cancelado'), 'err');
+        return '';
+      });
+  }
+
+  function startRoninPurchase(itemId) {
+    if (isNativeApp()) return;
+    if (!state.token) {
+      setRoninNotice('Entre na sua conta Online (botão "Online" no topo) para finalizar a compra na Web.', 'warn');
+      openModal();
+      switchTab('account');
+      return;
+    }
+    var mount = document.getElementById(RONIN_MOUNT_ID);
+    var walletInput = mount && mount.querySelector('#tdso-ronin-wallet-in');
+    var wallet = String((walletInput && walletInput.value) || state.roninWallet || '').trim().toLowerCase();
+    if (!/^0x[a-f0-9]{40}$/.test(wallet)) {
+      setRoninNotice('Conecte a Ronin Wallet ou informe seu endereço 0x + 40 caracteres hex.', 'warn');
+      return;
+    }
+    state.roninWallet = wallet;
+    state.roninBusy = true;
+    renderRoninShopCard();
+    apiFetch('/api/payments/ronin/create', {
+      method: 'POST',
+      body: { itemId: itemId, walletAddress: wallet, channel: 'web' }
+    }, 25000)
+      .then(function (data) {
+        state.roninOrder = {
+          refId: data.refId || data.reference_id,
+          itemId: data.itemId || itemId,
+          label: data.label || itemId,
+          gold: data.gold || 0,
+          vip: !!data.vip,
+          expectedWei: data.expectedWei,
+          treasuryAddress: data.treasuryAddress,
+          walletAddress: data.walletAddress,
+          chainId: data.chainId || RONIN_DEFAULT_CHAIN_ID,
+          chainHex: data.chainHex || RONIN_DEFAULT_CHAIN_HEX,
+          explorerTxBase: data.explorerTxBase || RONIN_DEFAULT_EXPLORER_TX,
+          status: 'PENDING',
+          txHash: '',
+          confirmations: 0,
+          minConfirmations: data.minConfirmations || 2,
+          explorerUrl: ''
+        };
+        var provider = getRoninProvider();
+        if (provider) {
+          setRoninNotice('Pedido criado! Confirme a transação na sua carteira Ronin...', 'note');
+          return provider.request({
+            method: 'eth_sendTransaction',
+            params: [{
+              from: wallet,
+              to: data.treasuryAddress,
+              value: weiToHex(data.expectedWei)
+            }]
+          }).then(function (txHash) {
+            var cleanTx = String(txHash || '').trim().toLowerCase();
+            if (cleanTx) {
+              state.roninOrder.txHash = cleanTx;
+              return verifyRoninTx(state.roninOrder.refId, cleanTx);
+            }
+            return null;
+          }).catch(function (txErr) {
+            setRoninNotice('Pedido criado, mas envio na carteira foi cancelado. Você pode enviar manualmente e colar o txHash abaixo. (' + ((txErr && txErr.message) || '') + ')', 'warn');
+          });
+        }
+        setRoninNotice('Pedido criado! Envie ' + formatWeiToRon(data.expectedWei) + ' para ' + data.treasuryAddress + ' na Saigon L2 e cole o txHash abaixo.', 'ok');
+        return null;
+      })
+      .catch(function (err) {
+        if (!handleAuthError(err, true)) {
+          setRoninNotice((err && err.message) || 'Erro ao criar pedido Ronin.', 'err');
+        }
+      })
+      .finally(function () {
+        state.roninBusy = false;
+        renderRoninShopCard();
+      });
+  }
+
+  function verifyRoninTx(refId, txHash) {
+    if (isNativeApp()) return Promise.resolve(false);
+    var cleanTx = String(txHash || '').trim().toLowerCase();
+    if (!/^0x[a-f0-9]{64}$/.test(cleanTx)) {
+      setRoninNotice('Informe um txHash válido (0x + 64 caracteres hex).', 'err');
+      return Promise.resolve(false);
+    }
+    state.roninBusy = true;
+    renderRoninShopCard();
+    return apiFetch('/api/payments/ronin/verify', {
+      method: 'POST',
+      body: { refId: refId, txHash: cleanTx }
+    }, 30000)
+      .then(function (data) {
+        if (!state.roninOrder || state.roninOrder.refId !== refId) return false;
+        state.roninOrder.txHash = data.txHash || cleanTx;
+        state.roninOrder.confirmations = Number(data.confirmations || 0);
+        state.roninOrder.minConfirmations = Number(data.minConfirmations || state.roninOrder.minConfirmations || 2);
+        state.roninOrder.explorerUrl = data.explorerUrl || (RONIN_DEFAULT_EXPLORER_TX + cleanTx);
+        if (data.paid === true) {
+          stopRoninPolling();
+          state.roninOrder.status = 'PAID';
+          if (data.user) state.user = data.user;
+          setRoninNotice('Pagamento confirmado na Ronin Saigon L2! Recompensa creditada na sua conta online.', 'ok');
+          loadState(true);
+          loadRanking(true);
+          return true;
+        }
+        if (data.status === 'confirming' || data.confirming) {
+          state.roninOrder.status = 'confirming';
+          startRoninPolling(refId);
+          setRoninNotice('Aguardando confirmações (' + state.roninOrder.confirmations + '/' + state.roninOrder.minConfirmations + ')...', 'warn');
+          return false;
+        }
+        setRoninNotice('Status do pedido: ' + (data.status || 'PENDING'), 'warn');
+        return false;
+      })
+      .catch(function (err) {
+        setRoninNotice((err && err.message) || 'Falha ao validar transação.', 'err');
+        return false;
+      })
+      .finally(function () {
+        state.roninBusy = false;
+        renderRoninShopCard();
+      });
+  }
+
+  function pollRoninStatus(refId, isAuto) {
+    if (isNativeApp() || !state.token || !refId) return Promise.resolve(false);
+    return apiFetch('/api/payments/ronin/status/' + encodeURIComponent(refId), {}, 20000)
+      .then(function (data) {
+        if (!state.roninOrder || state.roninOrder.refId !== refId) return false;
+        state.roninOrder.confirmations = Number(data.confirmations || 0);
+        state.roninOrder.minConfirmations = Number(data.minConfirmations || state.roninOrder.minConfirmations || 2);
+        if (data.explorerUrl) state.roninOrder.explorerUrl = data.explorerUrl;
+        if (data.paid === true) {
+          stopRoninPolling();
+          state.roninOrder.status = 'PAID';
+          if (data.user) state.user = data.user;
+          setRoninNotice('Pagamento confirmado! Recompensa creditada.', 'ok');
+          loadState(true);
+          loadRanking(true);
+          return true;
+        }
+        state.roninOrder.status = data.status || state.roninOrder.status;
+        if (!isAuto && data.status === 'confirming') {
+          setRoninNotice('Aguardando confirmações (' + state.roninOrder.confirmations + '/' + state.roninOrder.minConfirmations + ').', 'warn');
+        }
+        renderRoninShopCard();
+        return false;
+      })
+      .catch(function () { return false; });
+  }
+
+  function renderRoninShopCard() {
+    var mount = ensureRoninShopMount();
+    if (!mount) return;
+    var cfg = state.ronin || {};
+    var chainId = Number(cfg.chainId || RONIN_DEFAULT_CHAIN_ID);
+    var chainHex = cfg.chainHex || RONIN_DEFAULT_CHAIN_HEX;
+    var catalog = (cfg.catalog && typeof cfg.catalog === 'object') ? cfg.catalog : {};
+    var itemIds = Object.keys(catalog);
+    var hasProvider = !!getRoninProvider();
+    var ready = !!cfg.ready;
+
+    var noticeHtml = '';
+    if (state.roninNotice) {
+      var nCls = state.roninNotice.kind === 'ok' ? 'tdso-ronin-ok' : (state.roninNotice.kind === 'err' ? 'tdso-ronin-err' : (state.roninNotice.kind === 'warn' ? 'tdso-ronin-warn' : 'tdso-ronin-note'));
+      noticeHtml = '<div class="' + nCls + '">' + esc(state.roninNotice.text) + '</div>';
+    }
+
+    var pkgsHtml = itemIds.map(function (id) {
+      var it = catalog[id];
+      return '<div class="tdso-ronin-pkg">' +
+        '<div><div class="tdso-ronin-pkg-name">' + esc(it.label || id) + '</div>' +
+        '<div class="tdso-ronin-pkg-sub">' + esc(formatWeiToRon(it.priceWei)) + (it.gold ? (' • +' + formatNum(it.gold) + ' Ouro') : '') + (it.vip ? ' • VIP' : '') + '</div></div>' +
+        '<button type="button" class="tdso-ronin-btn" data-ronin-buy="' + esc(id) + '"' + (state.roninBusy || !ready ? ' disabled' : '') + '>Comprar (RON)</button>' +
+      '</div>';
+    }).join('');
+
+    var ordHtml = '';
+    if (state.roninOrder) {
+      var o = state.roninOrder;
+      var expUrl = o.explorerUrl || (o.txHash ? ((o.explorerTxBase || RONIN_DEFAULT_EXPLORER_TX) + o.txHash) : '');
+      ordHtml = '<div class="tdso-ronin-order">' +
+        '<div class="tdso-ronin-note" style="margin-top:0;"><strong>Pedido:</strong> ' + esc(o.refId) + ' • <strong>Status:</strong> ' + esc(o.status) + '</div>' +
+        '<div class="tdso-ronin-note"><strong>Valor:</strong> ' + esc(formatWeiToRon(o.expectedWei)) + ' (' + esc(String(o.expectedWei)) + ' wei)</div>' +
+        '<div class="tdso-ronin-note"><strong>Destino:</strong> <span class="tdso-mono">' + esc(o.treasuryAddress) + '</span></div>' +
+        (o.status === 'confirming' ? '<div class="tdso-ronin-warn">Confirmando na Saigon L2: ' + o.confirmations + '/' + o.minConfirmations + ' confirmações...</div>' : '') +
+        (o.status === 'PAID' ? '<div class="tdso-ronin-ok">✅ Pago e creditado!</div>' : '') +
+        (expUrl ? '<div class="tdso-ronin-note"><a class="tdso-ronin-link" href="' + esc(expUrl) + '" target="_blank" rel="noopener noreferrer">Ver transação no Saigon Explorer</a></div>' : '') +
+        (o.status !== 'PAID'
+          ? '<input id="tdso-ronin-tx-in" class="tdso-ronin-input" type="text" placeholder="Cole o txHash (0x...)" value="' + esc(o.txHash || '') + '" />' +
+            '<div class="tdso-ronin-row">' +
+              '<button type="button" id="tdso-ronin-verify-btn" class="tdso-ronin-btn blue"' + (state.roninBusy ? ' disabled' : '') + '>Validar txHash</button>' +
+              '<button type="button" id="tdso-ronin-status-btn" class="tdso-ronin-btn alt">Atualizar Status</button>' +
+              '<button type="button" id="tdso-ronin-close-btn" class="tdso-ronin-btn alt">Fechar</button>' +
+            '</div>'
+          : '<div class="tdso-ronin-row"><button type="button" id="tdso-ronin-close-btn" class="tdso-ronin-btn alt">Fechar</button></div>') +
+      '</div>';
+    }
+
+    mount.innerHTML =
+      '<div class="tdso-ronin-card">' +
+        '<div class="tdso-ronin-head">' +
+          '<span class="tdso-ronin-title">💎 Checkout Web — Ronin Saigon L2</span>' +
+          '<span class="tdso-ronin-badge">Chain ' + chainId + ' (' + esc(chainHex) + ')</span>' +
+        '</div>' +
+        (!ready
+          ? '<div class="tdso-ronin-warn">Checkout Ronin desativado no servidor. Configure <strong>PAYMENTS_RONIN_ENABLED=true</strong>, <strong>RONIN_RPC_URL</strong>, <strong>RONIN_TREASURY_ADDRESS</strong> e <strong>RONIN_PRICE_MAP_JSON</strong>.</div>'
+          : '<div class="tdso-ronin-note">Exclusivo para navegador Web (rede de testes Saigon L2). ' + (hasProvider ? 'Carteira Ronin detectada.' : 'Sem carteira injetada: use envio manual e cole o txHash.') + '</div>') +
+        noticeHtml +
+        '<div class="tdso-ronin-row">' +
+          '<input id="tdso-ronin-wallet-in" class="tdso-ronin-input" style="flex:1;min-width:170px;" type="text" placeholder="Seu endereço 0x..." value="' + esc(state.roninWallet || '') + '" />' +
+          (hasProvider ? '<button type="button" id="tdso-ronin-connect-btn" class="tdso-ronin-btn blue">Conectar Ronin</button>' : '') +
+        '</div>' +
+        (itemIds.length ? '<div class="tdso-ronin-pkgs">' + pkgsHtml + '</div>' : '<div class="tdso-ronin-note">Nenhum pacote Ronin configurado no momento.</div>') +
+        ordHtml +
+      '</div>';
+
+    var connBtn = mount.querySelector('#tdso-ronin-connect-btn');
+    if (connBtn) connBtn.addEventListener('click', connectRoninWallet);
+    var wIn = mount.querySelector('#tdso-ronin-wallet-in');
+    if (wIn) wIn.addEventListener('input', function () { state.roninWallet = this.value.trim().toLowerCase(); });
+    mount.querySelectorAll('[data-ronin-buy]').forEach(function (btn) {
+      btn.addEventListener('click', function () { startRoninPurchase(btn.getAttribute('data-ronin-buy')); });
+    });
+    var verBtn = mount.querySelector('#tdso-ronin-verify-btn');
+    if (verBtn && state.roninOrder) {
+      verBtn.addEventListener('click', function () {
+        var txIn = mount.querySelector('#tdso-ronin-tx-in');
+        verifyRoninTx(state.roninOrder.refId, txIn ? txIn.value : '');
+      });
+    }
+    var stBtn = mount.querySelector('#tdso-ronin-status-btn');
+    if (stBtn && state.roninOrder) {
+      stBtn.addEventListener('click', function () { pollRoninStatus(state.roninOrder.refId, false); });
+    }
+    var clBtn = mount.querySelector('#tdso-ronin-close-btn');
+    if (clBtn) {
+      clBtn.addEventListener('click', function () {
+        stopRoninPolling();
+        state.roninOrder = null;
+        renderRoninShopCard();
+      });
+    }
+  }
+
   function scheduleSilentHealthCheck(delayMs) {
     setTimeout(function () {
       if (state.connected || state.connecting) return;
@@ -2240,6 +2635,7 @@
     consumeHashReturn();
     buildUi();
     bindNativeAppListeners();
+    renderRoninShopCard();
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
         if (state.open && state.pixOrder && state.pixStatus === 'PENDING') {

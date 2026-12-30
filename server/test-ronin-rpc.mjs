@@ -1,0 +1,228 @@
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SERVER_PATH = path.join(__dirname, 'server.js');
+const DB_BACKUP_DIR = path.join(__dirname, 'data');
+const DB_FILE = path.join(DB_BACKUP_DIR, 'db.json');
+
+const TREASURY = '0x1111111111111111111111111111111111111111';
+const BUYER = '0x2222222222222222222222222222222222222222';
+const OTHER = '0x3333333333333333333333333333333333333333';
+const PRICE_WEI = '100000000000000000'; // 0.1 RON
+
+const TX_VALID = '0x' + 'aa'.repeat(32);
+const TX_LOW_VALUE = '0x' + 'bb'.repeat(32);
+const TX_WRONG_TO = '0x' + 'cc'.repeat(32);
+const TX_CONFIRMING = '0x' + 'dd'.repeat(32);
+
+let mockChainHex = '0x31769'; // 202601 (Saigon L2)
+let mockLatestBlockHex = '0x2b6b000'; // ~45,527,040+
+
+const mockTxs = {
+  [TX_VALID]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' }, // 0.1 RON
+  [TX_LOW_VALUE]: { from: BUYER, to: TREASURY, value: '0x16345785d89ffff' }, // 1 wei short!
+  [TX_WRONG_TO]: { from: BUYER, to: OTHER, value: '0x16345785d8a0000' },
+  [TX_CONFIRMING]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' }
+};
+
+const mockReceipts = {
+  [TX_VALID]: { status: '0x1', blockNumber: '0x2b6affe' },      // 3 confs when latest = ...b000
+  [TX_LOW_VALUE]: { status: '0x1', blockNumber: '0x2b6affe' },
+  [TX_WRONG_TO]: { status: '0x1', blockNumber: '0x2b6affe' },
+  [TX_CONFIRMING]: { status: '0x1', blockNumber: '0x2b6b000' }  // 1 conf (< 2)
+};
+
+function startMockRpc() {
+  return new Promise((resolve) => {
+    const rpc = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', (c) => { body += c; });
+      req.on('end', () => {
+        const msg = JSON.parse(body || '{}');
+        let result = null;
+        if (msg.method === 'eth_chainId') result = mockChainHex;
+        else if (msg.method === 'eth_blockNumber') result = mockLatestBlockHex;
+        else if (msg.method === 'eth_getTransactionByHash') result = mockTxs[String(msg.params?.[0] || '').toLowerCase()] || null;
+        else if (msg.method === 'eth_getTransactionReceipt') result = mockReceipts[String(msg.params?.[0] || '').toLowerCase()] || null;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }));
+      });
+    });
+    rpc.listen(0, '127.0.0.1', () => resolve({ rpc, url: `http://127.0.0.1:${rpc.address().port}` }));
+  });
+}
+
+async function waitForHealth(baseUrl) {
+  for (let i = 0; i < 40; i++) {
+    try {
+      const r = await fetch(`${baseUrl}/health`);
+      if (r.ok) return await r.json();
+    } catch (_) {}
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error('Server did not start in time');
+}
+
+async function api(baseUrl, method, p, token, body) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const resp = await fetch(`${baseUrl}${p}`, {
+    method,
+    headers,
+    body: body !== undefined ? JSON.stringify(body) : undefined
+  });
+  return { status: resp.status, data: await resp.json() };
+}
+
+async function main() {
+  const hadDb = fs.existsSync(DB_FILE);
+  const prevDb = hadDb ? fs.readFileSync(DB_FILE) : null;
+  if (hadDb) fs.rmSync(DB_FILE);
+
+  const { rpc, url: rpcUrl } = await startMockRpc();
+  const port = 18080 + Math.floor(Math.random() * 900);
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const child = spawn(process.execPath, [SERVER_PATH], {
+    env: {
+      ...process.env,
+      PORT: String(port),
+      SUPABASE_URL: '',
+      SUPABASE_SERVICE_ROLE_KEY: '',
+      PAYMENTS_RONIN_ENABLED: 'true',
+      RONIN_RPC_URL: rpcUrl,
+      RONIN_CHAIN_ID: '202601',
+      RONIN_TREASURY_ADDRESS: TREASURY,
+      RONIN_MIN_CONFIRMATIONS: '2',
+      RONIN_PRICE_MAP_JSON: JSON.stringify({
+        ron_1000: { label: '1.000 Ouro Real (Saigon)', priceWei: PRICE_WEI, gold: 1000, vip: false }
+      })
+    },
+    stdio: 'pipe'
+  });
+
+  try {
+    const health = await waitForHealth(baseUrl);
+    assert.equal(health.ronin.ready, true, 'Ronin should be ready');
+    assert.equal(health.ronin.chainId, 202601);
+    assert.equal(health.ronin.chainHex, '0x31769');
+    console.log('PASS: /health exposes Ronin Saigon L2 (202601 / 0x31769)');
+
+    // Register test user
+    const reg = await api(baseUrl, 'POST', '/api/auth/register', null, {
+      username: 'ronintester',
+      password: 'Password123!'
+    });
+    assert.equal(reg.status, 201);
+    const token = reg.data.token;
+    const startGold = reg.data.user.gold;
+
+    // 1) Reject non-web channel
+    const badCh = await api(baseUrl, 'POST', '/api/payments/ronin/create', token, {
+      itemId: 'ron_1000', walletAddress: BUYER, channel: 'android'
+    });
+    assert.equal(badCh.status, 403);
+    console.log('PASS: channel=android rejected (403)');
+
+    // Create Order 1
+    const o1 = await api(baseUrl, 'POST', '/api/payments/ronin/create', token, {
+      itemId: 'ron_1000', walletAddress: BUYER, channel: 'web'
+    });
+    assert.equal(o1.status, 200);
+    const ref1 = o1.data.refId;
+
+    // 2) Wrong chain_id (legacy 2021 = 0x7e5) rejected
+    mockChainHex = '0x7e5';
+    const wrongChain = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
+      refId: ref1, txHash: TX_VALID
+    });
+    assert.equal(wrongChain.status, 400);
+    assert.equal(wrongChain.data.code, 'WRONG_CHAIN_ID');
+    console.log('PASS: legacy chain_id=2021 rejected (WRONG_CHAIN_ID)');
+
+    // Switch back to Saigon L2 (202601 = 0x31769)
+    mockChainHex = '0x31769';
+
+    // 3) Lower wei rejected (1 wei short)
+    const lowWei = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
+      refId: ref1, txHash: TX_LOW_VALUE
+    });
+    assert.equal(lowWei.status, 400);
+    assert.equal(lowWei.data.code, 'UNDERPAID');
+    console.log('PASS: value 1 wei below expected rejected (UNDERPAID)');
+
+    // 4) Wrong recipient rejected
+    const wrongTo = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
+      refId: ref1, txHash: TX_WRONG_TO
+    });
+    assert.equal(wrongTo.status, 400);
+    assert.equal(wrongTo.data.code, 'WRONG_RECIPIENT');
+    console.log('PASS: wrong recipient rejected (WRONG_RECIPIENT)');
+
+    // 5) Insufficient confirmations -> 'confirming'
+    const conf = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
+      refId: ref1, txHash: TX_CONFIRMING
+    });
+    assert.equal(conf.status, 200);
+    assert.equal(conf.data.status, 'confirming');
+    assert.equal(conf.data.paid, false);
+    assert.equal(conf.data.confirmations, 1);
+    console.log('PASS: insufficient confirmations returns confirming (1/2)');
+
+    // 6) Valid payment -> PAID and credited ONCE (idempotent)
+    const paid1 = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
+      refId: ref1, txHash: TX_VALID
+    });
+    assert.equal(paid1.status, 200);
+    assert.equal(paid1.data.paid, true);
+    assert.equal(paid1.data.status, 'PAID');
+    assert.equal(paid1.data.user.gold, startGold + 1000);
+    assert.equal(paid1.data.explorerUrl, `https://saigon-explorer.roninchain.com/tx/${TX_VALID}`);
+
+    const paid2 = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
+      refId: ref1, txHash: TX_VALID
+    });
+    assert.equal(paid2.status, 200);
+    assert.equal(paid2.data.alreadyPaid, true);
+    assert.equal(paid2.data.user.gold, startGold + 1000);
+    console.log('PASS: valid payment credited exactly once (idempotent)');
+
+    // 7) Reuse of txHash on Order 2 rejected (409)
+    const o2 = await api(baseUrl, 'POST', '/api/payments/ronin/create', token, {
+      itemId: 'ron_1000', walletAddress: BUYER, channel: 'web'
+    });
+    assert.equal(o2.status, 200);
+    const reuse = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
+      refId: o2.data.refId, txHash: TX_VALID
+    });
+    assert.equal(reuse.status, 409);
+    console.log('PASS: txHash reuse rejected (409)');
+
+    // Status endpoint check
+    const st = await api(baseUrl, 'GET', `/api/payments/ronin/status/${ref1}`, token);
+    assert.equal(st.status, 200);
+    assert.equal(st.data.paid, true);
+    assert.equal(st.data.explorerUrl, `https://saigon-explorer.roninchain.com/tx/${TX_VALID}`);
+    console.log('PASS: GET /api/payments/ronin/status/:refId verified');
+
+    console.log('ALL_RONIN_RPC_TESTS_PASSED');
+  } finally {
+    child.kill('SIGTERM');
+    rpc.close();
+    if (hadDb && prevDb) {
+      fs.mkdirSync(DB_BACKUP_DIR, { recursive: true });
+      fs.writeFileSync(DB_FILE, prevDb);
+    } else if (fs.existsSync(DB_FILE)) {
+      fs.rmSync(DB_FILE);
+    }
+  }
+}
+
+main().catch((err) => {
+  console.error('TEST_FAILED:', err);
+  process.exit(1);
+});

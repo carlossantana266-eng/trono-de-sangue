@@ -75,6 +75,8 @@ try {
   });
   await page.reload({waitUntil:'load'});
   await page.waitForTimeout(2600);
+  fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
+  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-t0s-390x844.png'),fullPage:false});
 
   const values = await page.evaluate(() => ({
     resources:['food','wood','stone','iron','gold'].map(k=>document.querySelector('#res-'+k)?.textContent),
@@ -114,13 +116,79 @@ try {
     return {expanded:document.querySelector('#ts-cqd-toggle')?.getAttribute('aria-expanded'),panelVisible:panel && getComputedStyle(panel).opacity==='1',direction:row && getComputedStyle(row).flexDirection,overflowX:row && getComputedStyle(row).overflowX,actions:[...row.querySelectorAll('button')].map(b=>b.id||b.textContent.trim())};
   });
   log.push('DOCK_EXPANDED: '+JSON.stringify(dockLayout));
-  const expandedDockBounds=await page.evaluate(()=>({rowBottom:document.querySelector('#ts-cqd-row').getBoundingClientRect().bottom,navTop:document.querySelector('.hud-bottom').getBoundingClientRect().top}));
-  log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedDockBounds));
-  assert(expandedDockBounds.rowBottom<=expandedDockBounds.navTop,'expanded quick dock row must remain above bottom navigation');
+  const geometry = async () => page.evaluate(() => {
+    const box=e=>{const b=e.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}};
+    const intersects=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+    const dock=box(document.querySelector('#ts-citadel-quickdock'));
+    const toggle=box(document.querySelector('#ts-cqd-toggle'));
+    const panel=box(document.querySelector('#ts-cqd-panel'));
+    const row=box(document.querySelector('#ts-cqd-row'));
+    const nav=box(document.querySelector('.hud-bottom'));
+    const queue=box(document.querySelector('#tab-citadel .build-progress-card'));
+    const ready=box(document.querySelector('#tab-citadel #progress-time'));
+    const clip={left:Math.max(row.left,panel.left,0),right:Math.min(row.right,panel.right,innerWidth),top:Math.max(row.top,panel.top,0),bottom:Math.min(row.bottom,panel.bottom,innerHeight)};
+    const visible=clip.left<clip.right&&clip.top<clip.bottom?clip:null;
+    return {dock,toggle,panel,row,clip:visible,nav,queue,ready,
+      dockQueue:intersects(dock,queue),dockReady:intersects(dock,ready),dockNav:intersects(dock,nav),
+      toggleQueue:intersects(toggle,queue),toggleReady:intersects(toggle,ready),toggleNav:intersects(toggle,nav),
+      clipQueue:!!(visible&&intersects(visible,queue)),clipReady:!!(visible&&intersects(visible,ready)),clipNav:!!(visible&&intersects(visible,nav)),
+      clipToggle:!!(visible&&intersects(visible,toggle))};
+  });
+  const collapsedGeometry=await geometry();
+  log.push('DOCK_GEOMETRY_COLLAPSED: '+JSON.stringify(collapsedGeometry));
+  for (const key of ['dockQueue','dockReady','dockNav','toggleQueue','toggleReady','toggleNav']) assert.equal(collapsedGeometry[key],false,'collapsed dock/toggle must not overlap queue, Pronto or bottom navigation: '+key);
+
+  await page.locator('#ts-cqd-toggle').click();
+  await page.waitForTimeout(300);
+  const expandedGeometry=await geometry();
+  log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedGeometry));
+  for (const key of ['dockQueue','dockReady','dockNav','toggleQueue','toggleReady','toggleNav','clipQueue','clipReady','clipNav','clipToggle']) assert.equal(expandedGeometry[key],false,'expanded dock/toggle/visible scroll clip must not overlap queue, Pronto or bottom navigation: '+key);
+  assert(expandedGeometry.clip,'expanded horizontal scroll container must have a visible clipped rectangle');
+  assert(expandedGeometry.row.bottom<=expandedGeometry.nav.top,'expanded quick dock row must remain above bottom navigation');
   assert.equal(dockLayout.expanded,'true');
   assert.equal(dockLayout.panelVisible,true,'expanded quick dock panel should become visibly opaque after its transition');
   assert.equal(dockLayout.direction,'row');
   assert(['auto','scroll'].includes(dockLayout.overflowX),'dock row must be horizontally scrollable');
+
+  // Horizontal scrolling alone must not collect anything or alter the pending-count badge.
+  const badgeBefore=await page.locator('#ts-cqd-badge').textContent();
+  const scrollStates=[];
+  for (const position of ['start','middle','end']) {
+    await page.locator('#ts-cqd-row').evaluate((el,p)=>{el.scrollLeft=p==='start'?0:(p==='middle'?(el.scrollWidth-el.clientWidth)/2:el.scrollWidth);},position);
+    await page.waitForTimeout(120);
+    const badge=await page.locator('#ts-cqd-badge').textContent();
+    scrollStates.push({position,badge,scrollLeft:await page.locator('#ts-cqd-row').evaluate(el=>el.scrollLeft)});
+    assert.equal(badge,badgeBefore,'badge must remain unchanged while horizontally scrolling without collection: '+position);
+  }
+  log.push('DOCK_BADGE_SCROLL_STABILITY: '+JSON.stringify({before:badgeBefore,states:scrollStates,after:await page.locator('#ts-cqd-badge').textContent()}));
+
+  // Every off-screen shortcut is scrolled into the clipped viewport, checked, and really clicked.
+  const shortcutClicks=[];
+  for (const id of ['ts-cqd-collect','ts-cqd-queue','ts-cqd-speed','ts-cqd-recruit']) {
+    const button=page.locator('#'+id);
+    await page.locator('#ts-cqd-row').evaluate((row,buttonId)=>{
+      const button=row.querySelector('#'+buttonId);
+      if (!button) return;
+      const target=button.offsetLeft-(row.clientWidth-button.offsetWidth)/2;
+      row.scrollLeft=Math.max(0,Math.min(row.scrollWidth-row.clientWidth,target));
+    },id);
+    await page.waitForTimeout(120);
+    const visible=await button.evaluate(el=>{
+      const b=el.getBoundingClientRect(),r=document.querySelector('#ts-cqd-row').getBoundingClientRect(),p=document.querySelector('#ts-cqd-panel').getBoundingClientRect();
+      const l=Math.max(b.left,r.left,p.left,0),rr=Math.min(b.right,r.right,p.right,innerWidth);
+      const t=Math.max(b.top,r.top,p.top,0),bb=Math.min(b.bottom,r.bottom,p.bottom,innerHeight);
+      return {visible:l<rr&&t<bb,rect:{left:b.left,right:b.right,top:b.top,bottom:b.bottom},clip:{left:l,right:rr,top:t,bottom:bb}};
+    });
+    log.push('SHORTCUT_VISIBLE_BEFORE_CLICK: '+JSON.stringify({id,...visible}));
+    assert.equal(visible.visible,true,'shortcut must be scrolled into visible clip before click: '+id);
+    await button.click();
+    shortcutClicks.push(id);
+    await page.waitForTimeout(100);
+    if(id==='ts-cqd-recruit') { await page.keyboard.press('Escape'); await page.waitForTimeout(100); }
+  }
+  log.push('REAL_SHORTCUT_CLICKS: '+JSON.stringify(shortcutClicks));
+  assert.deepEqual(shortcutClicks,['ts-cqd-collect','ts-cqd-queue','ts-cqd-speed','ts-cqd-recruit']);
+
 
   const tabClickResults = [];
   for (const tab of ['shop','castles','world','kingdom']) {
@@ -130,6 +198,18 @@ try {
   }
   log.push('REAL_NAV_CLICKS: '+JSON.stringify(tabClickResults));
   assert(tabClickResults.every(r=>r.active),'real taps on Loja, Castelos, Mundo, Reino must activate their tab');
+  await page.evaluate(() => window.TDS_HEROES && window.TDS_HEROES.openPacksTab());
+  await page.waitForTimeout(350);
+  const shopPackages = await page.evaluate(() => {
+    const panel = document.getElementById('ts-hg-packs-panel');
+    const text = panel ? panel.innerText : '';
+    return { exists: !!panel, text, demoButton: /Simular Entrega|Modo Teste|Demo/i.test(text), fakePaymentCopy: /Pix\s*\/\s*Play Billing|Sem cobrança real/i.test(text), enabledBuyButtons: panel ? [...panel.querySelectorAll('[data-hg-buy]')].filter(b=>!b.disabled).length : -1, buyButtons: panel ? [...panel.querySelectorAll('[data-hg-buy]')].length : -1 };
+  });
+  log.push('SHOP_PACKAGES_DEMO_AUDIT: '+JSON.stringify(shopPackages));
+  assert(shopPackages.exists,'Loja → Pacotes panel should render');
+  assert.equal(shopPackages.demoButton,false,'free Demo delivery must not be shown');
+  assert.equal(shopPackages.fakePaymentCopy,false,'Pix/Play Billing demo notice must not be shown');
+  assert.equal(shopPackages.enabledBuyButtons,0,'web purchase buttons must stay disabled without a confirmed real checkout provider');
   await page.locator('.nav-btn[data-tab="castles"]').click();
   await page.waitForTimeout(180);
   const otherTab = await page.evaluate(()=>({quickDock:getComputedStyle(document.querySelector('#ts-citadel-quickdock')).display,globalDock:getComputedStyle(document.querySelector('#ts-bottom-dock')).display,crParent:document.getElementById('ts-cr-btn')?.parentElement?.id,tabActive:document.getElementById('tab-castles')?.classList.contains('active'),citadelActive:document.getElementById('tab-citadel')?.classList.contains('active'),bodyQuickDockClass:document.body.classList.contains('ts-citadel-quickdock-active'),activeNavTabs:[...document.querySelectorAll('.nav-btn.active')].map(b=>b.getAttribute('data-tab'))}));
@@ -146,14 +226,20 @@ try {
   await page.waitForTimeout(2000);
   patrolSnapshots.push({t:2, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
   await page.waitForTimeout(2000);
-  patrolSnapshots.push({t:4, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
+  const patrolAt4 = await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG());
+  patrolSnapshots.push({t:4, ...patrolAt4});
+  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-t4s-390x844.png'),fullPage:false});
+  log.push('PATROL_PIXEL_DIMENSIONS: '+JSON.stringify({map:{width:patrolAt4.map.width,height:patrolAt4.map.height},hero:{height:patrolAt4.spriteHeightCssPx},guards:patrolAt4.guards.map(g=>({height:g.spriteHeightCssPx,x:g.x,y:g.y}))}));
+  await page.waitForTimeout(2000);
+  patrolSnapshots.push({t:6, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
   log.push('PATROL_COORDINATES_390x844_NO_PREFERENCE: '+JSON.stringify(patrolSnapshots));
+  assert.deepEqual(patrolSnapshots.map(s=>s.t),[0,2,4,6]);
   assert(patrolSnapshots.every(s=>!s.reducedMotion),'patrol sampling must use reducedMotion=no-preference');
   assert(new Set(patrolSnapshots.map(s=>s.hero.x+','+s.hero.y)).size>1,'hero 2D patrol must move over 0-4s');
   assert(patrolSnapshots.some(s=>s.guards.some((g,i)=>g.x!==patrolSnapshots[0].guards[i].x)),'2D courtyard guards must move over 0-4s');
   const spriteAudit = await page.evaluate(()=>({backgroundSrc:document.querySelector('#citadel-map .map-bg')?.getAttribute('src'),backgroundCurrentSrc:document.querySelector('#citadel-map .map-bg')?.currentSrc,backgroundLoaded:document.querySelector('#citadel-map .map-bg')?.naturalWidth>0,backgroundObjectFit:getComputedStyle(document.querySelector('#citadel-map .map-bg')).objectFit,fxCanvas:document.querySelector('#citadel-fx-canvas')?.tagName,fxPointerEvents:getComputedStyle(document.querySelector('#citadel-fx-canvas')).pointerEvents,heroSpriteSrc:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteSrc,heroSpriteLoaded:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteLoaded,threeScript:[...document.scripts].some(s=>/citadel-3d\\.js/.test(s.src))}));
   log.push('CITADEL_DOM_IMAGE_AND_CANVAS: '+JSON.stringify(spriteAudit));
-  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=15','static Citadel background file must be confirmed');
+  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=16','static Citadel background file must be confirmed');
   assert(spriteAudit.backgroundLoaded && spriteAudit.backgroundObjectFit==='cover','background WebP must be loaded and used as the map image');
   assert(spriteAudit.heroSpriteSrc && spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.') && spriteAudit.heroSpriteSrc.includes('?v=15'),'runtime hero is drawn from the hero sprite sheet');
   assert.equal(spriteAudit.heroSpriteLoaded,true,'hero sprite sheet must be decoded and ready');
@@ -191,6 +277,14 @@ try {
     await page.locator('#sheet-close').click();
     await page.waitForTimeout(80);
   }
+  const hospitalAnchor = await page.locator('[data-cs-anchor="hospital"]').evaluate(el=>({left:el.style.left,top:el.style.top}));
+  await page.locator('#ts-cs-hosp-btn').click();
+  await page.waitForTimeout(80);
+  const hospitalModal = await page.locator('#ts-cs-overlay').evaluate(el=>getComputedStyle(el).display==='flex');
+  log.push('HOSPITAL_PIN: '+JSON.stringify({anchor:hospitalAnchor,opened:hospitalModal}));
+  assert.equal(hospitalModal,true,'Hospital marker should open its real Hospital modal');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(80);
   const buildingClicks=await page.evaluate(()=>window.__TDS_CLICKED_BUILDINGS__);
   log.push('REAL_BUILDING_PIN_CLICKS: '+JSON.stringify(buildingClicks));
   assert.deepEqual(buildingClicks,['fortaleza','fazenda','pedreira','academia','serraria','mina','moeda','muralha'],'visible building pins receive real browser clicks; Quartel verified via its replacement marker');

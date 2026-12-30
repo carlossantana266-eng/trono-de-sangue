@@ -189,6 +189,7 @@ body {
   height: 100%;
   z-index: 16;
   pointer-events: none;
+  image-rendering: auto;
 }
 
 .fx-shake {
@@ -625,22 +626,25 @@ body.ts-tab-world #ts-bottom-dock {
 #ts-citadel-quickdock { display: none; }
 body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !important; }
 #ts-citadel-quickdock {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--ts-nav-h, 64px) + 5px);
-  z-index: 29;
+  position: relative;
+  width: 100%;
+  z-index: auto;
   display: none;
   flex-direction: row;
-  align-items: flex-end;
-  gap: 5px;
+  align-items: center;
+  gap: 6px;
   pointer-events: none;
+  margin: 8px 0 10px;
   padding: 0 8px;
   box-sizing: border-box;
 }
-#ts-cqd-panel { flex: 1 1 auto; min-width: 0; max-width: 0; }
-#ts-citadel-quickdock.is-expanded #ts-cqd-panel { max-width: 100%; }
-#ts-cqd-toggle { flex: 0 0 auto; order: 2; }
+#ts-cqd-panel { flex: 0 1 0; width: 0; min-width: 0; max-width: 0; }
+#ts-citadel-quickdock.is-expanded #ts-cqd-panel {
+  flex: 0 1 calc(100% - 115px);
+  width: calc(100% - 115px);
+  max-width: calc(100% - 115px);
+}
+#ts-cqd-toggle { flex: 0 0 auto; order: 2; position: relative; z-index: 1; }
 #ts-cqd-panel {
   max-height: 0;
   opacity: 0;
@@ -651,6 +655,10 @@ body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !importan
 }
 #ts-citadel-quickdock.is-expanded #ts-cqd-panel {
   max-height: 62px;
+  /* A zero flex basis lets the panel take the remaining dock width; auto basis
+     collapsed to 0px in Chromium because the row's 100% width was cyclic. */
+  flex: 1 1 0;
+  min-width: 0;
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;

@@ -1,0 +1,39 @@
+name: Citadel mobile Playwright validation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [fix/citadel-patrol-dock-shop-mobile]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  chromium-mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install Playwright
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Static quick-dock smoke checks
+        run: node tests/citadel-quickdock-smoke.mjs
+      - name: Chromium 390x844 mobile validation
+        run: node tests/citadel-mobile-browser.mjs
+      - name: Upload browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: citadel-mobile-playwright-evidence
+          path: |
+            artifacts/citadel-mobile-t0s-390x844.png
+            artifacts/citadel-mobile-t4s-390x844.png
+            tests/citadel-mobile-console.log
+          if-no-files-found: warn

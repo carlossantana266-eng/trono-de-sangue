@@ -5,7 +5,7 @@
  *
  * Expõe:
  *   window.TDS_HEROES   — catálogo de tiers/heróis, fragmentos, estrelas (1★–5★), recrutamento, pity e UI
- *   window.TDS_CHECKOUT — adaptador limpo de checkout (default 'demo' sem cobrança real; pronto p/ Pix/Play Billing)
+ *   window.TDS_CHECKOUT — adaptador de checkout; recompensas só após confirmação de provedor real
  */
 (function () {
   'use strict';
@@ -16,7 +16,6 @@
   const STYLE_ID = 'ts-hg-styles';
   const PACKS_PANEL_ID = 'ts-hg-packs-panel';
   const RECRUIT_MODAL_ID = 'ts-hg-recruit-overlay';
-  const DEMO_MODAL_ID = 'ts-hg-checkout-overlay';
   const CR_CARD_ID = 'ts-hg-cronicas-card';
   const EV_CARD_ID = 'ts-hg-events-card';
   const SAVE_KEY = 'trono_de_sangue_v2';
@@ -723,6 +722,10 @@
   }
 
   function deliverPackRewards(pack, txMeta) {
+    if (!txMeta || txMeta.mode !== 'live' || !txMeta.txId) {
+      notify('Recompensa bloqueada: pagamento sem confirmação válida.', 'err');
+      return { ok: false, msg: 'Pagamento não confirmado.' };
+    }
     if (!state) loadState();
     ensureCycleFresh();
     const bought = safeInt(state.packPurchases[pack.id], 0, 0);
@@ -776,7 +779,7 @@
 
     state.packReceipts.unshift({
       ts: Date.now(), packId: pack.id, title: pack.title,
-      mode: (txMeta && txMeta.mode) || 'demo', txId: (txMeta && txMeta.txId) || ('demo_' + Date.now())
+      mode: 'live', txId: txMeta.txId
     });
     if (state.packReceipts.length > 20) state.packReceipts = state.packReceipts.slice(0, 20);
     saveState();
@@ -788,46 +791,19 @@
 
   // ===== Adaptador de Checkout (window.TDS_CHECKOUT) =====
   let externalProvider = null;
-  function openDemoConfirmModal(pack, onConfirm) {
-    let ov = document.getElementById(DEMO_MODAL_ID);
-    if (!ov) {
-      ov = document.createElement('div');
-      ov.id = DEMO_MODAL_ID;
-      ov.setAttribute('role', 'dialog');
-      ov.setAttribute('aria-modal', 'true');
-      ov.addEventListener('click', (e) => { if (e.target === ov) ov.style.display = 'none'; });
-      document.body.appendChild(ov);
+  function isNativeConsumptionOnly() {
+    if (window.location && window.location.protocol === 'capacitor:') return true;
+    const cap = window.Capacitor;
+    if (cap && typeof cap.isNativePlatform === 'function') {
+      try { return !!cap.isNativePlatform(); } catch (_) {}
     }
-    const t = TIERS[pack.tier] || TIERS.S;
-    ov.style.display = 'flex';
-    ov.innerHTML =
-      '<div class="ts-hg-demo-card" style="border-color:' + t.border + ';">' +
-        '<div class="ts-hg-mhead"><h3>🧪 Confirmação — Modo Teste / Demo</h3><button type="button" class="ts-hg-x" id="ts-hg-demo-x">✕</button></div>' +
-        '<div class="ts-hg-demo-warn">⚠️ Nenhum gateway de pagamento real (Pix / Google Play Billing) está ativo para pacotes nesta build. Nenhuma cobrança financeira será feita em ' + esc(pack.priceLabel) + '.</div>' +
-        '<div class="ts-hg-demo-box">' +
-          '<div><span class="ts-hg-tier ' + (t.prismatic ? 'prismatic' : '') + '" style="--tc:' + t.color + ';--tb:' + t.border + ';">' + esc(t.label) + '</span> <strong>' + esc(pack.title) + '</strong></div>' +
-          '<div class="ts-hg-muted" style="margin-top:5px;">Você receberá (teste): ' + esc(pack.heroChoiceText) + ', <strong>' + pack.tokens + '× Fichas</strong>, <strong>+' + formatNum(pack.gold) + ' Ouro</strong>, <strong>' + pack.chests + '× Baú(s)</strong> e ' + esc(pack.speedups.map((x) => x.label).join(' + ')) + '.</div>' +
-        '</div>' +
-        '<div class="ts-hg-row">' +
-          '<button type="button" class="ts-hg-btn alt" id="ts-hg-demo-cancel">Cancelar</button>' +
-          '<button type="button" class="ts-hg-btn gold" id="ts-hg-demo-ok">Simular Entrega (Demo)</button>' +
-        '</div>' +
-      '</div>';
-    ov.querySelector('#ts-hg-demo-x').onclick = () => { ov.style.display = 'none'; };
-    ov.querySelector('#ts-hg-demo-cancel').onclick = () => { ov.style.display = 'none'; };
-    ov.querySelector('#ts-hg-demo-ok').onclick = () => {
-      ov.style.display = 'none';
-      if (typeof onConfirm === 'function') onConfirm({ ok: true, mode: 'demo', txId: 'demo_' + Date.now() });
-    };
+    const ua = (navigator && navigator.userAgent) || '';
+    return /; wv\)|\bWebView\b/i.test(ua) || (/\bAndroid\b/i.test(ua) && /\bVersion\/\d+\.\d+/i.test(ua));
   }
-
   const CHECKOUT_API = {
-    mode: 'demo',
+    mode: 'unavailable',
     isRealGatewayConfigured: () => typeof externalProvider === 'function',
-    /**
-     * Plugue aqui o provedor real (ex.: Pix PagBank / Play Billing / validação server-side).
-     * Assinatura esperada: async function(pack) { return { ok: true, txId: '...' }; }
-     */
+    isNativeConsumptionOnly,
     registerProvider(fn) {
       if (typeof fn === 'function') {
         externalProvider = fn;
@@ -839,28 +815,29 @@
     },
     clearProvider() {
       externalProvider = null;
-      CHECKOUT_API.mode = 'demo';
+      CHECKOUT_API.mode = 'unavailable';
       refreshPacksPanel();
     },
     startPurchase(packId) {
       ensureCycleFresh();
+      if (isNativeConsumptionOnly()) return { ok: false, msg: 'Compras indisponíveis no aplicativo.' };
       const pack = PACKS.find((p) => p.id === packId);
       if (!pack) return { ok: false, msg: 'Pacote inválido.' };
       if (safeInt(state.packPurchases[pack.id], 0, 0) >= pack.limit) {
         notify('Você já atingiu o limite deste pacote nesta rotação.', 'err');
         return { ok: false, msg: 'Limite atingido.' };
       }
-      if (typeof externalProvider === 'function') {
-        return Promise.resolve(externalProvider(Object.assign({}, pack)))
-          .then((res) => {
-            if (res && res.ok) return deliverPackRewards(pack, { mode: 'live', txId: res.txId || ('tx_' + Date.now()) });
-            notify((res && res.msg) || 'Pagamento não concluído.', 'err');
-            return res || { ok: false };
-          })
-          .catch(() => { notify('Erro ao comunicar com o gateway.', 'err'); return { ok: false }; });
+      if (typeof externalProvider !== 'function') {
+        notify('Checkout indisponível: nenhum provedor de pagamento confirmou esta compra.', 'err');
+        return { ok: false, msg: 'Checkout indisponível.' };
       }
-      openDemoConfirmModal(pack, (tx) => deliverPackRewards(pack, tx));
-      return { ok: true, mode: 'demo-prompt' };
+      return Promise.resolve(externalProvider(Object.assign({}, pack)))
+        .then((res) => {
+          if (res && res.ok && res.txId) return deliverPackRewards(pack, { mode: 'live', txId: res.txId });
+          notify((res && res.msg) || 'Pagamento não confirmado. Nenhuma recompensa foi entregue.', 'err');
+          return res || { ok: false };
+        })
+        .catch(() => { notify('Erro ao comunicar com o checkout. Nenhuma recompensa foi entregue.', 'err'); return { ok: false }; });
     }
   };
   window.TDS_CHECKOUT = CHECKOUT_API;
@@ -903,12 +880,10 @@
       '.ts-hg-pack-items { display: flex; flex-wrap: wrap; gap: 4px; }',
       '.ts-hg-chip { font: 700 9.6px/1.15 "Inter", system-ui, sans-serif; padding: 3px 6px; border-radius: 6px; background: rgba(255,255,255,0.06); border: 1px solid rgba(217,178,74,0.22); color: #e2e8f0; }',
       '.ts-hg-pack-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }',
-      /* Modal de Recrutamento & Confirmação Demo */
-      '#' + RECRUIT_MODAL_ID + ', #' + DEMO_MODAL_ID + ' { position: fixed; inset: 0; z-index: 1000030; background: rgba(3,7,18,0.82); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 12px; font-family: "Inter", system-ui, sans-serif; }',
-      '.ts-hg-modal, .ts-hg-demo-card { width: 100%; max-width: 410px; max-height: 90vh; display: flex; flex-direction: column; background: linear-gradient(180deg,#131b2e,#0b101d); border: 1.5px solid #d9b24a; border-radius: 14px; color: #f8fafc; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.75); }',
-      '.ts-hg-demo-card { padding: 12px; gap: 10px; }',
+      /* Modal de Recrutamento */
+      '#' + RECRUIT_MODAL_ID + ' { position: fixed; inset: 0; z-index: 1000030; background: rgba(3,7,18,0.82); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 12px; font-family: "Inter", system-ui, sans-serif; }',
+      '.ts-hg-modal { width: 100%; max-width: 410px; max-height: 90vh; display: flex; flex-direction: column; background: linear-gradient(180deg,#131b2e,#0b101d); border: 1.5px solid #d9b24a; border-radius: 14px; color: #f8fafc; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.75); }',
       '.ts-hg-mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; background: rgba(26,36,56,0.9); border-bottom: 1px solid rgba(217,178,74,0.3); }',
-      '.ts-hg-demo-card .ts-hg-mhead { padding: 0 0 8px; background: none; }',
       '.ts-hg-mhead h3 { margin: 0; font: 800 13.5px/1.2 "Inter", system-ui, sans-serif; color: #fef3c7; }',
       '.ts-hg-x { width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(217,178,74,0.4); background: rgba(15,23,42,0.85); color: #fef3c7; font-size: 13px; cursor: pointer; flex-shrink: 0; }',
       '.ts-hg-mbody { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }',
@@ -1119,7 +1094,8 @@
     if (!state) loadState();
     ensureCycleFresh();
     const rem = Math.max(0, state.packCycleEnd - Date.now());
-    const isDemo = !CHECKOUT_API.isRealGatewayConfigured();
+    const hasCheckout = CHECKOUT_API.isRealGatewayConfigured();
+    const nativeConsumptionOnly = CHECKOUT_API.isNativeConsumptionOnly();
 
     const cardsHtml = PACKS.map((pk) => {
       const t = TIERS[pk.tier] || TIERS.S;
@@ -1148,9 +1124,9 @@
         '<div class="ts-hg-pack-items">' + chips.map((c) => '<span class="ts-hg-chip">' + esc(c) + '</span>').join('') + '</div>' +
         '<div class="ts-hg-pack-foot">' +
           '<span class="ts-hg-muted" style="font-variant-numeric:tabular-nums;">Limite: <strong>' + bought + '/' + pk.limit + '</strong> • ⏱ ' + formatCountdown(rem) + '</span>' +
-          '<button type="button" class="ts-hg-btn ' + btnCls + '" data-hg-buy="' + esc(pk.id) + '"' + (soldOut ? ' disabled' : '') + '>' +
-            (soldOut ? 'Esgotado' : ((isDemo ? 'Demo • ' : '') + esc(pk.priceLabel))) +
-          '</button>' +
+          (nativeConsumptionOnly ? '' : '<button type="button" class="ts-hg-btn ' + btnCls + '" data-hg-buy="' + esc(pk.id) + '"' + (soldOut || !hasCheckout ? ' disabled' : '') + '>' +
+            (soldOut ? 'Esgotado' : (hasCheckout ? esc(pk.priceLabel) : 'Compra indisponível')) +
+          '</button>') +
         '</div>' +
       '</div>';
     }).join('');
@@ -1159,11 +1135,11 @@
       '<div class="ts-hg-phead">' +
         '<div class="ts-hg-phead-top">' +
           '<strong style="color:#fef3c7;font-size:12.5px;">👑 Eventos de Pacote de Herói</strong>' +
-          (isDemo ? '<span class="ts-hg-demo-pill">🧪 Modo Teste / Demo</span>' : '<span class="ts-hg-demo-pill" style="color:#86efac;border-color:#22c55e;">🔒 Pagamento Ativo</span>') +
+          (hasCheckout ? '<span class="ts-hg-demo-pill" style="color:#86efac;border-color:#22c55e;">🔒 Checkout ativo</span>' : '<span class="ts-hg-demo-pill">Checkout indisponível</span>') +
         '</div>' +
         '<div class="ts-hg-muted">Rotação termina em <strong id="ts-hg-cycle-timer" style="color:#fde68a;font-variant-numeric:tabular-nums;">' + formatCountdown(rem) + '</strong> • Fichas: <strong style="color:#fef08a;">🎟️ ' + formatNum(getTokens()) + '</strong></div>' +
         '<div class="ts-hg-row" style="justify-content:space-between;flex-wrap:wrap;">' +
-          '<span class="ts-hg-muted" style="font-size:9.6px;">' + (isDemo ? 'Sem cobrança real nesta build. Pronto p/ plugar Pix/Play Billing.' : 'Aceleradores e itens entregues automaticamente.') + '</span>' +
+          '<span class="ts-hg-muted" style="font-size:9.6px;">' + (hasCheckout ? 'As recompensas são liberadas somente após confirmação do pagamento.' : (nativeConsumptionOnly ? 'Aplicativo: consumo de conteúdo, sem compras.' : 'Compras temporariamente indisponíveis. Nenhuma recompensa é liberada sem confirmação do pagamento.')) + '</span>' +
           '<button type="button" class="ts-hg-btn violet sm" id="ts-hg-open-rec-pack">🎟️ Recrutar (' + formatNum(getTokens()) + ')</button>' +
         '</div>' +
       '</div>' +
@@ -1271,13 +1247,13 @@
       card.id = EV_CARD_ID;
       body.appendChild(card);
     }
-    const isDemo = !CHECKOUT_API.isRealGatewayConfigured();
+    const hasCheckout = CHECKOUT_API.isRealGatewayConfigured();
     card.innerHTML =
       '<div class="ts-hg-row" style="justify-content:space-between;flex-wrap:wrap;">' +
         '<strong style="font-size:12px;color:#f3e8ff;">👑 Eventos de Herói (S · SS · SSS · SSS+)</strong>' +
-        '<span class="ts-hg-tier prismatic" style="--tc:#fef08a;--tb:#fb7185;">' + (isDemo ? 'DEMO' : 'ATIVO') + '</span>' +
+        '<span class="ts-hg-tier prismatic" style="--tc:#fef08a;--tb:#fb7185;">' + (hasCheckout ? 'ATIVO' : 'INDISPONÍVEL') + '</span>' +
       '</div>' +
-      '<div class="ts-hg-muted" style="color:#ddd6fe;">Imperador Aurelion SSS+ e pacotes rotativos disponíveis • ⏱ <span style="font-variant-numeric:tabular-nums;">' + formatCountdown(rem) + '</span> • Suas Fichas: <strong>' + formatNum(getTokens()) + '</strong></div>' +
+      '<div class="ts-hg-muted" style="color:#ddd6fe;">Pacotes de heróis e ofertas rotativas • ⏱ <span style="font-variant-numeric:tabular-nums;">' + formatCountdown(rem) + '</span> • Suas Fichas: <strong>' + formatNum(getTokens()) + '</strong></div>' +
       '<div class="ts-hg-row">' +
         '<button type="button" class="ts-hg-btn prism sm" style="flex:1;" id="ts-hg-ev-packs">Ver Pacotes</button>' +
         '<button type="button" class="ts-hg-btn alt sm" style="flex:1;" id="ts-hg-ev-rec">🎟️ Altar de Recrutamento</button>' +

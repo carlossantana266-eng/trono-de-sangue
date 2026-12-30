@@ -34,11 +34,15 @@ try {
   await context.addInitScript(() => { try { delete window.structuredClone; } catch (_) {} });
   log.push('COMPATIBILITY: structuredClone disabled to simulate older mobile WebView');
   page.on('console', msg => { if(msg.type()==='error') log.push('CONSOLE_ERROR: '+msg.text()); });
+  page.on('request', req => { if(new URL(req.url()).origin===origin && /\\.js(?:\\?|$)/.test(req.url())) log.push('SCRIPT_REQUEST: '+req.url()); });
+  page.on('response', res => { if(new URL(res.url()).origin===origin && /\\.js(?:\\?|$)/.test(res.url())) log.push('SCRIPT_RESPONSE_'+res.status()+': '+res.url()); });
   page.on('pageerror', err => log.push('PAGE_ERROR: '+err.stack));
   page.on('requestfailed', req => { if(new URL(req.url()).origin===origin) log.push('REQUEST_FAILED: '+req.url()+' :: '+req.failure()?.errorText); });
   page.on('response', res => { if(new URL(res.url()).origin===origin && res.status()>=400) log.push('HTTP_'+res.status()+': '+res.url()); });
 
-  await page.goto(origin+'/', {waitUntil:'domcontentloaded'});
+  await page.goto(origin+'/', {waitUntil:'commit', timeout:10000});
+  try { await page.waitForLoadState('domcontentloaded', {timeout:12000}); }
+  catch (err) { log.push('DOM_CONTENTLOADED_TIMEOUT: '+err.message); log.push('DIAGNOSTIC_LAST_SCRIPT_REQUESTS: '+log.filter(s=>s.startsWith('SCRIPT_REQUEST:')||s.startsWith('SCRIPT_RESPONSE_')).slice(-30).join(' || ')); throw err; }
   await page.evaluate(() => {
     const seeded = {
       resources:{food:1234,wood:987,stone:654,iron:321,gold:222},

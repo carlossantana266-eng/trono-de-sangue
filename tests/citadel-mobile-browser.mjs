@@ -160,7 +160,7 @@ try {
     await page.locator('#citadel-map .map-pin[data-building="'+building+'"]').click({force:true});
     await page.waitForTimeout(80);
     assert.equal(await page.locator('#sheet-backdrop').evaluate(el=>!el.hidden),true,'building click should open the real building sheet: '+building);
-    assert.equal(await page.locator('#sheet-title').textContent(),({fortaleza:'Fortaleza Real',fazenda:'Fazenda Real',pedreira:'Pedreira',quartel:'Quartel Real',academia:'Academia Real',serraria:'Serraria',mina:'Mina de Ferro',moeda:'Casa da Moeda',muralha:'Muralha Real'})[building],'building sheet title should match tapped pin: '+building);
+    assert.equal(await page.locator('#sheet-title').textContent(),({fortaleza:'Fortaleza Real',fazenda:'Fazenda Real',pedreira:'Pedreira',quartel:'Quartel',academia:'Academia',serraria:'Serraria',mina:'Mina de Ferro',moeda:'Casa da Moeda',muralha:'Muralha & Ponte Sul'})[building],'building sheet title should match tapped pin: '+building);
     await page.locator('#sheet-close').click();
     await page.waitForTimeout(80);
   }

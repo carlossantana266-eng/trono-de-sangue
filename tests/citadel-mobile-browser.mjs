@@ -146,7 +146,7 @@ try {
   const shopPackages = await page.evaluate(() => {
     const panel = document.getElementById('ts-hg-packs-panel');
     const text = panel ? panel.innerText : '';
-    return { exists: !!panel, text, demoButton: /Simular Entrega|Modo Teste|Demo/i.test(text), fakePaymentCopy: /Pix\\s*\\/\\s*Play Billing|Sem cobrança real/i.test(text), enabledBuyButtons: panel ? [...panel.querySelectorAll('[data-hg-buy]')].filter(b=>!b.disabled).length : -1, buyButtons: panel ? [...panel.querySelectorAll('[data-hg-buy]')].length : -1 };
+    return { exists: !!panel, text, demoButton: /Simular Entrega|Modo Teste|Demo/i.test(text), fakePaymentCopy: /Pix\s*\/\s*Play Billing|Sem cobrança real/i.test(text), enabledBuyButtons: panel ? [...panel.querySelectorAll('[data-hg-buy]')].filter(b=>!b.disabled).length : -1, buyButtons: panel ? [...panel.querySelectorAll('[data-hg-buy]')].length : -1 };
   });
   log.push('SHOP_PACKAGES_DEMO_AUDIT: '+JSON.stringify(shopPackages));
   assert(shopPackages.exists,'Loja → Pacotes panel should render');

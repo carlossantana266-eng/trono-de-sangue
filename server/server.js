@@ -300,8 +300,9 @@ async function scanRoninOrderForPayment(ord) {
     if (Date.now() >= deadline) break;
     const block = await roninRpcCall('eth_getBlockByNumber', ['0x' + blockNo.toString(16), true]);
     const txs = block && Array.isArray(block.transactions) ? block.transactions : [];
+    let interrupted = false;
     for (const tx of txs) {
-      if (Date.now() >= deadline) { scannedTo = blockNo - 1n; break; }
+      if (Date.now() >= deadline) { interrupted = true; break; }
       if (!tx || typeof tx !== 'object' || !tx.hash) continue;
       if (String(tx.from || '').toLowerCase() !== expectedFrom || String(tx.to || '').toLowerCase() !== expectedTo) continue;
       const value = parseWeiBigInt(tx.value);
@@ -323,7 +324,7 @@ async function scanRoninOrderForPayment(ord) {
       await store.updateRoninOrder(refId, { status: 'PAID', tx_hash: txHash, confirmations: Number(check.confirmations || RONIN_MIN_CONFIRMATIONS), paid_at: Date.now(), last_scanned_block: scannedTo.toString() });
       return { scanned: true, found: true, paid: true, alreadyPaid: done.status === 'duplicate', txHash, confirmations: Number(check.confirmations || RONIN_MIN_CONFIRMATIONS), lastScannedBlock: blockNo.toString(), latestBlock: latest.toString(), scanPending: blockNo < latest };
     }
-    if (scannedTo < blockNo) break; // deadline reached mid-block; leave cursor before it to avoid skipping txs
+    if (interrupted) break; // deadline reached mid-block; leave cursor before it to avoid skipping txs
     scannedTo = blockNo;
   }
 

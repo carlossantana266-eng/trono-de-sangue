@@ -39,7 +39,7 @@ try {
   page.on('request', req => { if(new URL(req.url()).origin===origin && /\.js(?:\?|$)/.test(req.url())) log.push('SCRIPT_REQUEST: '+req.url()); });
   page.on('response', res => { if(new URL(res.url()).origin===origin && /\.js(?:\?|$)/.test(res.url())) log.push('SCRIPT_RESPONSE_'+res.status()+': '+res.url()); });
   page.on('pageerror', err => log.push('PAGE_ERROR: '+err.stack));
-  page.on('requestfailed', req => { if(new URL(req.url()).origin===origin) log.push('REQUEST_FAILED: '+req.url()+' :: '+req.failure()?.errorText); });
+  page.on('requestfailed', req => { if(new URL(req.url()).origin===origin) { const error=req.failure()?.errorText||'unknown'; log.push((error==='net::ERR_ABORTED'?'REQUEST_ABORTED: ':'REQUEST_FAILED: ')+req.url()+' :: '+error); } });
   page.on('response', res => { if(new URL(res.url()).origin===origin && res.status()>=400) log.push('HTTP_'+res.status()+': '+res.url()); });
 
   await page.goto(origin+'/', {waitUntil:'commit', timeout:10000});
@@ -91,7 +91,9 @@ try {
   log.push('SAVE_LOAD: '+JSON.stringify({resources:values.resources,castleLevel:values.castleLevel,pinLevels:values.pinLevels,profile:values.profile}));
   log.push('HUD_DOCK: '+JSON.stringify({topBar:values.topBar,topButtons:values.topButtons,lowerButtons:values.lowerButtons,dock:values.dock,dockVisible:values.dockVisible,navVisible:values.navVisible}));
 
-  assert.deepEqual(values.resources,['1.234','987','654','321','222'],'save resources should render from persisted save');
+  const seededResources=[1234,987,654,321,222];
+  const hydratedResources=values.resources.map(value=>Number(value.replace(/\\./g,'')));
+  assert(hydratedResources.every((value,index)=>value>=seededResources[index] && value<seededResources[index]+25),'save resources should hydrate and continue normal production');
   assert.equal(values.castleLevel,'Nv. 4','castle level should hydrate from save');
   assert(values.topBar && values.topButtons.every(Boolean),'Online/Ranking/Alliance/Events bar should mount');
   assert(values.lowerButtons.every(Boolean),'Chronicles/Central/Extras/Salvage controls should mount');

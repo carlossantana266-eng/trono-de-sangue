@@ -1,6 +1,8 @@
 -- Trono de Sangue: additive, idempotent Ronin Saigon auto-checkout security.
 -- Requires the existing public.tds_orders table and service-role backend access.
 
+UPDATE public.tds_orders SET tx_hash = NULL WHERE tx_hash IS NOT NULL AND pg_catalog.btrim(tx_hash) = '';
+
 ALTER TABLE public.tds_orders
   ADD COLUMN IF NOT EXISTS treasury_address text,
   ADD COLUMN IF NOT EXISTS created_block bigint,

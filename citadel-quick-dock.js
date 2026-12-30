@@ -197,19 +197,22 @@
       btn.addEventListener('click', () => setTimeout(moveDockButtons, 50));
     });
     if (typeof MutationObserver === 'function') {
-      observer = new MutationObserver((mutations) => {
-        const externalMutation = mutations.some((mutation) => {
-          const target = mutation.target && mutation.target.nodeType === 1
-            ? mutation.target
-            : (mutation.target && mutation.target.parentElement);
-          return !(target && target.closest && target.closest('#' + DOCK_ID));
+      // Observa apenas filhos diretos do dock global, sem subtree/attributes no body.
+      // A observação ampla anterior reentrava em refreshBadge() ao observar suas próprias
+      // alterações de texto/badge; esse ciclo de MutationObserver bloqueava DOMContentLoaded.
+      const globalDock = document.getElementById('ts-bottom-dock');
+      if (globalDock) {
+        observer = new MutationObserver((mutations) => {
+          if (syncing) return;
+          const shortcutMutation = mutations.some((mutation) =>
+            [...mutation.addedNodes, ...mutation.removedNodes].some((node) =>
+              node && node.nodeType === 1 && BUTTON_IDS.includes(node.id)
+            )
+          );
+          if (shortcutMutation) moveDockButtons();
         });
-        // Ignora as próprias atualizações de texto/classe do dock para evitar ciclo de observer.
-        if (!externalMutation) return;
-        if (!syncing) moveDockButtons();
-        refreshBadge();
-      });
-      observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'style'] });
+        observer.observe(globalDock, { childList: true });
+      }
     }
     setInterval(refreshBadge, 1000);
   }

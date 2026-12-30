@@ -175,6 +175,15 @@ try {
     }
     await page.locator('#citadel-map .map-pin[data-building="'+building+'"]').click({force:true});
     await page.waitForTimeout(80);
+    if (building === 'academia') {
+      // Academia é interceptada pelo citadel-systems para abrir a modal de Ciência, não o sheet genérico do pin.
+      const scienceVisible = await page.locator('#ts-cs-overlay').evaluate(el=>getComputedStyle(el).display==='flex');
+      log.push('BUILDING_TAP: academia openedScience='+scienceVisible+' captured='+JSON.stringify(await page.evaluate(()=>window.__TDS_CLICKED_BUILDINGS__)));
+      assert.equal(scienceVisible,true,'Academia pin should open its real Science modal');
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(80);
+      continue;
+    }
     const sheetOpened=await page.locator('#sheet-backdrop').evaluate(el=>!el.hidden);
     log.push('BUILDING_TAP: '+building+' openedSheet='+sheetOpened+' captured='+JSON.stringify(await page.evaluate(()=>window.__TDS_CLICKED_BUILDINGS__)));
     assert.equal(sheetOpened,true,'building click should open the real building sheet: '+building);

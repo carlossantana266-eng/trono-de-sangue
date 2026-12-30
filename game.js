@@ -589,7 +589,8 @@
         { x: 0.65, y: 0.19, vx: -0.025, wing: 2.1, sc: 0.8 },
         { x: 0.42, y: 0.11, vx: 0.022, wing: 4.0, sc: 0.7 }
       ],
-      patrol: { x: 46, y: 58, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },\n      guards: [\n        { x: 39, y: 56, minX: 37, maxX: 47, dir: 1, speed: 4.2, phase: 0.2 },\n        { x: 61, y: 59, minX: 53, maxX: 63, dir: -1, speed: 3.7, phase: 1.4 }\n      ]
+      patrol: { x: 46, y: 58, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },
+      guards: [\n        { x: 39, y: 56, minX: 37, maxX: 47, dir: 1, speed: 4.2, phase: 0.2 },\n        { x: 61, y: 59, minX: 53, maxX: 63, dir: -1, speed: 3.7, phase: 1.4 }\n      ]
     },
     world: {
       canvasId: 'world-fx-canvas',

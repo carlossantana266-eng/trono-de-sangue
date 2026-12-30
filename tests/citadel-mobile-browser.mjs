@@ -31,7 +31,7 @@ try {
   await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
   await context.route(/https:\/\/trono-de-sangue\.onrender\.com\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'{"ok":true}', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
   const page = await context.newPage();
-  await page.addInitScript(() => { window.__TDS_CLICKED_BUILDINGS__ = []; document.addEventListener('click', e => { const pin=e.target.closest && e.target.closest('.map-pin[data-building]'); if(pin) window.__TDS_CLICKED_BUILDINGS__.push(pin.dataset.building); }, true); });
+  await page.addInitScript(() => { window.__TDS_CLICKED_BUILDINGS__ = []; window.__TDS_CLICKED_BARRACKS__ = []; document.addEventListener('click', e => { const pin=e.target.closest && e.target.closest('.map-pin[data-building]'); if(pin) window.__TDS_CLICKED_BUILDINGS__.push(pin.dataset.building); const barracks=e.target.closest && e.target.closest('[data-cs-open="b:infantry"]'); if(barracks) window.__TDS_CLICKED_BARRACKS__.push('infantry'); }, true); });
   const cdp = await context.newCDPSession(page);
   await cdp.send('Debugger.enable');
   // Simula WebViews Android mais antigos, nos quais structuredClone pode não existir.
@@ -157,18 +157,31 @@ try {
   assert.equal(spriteAudit.fxPointerEvents,'none','2D animation canvas must not block map pointer input');
   assert.equal(spriteAudit.threeScript,false,'mobile default HTML must not load citadel-3d.js');
   for (const building of ['fortaleza','fazenda','pedreira','quartel','academia','serraria','mina','moeda','muralha']) {
+    if (building === 'quartel') {
+      // O pin nativo está intencionalmente oculto pelo sistema de quartel; o alvo real é o marcador clicável de Infantaria.
+      await page.locator('#citadel-map [data-cs-open="b:infantry"]').click({force:true});
+      await page.waitForTimeout(80);
+      const barracksVisible=await page.locator('#ts-cs-overlay').evaluate(el=>getComputedStyle(el).display==='flex');
+      const barracksClicks=await page.evaluate(()=>window.__TDS_CLICKED_BARRACKS__);
+      log.push('BUILDING_TAP: quartel via marker openedBarracks='+barracksVisible+' captured='+JSON.stringify(barracksClicks));
+      assert.equal(barracksVisible,true,'visible Quartel/Infantaria marker should open its real barracks modal');
+      assert.deepEqual(barracksClicks,['infantry']);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(80);
+      continue;
+    }
     await page.locator('#citadel-map .map-pin[data-building="'+building+'"]').click({force:true});
     await page.waitForTimeout(80);
     const sheetOpened=await page.locator('#sheet-backdrop').evaluate(el=>!el.hidden);
     log.push('BUILDING_TAP: '+building+' openedSheet='+sheetOpened+' captured='+JSON.stringify(await page.evaluate(()=>window.__TDS_CLICKED_BUILDINGS__)));
     assert.equal(sheetOpened,true,'building click should open the real building sheet: '+building);
-    assert.equal(await page.locator('#sheet-title').textContent(),({fortaleza:'Fortaleza Real',fazenda:'Fazenda Real',pedreira:'Pedreira',quartel:'Quartel',academia:'Academia',serraria:'Serraria',mina:'Mina de Ferro',moeda:'Casa da Moeda',muralha:'Muralha & Ponte Sul'})[building],'building sheet title should match tapped pin: '+building);
+    assert.equal(await page.locator('#sheet-title').textContent(),({fortaleza:'Fortaleza Real',fazenda:'Fazenda Real',pedreira:'Pedreira',academia:'Academia',serraria:'Serraria',mina:'Mina de Ferro',moeda:'Casa da Moeda',muralha:'Muralha & Ponte Sul'})[building],'building sheet title should match tapped pin: '+building);
     await page.locator('#sheet-close').click();
     await page.waitForTimeout(80);
   }
   const buildingClicks=await page.evaluate(()=>window.__TDS_CLICKED_BUILDINGS__);
   log.push('REAL_BUILDING_PIN_CLICKS: '+JSON.stringify(buildingClicks));
-  assert.deepEqual(buildingClicks,['fortaleza','fazenda','pedreira','quartel','academia','serraria','mina','moeda','muralha'],'all building pin controls receive real browser clicks');
+  assert.deepEqual(buildingClicks,['fortaleza','fazenda','pedreira','academia','serraria','mina','moeda','muralha'],'visible building pins receive real browser clicks; Quartel verified via its replacement marker');
 
   // Reload once with the service worker installed to check cache coherence.
   await page.waitForTimeout(500);

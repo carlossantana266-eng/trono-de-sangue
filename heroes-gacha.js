@@ -880,12 +880,10 @@
       '.ts-hg-pack-items { display: flex; flex-wrap: wrap; gap: 4px; }',
       '.ts-hg-chip { font: 700 9.6px/1.15 "Inter", system-ui, sans-serif; padding: 3px 6px; border-radius: 6px; background: rgba(255,255,255,0.06); border: 1px solid rgba(217,178,74,0.22); color: #e2e8f0; }',
       '.ts-hg-pack-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }',
-      /* Modal de Recrutamento & Confirmação Demo */
-      '#' + RECRUIT_MODAL_ID + ', #' + DEMO_MODAL_ID + ' { position: fixed; inset: 0; z-index: 1000030; background: rgba(3,7,18,0.82); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 12px; font-family: "Inter", system-ui, sans-serif; }',
-      '.ts-hg-modal, .ts-hg-demo-card { width: 100%; max-width: 410px; max-height: 90vh; display: flex; flex-direction: column; background: linear-gradient(180deg,#131b2e,#0b101d); border: 1.5px solid #d9b24a; border-radius: 14px; color: #f8fafc; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.75); }',
-      '.ts-hg-demo-card { padding: 12px; gap: 10px; }',
+      /* Modal de Recrutamento */
+      '#' + RECRUIT_MODAL_ID + ' { position: fixed; inset: 0; z-index: 1000030; background: rgba(3,7,18,0.82); backdrop-filter: blur(4px); display: none; align-items: center; justify-content: center; padding: 12px; font-family: "Inter", system-ui, sans-serif; }',
+      '.ts-hg-modal { width: 100%; max-width: 410px; max-height: 90vh; display: flex; flex-direction: column; background: linear-gradient(180deg,#131b2e,#0b101d); border: 1.5px solid #d9b24a; border-radius: 14px; color: #f8fafc; overflow: hidden; box-shadow: 0 20px 50px rgba(0,0,0,0.75); }',
       '.ts-hg-mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; background: rgba(26,36,56,0.9); border-bottom: 1px solid rgba(217,178,74,0.3); }',
-      '.ts-hg-demo-card .ts-hg-mhead { padding: 0 0 8px; background: none; }',
       '.ts-hg-mhead h3 { margin: 0; font: 800 13.5px/1.2 "Inter", system-ui, sans-serif; color: #fef3c7; }',
       '.ts-hg-x { width: 28px; height: 28px; border-radius: 8px; border: 1px solid rgba(217,178,74,0.4); background: rgba(15,23,42,0.85); color: #fef3c7; font-size: 13px; cursor: pointer; flex-shrink: 0; }',
       '.ts-hg-mbody { overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }',

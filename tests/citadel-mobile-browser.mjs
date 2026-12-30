@@ -166,7 +166,13 @@ try {
   const shortcutClicks=[];
   for (const id of ['ts-cqd-collect','ts-cqd-queue','ts-cqd-speed','ts-cqd-recruit']) {
     const button=page.locator('#'+id);
-    await button.scrollIntoViewIfNeeded();
+    await page.locator('#ts-cqd-row').evaluate((row,buttonId)=>{
+      const button=row.querySelector('#'+buttonId);
+      if (!button) return;
+      const target=button.offsetLeft-(row.clientWidth-button.offsetWidth)/2;
+      row.scrollLeft=Math.max(0,Math.min(row.scrollWidth-row.clientWidth,target));
+    },id);
+    await page.waitForTimeout(120);
     const visible=await button.evaluate(el=>{
       const b=el.getBoundingClientRect(),r=document.querySelector('#ts-cqd-row').getBoundingClientRect(),p=document.querySelector('#ts-cqd-panel').getBoundingClientRect();
       const l=Math.max(b.left,r.left,p.left,0),rr=Math.min(b.right,r.right,p.right,innerWidth);

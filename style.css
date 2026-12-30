@@ -638,8 +638,12 @@ body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !importan
   padding: 0 8px;
   box-sizing: border-box;
 }
-#ts-cqd-panel { flex: 1 1 auto; min-width: 0; max-width: 0; }
-#ts-citadel-quickdock.is-expanded #ts-cqd-panel { max-width: none; }
+#ts-cqd-panel { flex: 0 1 0; width: 0; min-width: 0; max-width: 0; }
+#ts-citadel-quickdock.is-expanded #ts-cqd-panel {
+  flex: 0 1 calc(100% - 115px);
+  width: calc(100% - 115px);
+  max-width: calc(100% - 115px);
+}
 #ts-cqd-toggle { flex: 0 0 auto; order: 2; position: relative; z-index: 1; }
 #ts-cqd-panel {
   max-height: 0;

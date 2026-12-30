@@ -907,7 +907,8 @@
       '.ts-sp-bp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 6px; }',
       '.ts-sp-bp-card { background: rgba(10,16,28,0.82); border: 1px solid rgba(217,178,74,0.24); border-radius: 10px; padding: 7px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center; }',
       '.ts-sp-bp-card.empty { opacity: 0.46; }',
-      '.ts-sp-shop-bar { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 0 0 10px; }',
+      '.ts-sp-shop-bar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 0 0 10px; }',
+      '.ts-sp-shop-bar .ts-sp-tab { text-align: center; padding: 7px 4px; font-size: 9.8px; overflow: hidden; text-overflow: ellipsis; }',
       '.ts-sp-shop-panel { display: flex; flex-direction: column; gap: 8px; padding-bottom: 22px; }',
       '.ts-sp-shop-card { background: rgba(17,26,44,0.94); border: 1px solid rgba(217,178,74,0.24); border-radius: 12px; padding: 9px 10px; display: flex; align-items: center; gap: 9px; min-width: 0; }',
       '.ts-sp-shop-card.has-stock { background: linear-gradient(90deg, rgba(22,52,38,0.72), rgba(17,26,44,0.96)); border-color: rgba(134,239,172,0.58); box-shadow: inset 3px 0 0 #4ade80; }',
@@ -1198,7 +1199,8 @@
     bar.className = 'ts-sp-shop-bar';
     bar.innerHTML =
       '<button type="button" class="ts-sp-tab active" data-sp-stab="classic">🛍️ Itens Reais</button>' +
-      '<button type="button" class="ts-sp-tab" data-sp-stab="speedups">⚡ Aceleradores</button>';
+      '<button type="button" class="ts-sp-tab" data-sp-stab="speedups">⚡ Aceleradores</button>' +
+      '<button type="button" class="ts-sp-tab" data-sp-stab="packs">🎁 Pacotes</button>';
     shopGrid.parentNode.insertBefore(bar, shopGrid);
 
     const panel = document.createElement('div');
@@ -1227,14 +1229,26 @@
       b.classList.toggle('active', b.getAttribute('data-sp-stab') === shopSubTab);
     });
     const emporio = document.getElementById('ts-le-embedded');
+    const packsPanel = document.getElementById('ts-hg-packs-panel');
     if (shopSubTab === 'speedups') {
       shopGrid.style.display = 'none';
       if (emporio) emporio.style.display = 'none';
+      if (packsPanel) packsPanel.style.display = 'none';
       panel.style.display = 'flex';
       refreshShopPanel();
+    } else if (shopSubTab === 'packs') {
+      shopGrid.style.display = 'none';
+      if (emporio) emporio.style.display = 'none';
+      panel.style.display = 'none';
+      if (window.TDS_HEROES && typeof window.TDS_HEROES.refreshPacksPanel === 'function') {
+        window.TDS_HEROES.refreshPacksPanel();
+      }
+      const pk = document.getElementById('ts-hg-packs-panel');
+      if (pk) pk.style.display = 'flex';
     } else {
       shopGrid.style.display = '';
       if (emporio) emporio.style.display = '';
+      if (packsPanel) packsPanel.style.display = 'none';
       panel.style.display = 'none';
     }
     if (window.TDS_LOJA_EXTRA) {
@@ -1391,10 +1405,10 @@
     setInterval(() => {
       const shopTab = document.getElementById('tab-shop');
       if (!shopTab || !shopTab.classList || !shopTab.classList.contains('active')) return;
-      if (shopSubTab === 'speedups') {
+      if (shopSubTab !== 'classic') {
         const emporio = document.getElementById('ts-le-embedded');
         if (emporio && emporio.style.display !== 'none') emporio.style.display = 'none';
-        syncShopGold();
+        if (shopSubTab === 'speedups') syncShopGold();
       }
     }, 1000);
   }
@@ -1428,10 +1442,10 @@
     bindBackpackEvents,
     open,
     openBackpack,
-    openShopTab: () => {
+    openShopTab: (sub) => {
       const shopNav = document.querySelector('.nav-btn[data-tab="shop"]');
       if (shopNav && typeof shopNav.click === 'function') shopNav.click();
-      shopSubTab = 'speedups';
+      shopSubTab = (sub === 'packs' || sub === 'classic' || sub === 'speedups') ? sub : 'speedups';
       syncShopSubTabs();
     },
     close,

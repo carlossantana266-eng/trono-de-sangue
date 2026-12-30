@@ -411,9 +411,12 @@
 
   function isSpeedupsSubTabActive() {
     const shopTab = document.getElementById('tab-shop');
-    if (shopTab && shopTab.getAttribute('data-sp-subtab') === 'speedups') return true;
+    const sub = shopTab ? shopTab.getAttribute('data-sp-subtab') : '';
+    if (sub && sub !== 'classic') return true;
     const spPanel = document.getElementById('ts-sp-shop-panel');
-    return !!(spPanel && spPanel.style && spPanel.style.display && spPanel.style.display !== 'none');
+    const pkPanel = document.getElementById('ts-hg-packs-panel');
+    return !!((spPanel && spPanel.style && spPanel.style.display && spPanel.style.display !== 'none') ||
+      (pkPanel && pkPanel.style && pkPanel.style.display && pkPanel.style.display !== 'none'));
   }
 
   function getLiveGold(save, fields) {

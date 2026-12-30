@@ -52,7 +52,8 @@
     gold: 150,
     energy: 30,
     fullEnergyGold: 40,
-    label: '🪙 +150 Ouro • ⚡ +30 Energia'
+    tokens: 1,
+    label: '🪙 +150 Ouro • ⚡ +30 Energia • 🎟️ +1 Ficha'
   };
 
   let state = null;
@@ -371,10 +372,16 @@
 
     grantGold(DAILY_BONUS.gold);
     const eRes = grantEnergy(DAILY_BONUS.energy, DAILY_BONUS.fullEnergyGold);
+    let tokAdded = 0;
+    try {
+      if (DAILY_BONUS.tokens > 0 && window.TDS_HEROES && typeof window.TDS_HEROES.addTokens === 'function') {
+        tokAdded = window.TDS_HEROES.addTokens(DAILY_BONUS.tokens);
+      }
+    } catch (_) {}
     const eTxt = eRes.goldFallback > 0
       ? ('+' + eRes.goldFallback + ' Ouro (Energia cheia)')
       : ('+' + eRes.added + ' Energia');
-    const msg = '🏆 Bônus Diário 3/3! 🪙 +' + DAILY_BONUS.gold + ' Ouro e ' + eTxt + '!';
+    const msg = '🏆 Bônus Diário 3/3! 🪙 +' + DAILY_BONUS.gold + ' Ouro, ' + eTxt + (tokAdded > 0 ? (' e 🎟️ +' + tokAdded + ' Ficha') : '') + '!';
     showToast(msg, 'win');
     updateEventsBadge();
     refreshEventsCard();

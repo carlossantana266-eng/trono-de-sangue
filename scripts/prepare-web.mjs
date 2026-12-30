@@ -22,6 +22,7 @@ const entries = [
   'world-rpg-systems.js',
   'daily-missions.js',
   'addictive-trio.js',
+  'heroes-gacha.js',
   'world-expeditions.js',
   'online-client.js',
   'ui-hud-layout.js',

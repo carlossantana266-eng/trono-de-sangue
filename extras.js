@@ -367,6 +367,10 @@
   }
 
   function adoptDockButtons() {
+    // Na Cidadela, os atalhos estão hospedados no quick dock; não os puxe de volta.
+    // Sem esse guard, o MutationObserver do Extras e citadel-quick-dock alternavam
+    // os mesmos nós entre as duas barras em um ciclo infinito.
+    if (document.body && document.body.classList.contains('ts-citadel-quickdock-active')) return;
     const dockBar = document.getElementById('ts-bottom-dock');
     if (!dockBar) return;
     const ordered = [

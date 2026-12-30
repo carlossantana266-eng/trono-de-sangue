@@ -925,6 +925,8 @@
     // 2 guardas low-poly patrulhando o pátio
     const makeGuard = (x0, x1, zPos, phase) => {
       const soldier = new THREE.Group();
+      soldier.userData.isDecorativeGuard = true; // visual decorativo: não participa do picking de prédios
+      soldier.scale.setScalar(0.84); // altura proporcional aos demais elementos humanos do pátio
       soldier.position.set(x0, 0.06, zPos);
       // Corpo + túnica + cabeça + elmo + escudo + lança
       addMesh(soldier, new THREE.CylinderGeometry(0.16, 0.22, 0.52, 6), mat(0x991b1b), 0, 0.44, 0);
@@ -934,7 +936,7 @@
       addMesh(soldier, new THREE.CylinderGeometry(0.025, 0.025, 1.05, 4), mat(0x6b4423), -0.2, 0.62, 0.08);
       addMesh(soldier, new THREE.ConeGeometry(0.06, 0.2, 4), mat(0xe2e8f0, { metalness: 0.75, roughness: 0.25 }), -0.2, 1.18, 0.08);
       g.add(soldier);
-      animated.guards.push({ mesh: soldier, x0, x1, z: zPos, phase, speed: 0.85 + phase * 0.12 });
+      animated.guards.push({ mesh: soldier, x0, x1, z: zPos, phase, speed: 0.68 + Math.random() * 0.32, targetX: x1, direction: x1 >= x0 ? 1 : -1, pause: 0.35 + Math.random() * 0.7 });
     };
     makeGuard(-0.95, 1.25, 1.45, 0.0);
     makeGuard(1.15, -0.75, 1.05, 2.4);
@@ -1378,10 +1380,16 @@
     const hits = raycaster.intersectObjects(pickTargets, true);
     for (let i = 0; i < hits.length; i++) {
       let cur = hits[i].object;
+      let decorativeGuard = false;
+      // Guardas são sprites 3D decorativos: ignorar o mesh e todos os seus ancestrais na seleção.
       while (cur) {
-        if (cur.userData && cur.userData.buildingId) {
-          return cur.userData.buildingId;
-        }
+        if (cur.userData && cur.userData.isDecorativeGuard) decorativeGuard = true;
+        cur = cur.parent;
+      }
+      if (decorativeGuard) continue;
+      cur = hits[i].object;
+      while (cur) {
+        if (cur.userData && cur.userData.buildingId) return cur.userData.buildingId;
         cur = cur.parent;
       }
     }
@@ -1509,15 +1517,27 @@
       animated.mineCart.position.z = 1.48 + Math.sin(simTime * 0.95) * 0.56;
     }
 
-    // Guardas patrulhando no Quartel
+    // Guardas patrulham as duas faixas abertas do pátio do Quartel, com velocidade/pausas desencontradas.
     for (let i = 0; i < animated.guards.length; i++) {
       const gr = animated.guards[i];
-      const wave = Math.sin(simTime * gr.speed + gr.phase);
-      const t = wave * 0.5 + 0.5;
-      gr.mesh.position.x = gr.x0 + (gr.x1 - gr.x0) * t;
-      gr.mesh.position.y = 0.06 + Math.abs(Math.sin(simTime * 7.5 + gr.phase)) * 0.08;
-      const dir = Math.cos(simTime * gr.speed + gr.phase) >= 0 ? 1 : -1;
-      gr.mesh.rotation.y = (gr.x1 >= gr.x0 ? dir : -dir) * (Math.PI / 2);
+      if (gr.pause > 0) {
+        gr.pause = Math.max(0, gr.pause - dt);
+      } else {
+        const dx = gr.targetX - gr.mesh.position.x;
+        const step = Math.max(0, gr.speed * dt);
+        if (Math.abs(dx) <= step + 0.001) {
+          gr.mesh.position.x = gr.targetX;
+          gr.targetX = Math.abs(gr.targetX - gr.x0) < 0.001 ? gr.x1 : gr.x0;
+          gr.direction = gr.targetX >= gr.mesh.position.x ? 1 : -1;
+          gr.pause = 0.55 + Math.random() * 1.2;
+        } else {
+          gr.mesh.position.x += Math.sign(dx) * step;
+          gr.direction = Math.sign(dx) || gr.direction;
+        }
+      }
+      gr.mesh.position.z = gr.z + Math.sin(simTime * 0.55 + gr.phase) * 0.035;
+      gr.mesh.position.y = 0.06 + Math.abs(Math.sin(simTime * 7.5 + gr.phase)) * (gr.pause > 0 ? 0.035 : 0.06);
+      gr.mesh.rotation.y = (gr.x1 >= gr.x0 ? gr.direction : -gr.direction) * (Math.PI / 2);
     }
 
     // Brilho pulsante da Forja + tochas
@@ -1635,7 +1655,8 @@
       return;
     }
     if (!lastTime) lastTime = ts;
-    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTime) / 1000));
+    const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTime) / 1000)) * (reduceMotion ? 0.45 : 1);
     lastTime = ts;
 
     stepAnimations(dt);

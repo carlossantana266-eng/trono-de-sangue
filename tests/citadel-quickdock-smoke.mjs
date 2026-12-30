@@ -4,12 +4,14 @@ import fs from 'node:fs';
 const html = fs.readFileSync('index.html', 'utf8');
 const css = fs.readFileSync('style.css', 'utf8');
 const game = fs.readFileSync('game.js', 'utf8');
+const extras = fs.readFileSync('extras.js', 'utf8');
 const guards = fs.readFileSync('citadel-3d.js', 'utf8');
 const hud = fs.readFileSync('ui-hud-layout.js', 'utf8');
 const dock = fs.readFileSync('citadel-quick-dock.js', 'utf8');
 const sw = fs.readFileSync('sw.js', 'utf8');
 
 assert.match(html, /citadel-quick-dock\.js\?v=3/);
+assert.match(html, /extras\.js\?v=8/);
 assert.doesNotMatch(html, /class="quick-actions"[\s\S]*?data-collect="(?:food|wood|stone|iron)"/);
 assert.match(dock, /🌾 Colher tudo[\s\S]*?Fila ativa|🌾 Colher tudo/);
 assert.match(dock, /ts-cqd-queue/);
@@ -34,6 +36,7 @@ assert.match(css, /#ts-cqd-panel\s*\{[\s\S]*?max-height:\s*0/);
 assert.match(css, /bottom:\s*calc\(var\(--ts-nav-h/);
 assert.match(css, /prefers-reduced-motion:\s*reduce/);
 
+assert.match(extras, /function adoptDockButtons\(\)[\s\S]*?if \(document\.body && document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\) return;/);
 assert.match(game, /function cloneDefaultState\(\)[\s\S]*?JSON\.parse\(JSON\.stringify\(DEFAULT_STATE\)\)/);
 assert.ok(game.includes('...cloneDefaultState(),'));
 assert.match(game, /Math\.max\(38, Math\.round\(fx\.h \* 0\.105\)\)/);
@@ -55,7 +58,7 @@ assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 
 assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
-assert.match(sw, /trono-de-sangue-v23/);
+assert.match(sw, /trono-de-sangue-v24/);
 assert.ok(sw.includes("'./citadel-quick-dock.js'"));
 assert.ok(sw.includes("'./citadel-3d.js'"));
 assert.match(sw, /req\.mode === 'navigate' \? caches\.match\('\.\/index\.html'\) : Response\.error\(\)/);

@@ -3647,7 +3647,7 @@ const server = http.createServer(async (req, res) => {
 
       if (check.confirming) {
         await store.updateRoninOrder(refId, {
-          status: 'confirming',
+          status: 'CONFIRMING',
           tx_hash: txHash,
           confirmations: check.confirmations
         });

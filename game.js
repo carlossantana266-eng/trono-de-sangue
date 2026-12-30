@@ -576,7 +576,7 @@
   window.TDS_CITADEL_PATROL_DEBUG = () => {
     const fx = mapFx.citadel;
     return { hero: { x: fx.patrol.x, y: fx.patrol.y, targetX: fx.patrol.targetX, targetY: fx.patrol.targetY },
-      guards: fx.guards.map(({x,y,dir}) => ({x,y,dir})), reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
+      guards: fx.guards.map(({x,y,dir}) => ({x,y,dir})), heroSpriteSrc: sheets.aldric && sheets.aldric.img ? sheets.aldric.img.src : null, heroSpriteLoaded: !!(sheets.aldric && sheets.aldric.loaded), reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
   };
   const mapFx = {
     citadel: {

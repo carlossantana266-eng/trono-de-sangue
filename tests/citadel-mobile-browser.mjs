@@ -1,0 +1,121 @@
+import { chromium } from 'playwright';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const root = process.cwd();
+const log = [];
+const server = http.createServer((req, res) => {
+  const pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+  const target = path.resolve(root, '.' + pathname);
+  if (!target.startsWith(root + path.sep) && target !== path.join(root, 'index.html')) {
+    res.writeHead(403).end('Forbidden'); return;
+  }
+  fs.stat(target, (err, stat) => {
+    if (err || !stat.isFile()) { res.writeHead(404).end('Not found: ' + pathname); return; }
+    const ext = path.extname(target);
+    const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.webp':'image/webp', '.png':'image/png', '.jpg':'image/jpeg', '.json':'application/json' };
+    res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control':'no-store' });
+    fs.createReadStream(target).pipe(res);
+  });
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const origin = 'http://127.0.0.1:' + server.address().port;
+let browser;
+try {
+  browser = await chromium.launch({ headless:true, args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=swiftshader'] });
+  const context = await browser.newContext({ viewport:{width:390,height:844}, screen:{width:390,height:844}, deviceScaleFactor:1, isMobile:true, hasTouch:true });
+  // Mock external font/API hosts so console diagnostics focus on app startup and local asset integrity.
+  await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, route => route.fulfill({status:200, contentType:'text/css', body:''}));
+  await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
+  const page = await context.newPage();
+  page.on('console', msg => { if(msg.type()==='error') log.push('CONSOLE_ERROR: '+msg.text()); });
+  page.on('pageerror', err => log.push('PAGE_ERROR: '+err.stack));
+  page.on('requestfailed', req => { if(new URL(req.url()).origin===origin) log.push('REQUEST_FAILED: '+req.url()+' :: '+req.failure()?.errorText); });
+  page.on('response', res => { if(new URL(res.url()).origin===origin && res.status()>=400) log.push('HTTP_'+res.status()+': '+res.url()); });
+
+  await page.goto(origin+'/', {waitUntil:'domcontentloaded'});
+  await page.evaluate(() => {
+    const seeded = {
+      resources:{food:1234,wood:987,stone:654,iron:321,gold:222},
+      levels:{fortaleza:4,fazenda:3,serraria:2,pedreira:3,mina:2,moeda:4,quartel:3,academia:2,forja:2,muralha:3},
+      techs:{engineering:1,economy:2,tactics:1},
+      troops:{infantry:77,archers:33,cavalry:12},
+      unlockedHeroes:['aldric'],activeHero:'aldric',inventory:{speedup15:7,finishNow:2},
+      attackBuffUntil:0,unlockedCastles:['fortaleza-real'],equippedCastle:'fortaleza-real',
+      clanId:null,claimedMissions:[],stats:{collects:0,battlesWon:0,bossKills:0,territoriesCaptured:0},
+      territories:{bridge:{owner:'neutral',control:0,garrison:0,cooldownUntil:0},bandits:{owner:'enemy',control:0,garrison:0,cooldownUntil:0},outpost:{owner:'enemy',control:0,garrison:0,cooldownUntil:0},bloodfort:{owner:'enemy',control:0,garrison:0,cooldownUntil:0}},
+      boss:{level:1,hp:1500,maxHp:1500,cooldownUntil:0},buildQueue:null,soundOn:true,scoutCooldown:0
+    };
+    localStorage.setItem('trono_de_sangue_v2',JSON.stringify(seeded));
+  });
+  await page.reload({waitUntil:'load'});
+  await page.waitForTimeout(2600);
+
+  const values = await page.evaluate(() => ({
+    resources:['food','wood','stone','iron','gold'].map(k=>document.querySelector('#res-'+k)?.textContent),
+    castleLevel:document.querySelector('#hud-castle-lv')?.textContent,
+    pinLevels:[...document.querySelectorAll('#citadel-map .map-pin .pin-lv')].map(e=>e.textContent),
+    topBar:!!document.querySelector('#ts-hud-top-bar'),
+    topButtons:['tdso-fab','ts-rg-btn','ts-al-btn','ts-lo-btn'].map(id=>!!document.getElementById(id)),
+    lowerButtons:['ts-cr-btn','ts-rx-btn','ts-extras-dock','ts-sv-btn'].map(id=>!!document.getElementById(id)),
+    dock:!!document.querySelector('#ts-citadel-quickdock'),
+    dockVisible:!!document.querySelector('#ts-citadel-quickdock') && getComputedStyle(document.querySelector('#ts-citadel-quickdock')).display!=='none',
+    profile:!!document.querySelector('#ts-prof-btn'),
+    navVisible:getComputedStyle(document.querySelector('.hud-bottom')).display!=='none',
+    save:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}')
+  }));
+  log.push('MOBILE_VIEWPORT: 390x844');
+  log.push('SAVE_LOAD: '+JSON.stringify({resources:values.resources,castleLevel:values.castleLevel,pinLevels:values.pinLevels,profile:values.profile}));
+  log.push('HUD_DOCK: '+JSON.stringify({topBar:values.topBar,topButtons:values.topButtons,lowerButtons:values.lowerButtons,dock:values.dock,dockVisible:values.dockVisible,navVisible:values.navVisible}));
+
+  assert.deepEqual(values.resources,['1.234','987','654','321','222'],'save resources should render from persisted save');
+  assert.equal(values.castleLevel,'Nv. 4','castle level should hydrate from save');
+  assert(values.topBar && values.topButtons.every(Boolean),'Online/Ranking/Alliance/Events bar should mount');
+  assert(values.lowerButtons.every(Boolean),'Chronicles/Central/Extras/Salvage controls should mount');
+  assert(values.dock && values.dockVisible,'collapsible Citadel dock should be visible above bottom nav');
+  assert(values.navVisible,'bottom navigation should remain visible');
+
+  await page.locator('#ts-cqd-toggle').click();
+  await page.waitForTimeout(150);
+  const dockLayout = await page.evaluate(() => {
+    const panel=document.querySelector('#ts-cqd-panel'), row=document.querySelector('#ts-cqd-row');
+    return {expanded:document.querySelector('#ts-cqd-toggle')?.getAttribute('aria-expanded'),panelVisible:panel && getComputedStyle(panel).opacity==='1',direction:row && getComputedStyle(row).flexDirection,overflowX:row && getComputedStyle(row).overflowX,actions:[...row.querySelectorAll('button')].map(b=>b.id||b.textContent.trim())};
+  });
+  log.push('DOCK_EXPANDED: '+JSON.stringify(dockLayout));
+  assert.equal(dockLayout.expanded,'true');
+  assert.equal(dockLayout.direction,'row');
+  assert(['auto','scroll'].includes(dockLayout.overflowX),'dock row must be horizontally scrollable');
+
+  await page.locator('.nav-btn[data-tab="castles"]').click();
+  await page.waitForTimeout(250);
+  const otherTab = await page.evaluate(()=>({quickDock:getComputedStyle(document.querySelector('#ts-citadel-quickdock')).display,globalDock:getComputedStyle(document.querySelector('#ts-bottom-dock')).display,crParent:document.getElementById('ts-cr-btn')?.parentElement?.id,tabActive:document.getElementById('tab-castles')?.classList.contains('active')}));
+  log.push('OTHER_TAB: '+JSON.stringify(otherTab));
+  assert.equal(otherTab.quickDock,'none','quick dock should be hidden outside Citadel');
+  assert.notEqual(otherTab.globalDock,'none','global shortcuts dock should return outside Citadel');
+  assert.equal(otherTab.tabActive,true);
+
+  // Revisit Citadel, then reload once with the service worker installed to check cache coherence.
+  await page.locator('.nav-btn[data-tab="citadel"]').click();
+  await page.waitForTimeout(250);
+  await page.waitForTimeout(500);
+  await page.reload({waitUntil:'load'});
+  await page.waitForTimeout(2300);
+  const cachedReload = await page.evaluate(()=>({dock:!!document.querySelector('#ts-cqd-toggle'),top:!!document.querySelector('#ts-hud-top-bar #tdso-fab'),resources:document.querySelector('#res-food')?.textContent,sw:!!navigator.serviceWorker.controller}));
+  log.push('SERVICE_WORKER_RELOAD: '+JSON.stringify(cachedReload));
+  assert(cachedReload.dock && cachedReload.top,'HUD/dock should survive a service-worker-controlled reload');
+  assert.equal(cachedReload.resources,'1.234','save remains loaded after reload');
+
+  log.push('CONSOLE_ERROR_COUNT: '+log.filter(s=>s.startsWith('CONSOLE_ERROR:')||s.startsWith('PAGE_ERROR:')||s.startsWith('HTTP_')||s.startsWith('REQUEST_FAILED:')).length);
+  assert.equal(log.filter(s=>s.startsWith('CONSOLE_ERROR:')||s.startsWith('PAGE_ERROR:')||s.startsWith('HTTP_')||s.startsWith('REQUEST_FAILED:')).length,0,'browser console/page/network errors must be zero');
+  log.push('RESULT: PASS — mobile 390x844 startup, save hydration, HUD bars, quick dock interaction, other-tab behavior, service worker reload, zero console/network errors.');
+} catch (err) {
+  log.push('RESULT: FAIL — '+(err.stack||err.message));
+  throw err;
+} finally {
+  fs.writeFileSync(path.join(root,'tests','citadel-mobile-console.log'),log.join('\n')+'\n');
+  if(browser) await browser.close();
+  server.close();
+  console.log(log.join('\n'));
+}

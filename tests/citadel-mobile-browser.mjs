@@ -107,7 +107,7 @@ try {
   assert(values.navVisible,'bottom navigation should remain visible');
 
   await page.locator('#ts-cqd-toggle').click();
-  await page.waitForTimeout(150);
+  await page.waitForTimeout(300);
   const dockLayout = await page.evaluate(() => {
     const panel=document.querySelector('#ts-cqd-panel'), row=document.querySelector('#ts-cqd-row');
     return {expanded:document.querySelector('#ts-cqd-toggle')?.getAttribute('aria-expanded'),panelVisible:panel && getComputedStyle(panel).opacity==='1',direction:row && getComputedStyle(row).flexDirection,overflowX:row && getComputedStyle(row).overflowX,actions:[...row.querySelectorAll('button')].map(b=>b.id||b.textContent.trim())};
@@ -117,6 +117,7 @@ try {
   log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedDockBounds));
   assert(expandedDockBounds.rowBottom<=expandedDockBounds.navTop,'expanded quick dock row must remain above bottom navigation');
   assert.equal(dockLayout.expanded,'true');
+  assert.equal(dockLayout.panelVisible,true,'expanded quick dock panel should become visibly opaque after its transition');
   assert.equal(dockLayout.direction,'row');
   assert(['auto','scroll'].includes(dockLayout.overflowX),'dock row must be horizontally scrollable');
 

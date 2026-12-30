@@ -30,6 +30,9 @@ try {
   await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, route => route.fulfill({status:200, contentType:'text/css', body:''}));
   await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
   const page = await context.newPage();
+  // Simula WebViews Android mais antigos, nos quais structuredClone pode não existir.
+  await context.addInitScript(() => { try { delete window.structuredClone; } catch (_) {} });
+  log.push('COMPATIBILITY: structuredClone disabled to simulate older mobile WebView');
   page.on('console', msg => { if(msg.type()==='error') log.push('CONSOLE_ERROR: '+msg.text()); });
   page.on('pageerror', err => log.push('PAGE_ERROR: '+err.stack));
   page.on('requestfailed', req => { if(new URL(req.url()).origin===origin) log.push('REQUEST_FAILED: '+req.url()+' :: '+req.failure()?.errorText); });

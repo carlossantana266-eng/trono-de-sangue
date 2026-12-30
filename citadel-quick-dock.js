@@ -55,7 +55,10 @@
       '<button type="button" class="ts-cqd-toggle" id="ts-cqd-toggle" aria-expanded="false" aria-controls="ts-cqd-panel">' +
         '<span class="ts-cqd-chevron" aria-hidden="true">⌃</span><span>Atalhos</span><span class="ts-cqd-badge" id="ts-cqd-badge" aria-label="Pendências" hidden></span>' +
       '</button>';
-    document.body.appendChild(dock);
+    const citadel = document.getElementById('tab-citadel');
+    const queueCard = citadel && citadel.querySelector('.build-progress-card');
+    if (citadel) citadel.insertBefore(dock, queueCard || citadel.firstChild);
+    else document.body.appendChild(dock);
 
     const toggle = dock.querySelector('#ts-cqd-toggle');
     toggle.addEventListener('click', () => setExpanded(!expanded));
@@ -162,7 +165,13 @@
     const badge = document.getElementById('ts-cqd-badge');
     const toggle = document.getElementById('ts-cqd-toggle');
     if (!badge || !toggle) return;
-    const readyResources = document.querySelectorAll('#ts-cl-bubbles [data-cl-building="fazenda"] button, #ts-cl-bubbles [data-cl-building="pedreira"] button, #ts-cl-bubbles [data-cl-building="serraria"] button, #ts-cl-bubbles [data-cl-building="mina"] button, #ts-cl-bubbles [data-cl-building="moeda"] button').length;
+    const readyKeys = new Set();
+    document.querySelectorAll('#ts-cl-bubbles [data-cl-building]').forEach((node) => {
+      const key = node.getAttribute('data-cl-building');
+      if (['fazenda', 'pedreira', 'serraria', 'mina', 'moeda'].includes(key) &&
+          (node.matches('button') || node.querySelector('button'))) readyKeys.add(key);
+    });
+    const readyResources = readyKeys.size;
     const activeBuild = window.TDS_GAME && typeof window.TDS_GAME.getBuildTask === 'function'
       ? !!window.TDS_GAME.getBuildTask() : false;
     const extrasBadge = document.getElementById('ts-extras-badge');

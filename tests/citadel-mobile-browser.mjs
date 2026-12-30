@@ -159,7 +159,7 @@ try {
   for (const building of ['fortaleza','fazenda','pedreira','quartel','academia','serraria','mina','moeda','muralha']) {
     await page.locator('#citadel-map .map-pin[data-building="'+building+'"]').click({force:true});
     await page.waitForTimeout(80);
-    assert.equal(await page.locator('#sheet-backdrop').evaluate(el=>!el.hidden),true,'building click should open the real building sheet: '+building);
+    const sheetOpened=await page.locator('#sheet-backdrop').evaluate(el=>!el.hidden);\n    log.push('BUILDING_TAP: '+building+' openedSheet='+sheetOpened+' captured='+JSON.stringify(await page.evaluate(()=>window.__TDS_CLICKED_BUILDINGS__)));\n    assert.equal(sheetOpened,true,'building click should open the real building sheet: '+building);
     assert.equal(await page.locator('#sheet-title').textContent(),({fortaleza:'Fortaleza Real',fazenda:'Fazenda Real',pedreira:'Pedreira',quartel:'Quartel',academia:'Academia',serraria:'Serraria',mina:'Mina de Ferro',moeda:'Casa da Moeda',muralha:'Muralha & Ponte Sul'})[building],'building sheet title should match tapped pin: '+building);
     await page.locator('#sheet-close').click();
     await page.waitForTimeout(80);

@@ -76,7 +76,7 @@ try {
   await page.reload({waitUntil:'load'});
   await page.waitForTimeout(2600);
   fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
-  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-390x844.png'),fullPage:true});
+  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-390x844.png'),fullPage:false});
 
   const values = await page.evaluate(() => ({
     resources:['food','wood','stone','iron','gold'].map(k=>document.querySelector('#res-'+k)?.textContent),
@@ -141,6 +141,18 @@ try {
   }
   log.push('REAL_NAV_CLICKS: '+JSON.stringify(tabClickResults));
   assert(tabClickResults.every(r=>r.active),'real taps on Loja, Castelos, Mundo, Reino must activate their tab');
+  await page.evaluate(() => window.TDS_HEROES && window.TDS_HEROES.openPacksTab());
+  await page.waitForTimeout(350);
+  const shopPackages = await page.evaluate(() => {
+    const panel = document.getElementById('ts-hg-packs-panel');
+    const text = panel ? panel.innerText : '';
+    return { exists: !!panel, text, demoButton: /Simular Entrega|Modo Teste|Demo/i.test(text), fakePaymentCopy: /Pix\\s*\\/\\s*Play Billing|Sem cobrança real/i.test(text), enabledBuyButtons: panel ? [...panel.querySelectorAll('[data-hg-buy]')].filter(b=>!b.disabled).length : -1, buyButtons: panel ? [...panel.querySelectorAll('[data-hg-buy]')].length : -1 };
+  });
+  log.push('SHOP_PACKAGES_DEMO_AUDIT: '+JSON.stringify(shopPackages));
+  assert(shopPackages.exists,'Loja → Pacotes panel should render');
+  assert.equal(shopPackages.demoButton,false,'free Demo delivery must not be shown');
+  assert.equal(shopPackages.fakePaymentCopy,false,'Pix/Play Billing demo notice must not be shown');
+  assert.equal(shopPackages.enabledBuyButtons,0,'web purchase buttons must stay disabled without a confirmed real checkout provider');
   await page.locator('.nav-btn[data-tab="castles"]').click();
   await page.waitForTimeout(180);
   const otherTab = await page.evaluate(()=>({quickDock:getComputedStyle(document.querySelector('#ts-citadel-quickdock')).display,globalDock:getComputedStyle(document.querySelector('#ts-bottom-dock')).display,crParent:document.getElementById('ts-cr-btn')?.parentElement?.id,tabActive:document.getElementById('tab-castles')?.classList.contains('active'),citadelActive:document.getElementById('tab-citadel')?.classList.contains('active'),bodyQuickDockClass:document.body.classList.contains('ts-citadel-quickdock-active'),activeNavTabs:[...document.querySelectorAll('.nav-btn.active')].map(b=>b.getAttribute('data-tab'))}));

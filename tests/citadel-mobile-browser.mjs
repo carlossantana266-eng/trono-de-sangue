@@ -116,35 +116,73 @@ try {
     return {expanded:document.querySelector('#ts-cqd-toggle')?.getAttribute('aria-expanded'),panelVisible:panel && getComputedStyle(panel).opacity==='1',direction:row && getComputedStyle(row).flexDirection,overflowX:row && getComputedStyle(row).overflowX,actions:[...row.querySelectorAll('button')].map(b=>b.id||b.textContent.trim())};
   });
   log.push('DOCK_EXPANDED: '+JSON.stringify(dockLayout));
-  const expandedDockBounds=await page.evaluate(()=>{
+  const geometry = async () => page.evaluate(() => {
     const box=e=>{const b=e.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}};
-    const row=box(document.querySelector('#ts-cqd-row')),toggle=box(document.querySelector('#ts-cqd-toggle')),nav=box(document.querySelector('.hud-bottom'));
-    const actions=[...document.querySelectorAll('#ts-cqd-row button')].map(box);
+    const intersects=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+    const dock=box(document.querySelector('#ts-citadel-quickdock'));
+    const toggle=box(document.querySelector('#ts-cqd-toggle'));
+    const panel=box(document.querySelector('#ts-cqd-panel'));
+    const row=box(document.querySelector('#ts-cqd-row'));
+    const nav=box(document.querySelector('.hud-bottom'));
     const queue=box(document.querySelector('#tab-citadel .build-progress-card'));
     const ready=box(document.querySelector('#tab-citadel #progress-time'));
-    const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
-    const visibleActions=actions.map(a=>({left:Math.max(a.left,row.left),right:Math.min(a.right,row.right),top:Math.max(a.top,row.top),bottom:Math.min(a.bottom,row.bottom)})).filter(a=>a.left<a.right&&a.top<a.bottom);
-    return {row,toggle,nav,actions,visibleActions,queue,ready,rowBottom:row.bottom,navTop:nav.top,visibleActionOverlapsToggle:visibleActions.some(a=>overlaps(a,toggle)),rowOverlapsToggle:overlaps(row,toggle),rowOverlapsQueue:overlaps(row,queue),dockOverlapsReady:overlaps(box(document.querySelector('#ts-citadel-quickdock')),ready)};
+    const clip={left:Math.max(row.left,panel.left,0),right:Math.min(row.right,panel.right,innerWidth),top:Math.max(row.top,panel.top,0),bottom:Math.min(row.bottom,panel.bottom,innerHeight)};
+    const visible=clip.left<clip.right&&clip.top<clip.bottom?clip:null;
+    return {dock,toggle,panel,row,clip:visible,nav,queue,ready,
+      dockQueue:intersects(dock,queue),dockReady:intersects(dock,ready),dockNav:intersects(dock,nav),
+      toggleQueue:intersects(toggle,queue),toggleReady:intersects(toggle,ready),toggleNav:intersects(toggle,nav),
+      clipQueue:!!(visible&&intersects(visible,queue)),clipReady:!!(visible&&intersects(visible,ready)),clipNav:!!(visible&&intersects(visible,nav)),
+      clipToggle:!!(visible&&intersects(visible,toggle))};
   });
-  log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedDockBounds));
-  assert(expandedDockBounds.rowBottom<=expandedDockBounds.navTop,'expanded quick dock row must remain above bottom navigation');
-  assert.equal(expandedDockBounds.rowOverlapsToggle,false,'scrollable action row must not pass underneath the fixed toggle');
-  assert.equal(expandedDockBounds.visibleActionOverlapsToggle,false,'visible portion of scrollable buttons must not overlap the toggle');
-  assert.equal(expandedDockBounds.rowOverlapsQueue,false,'expanded shortcut row must not overlap the construction queue');
-  assert.equal(expandedDockBounds.dockOverlapsReady,false,'dock must not cover the Pronto status');
-  const flowBounds=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}};const dock=document.querySelector('#ts-citadel-quickdock'),queue=document.querySelector('#tab-citadel .build-progress-card');const a=r(dock),b=queue?r(queue):null;return {dock:a,queue:b,overlap:!!(b&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)}});
-  log.push('DOCK_QUEUE_FLOW_BOUNDS: '+JSON.stringify(flowBounds));
-  assert.equal(flowBounds.overlap,false,'quick dock must not overlap the construction queue card');
-  const badgeBefore=await page.locator('#ts-cqd-badge').textContent();
-  await page.locator('#ts-cqd-row').evaluate(el=>{el.scrollLeft=el.scrollWidth});
-  await page.waitForTimeout(350);
-  const badgeAfter=await page.locator('#ts-cqd-badge').textContent();
-  log.push('DOCK_BADGE_SCROLL_STABILITY: '+JSON.stringify({before:badgeBefore,after:badgeAfter}));
-  assert.equal(badgeAfter,badgeBefore,'badge must not change solely because the shortcut row scrolls');
+  const collapsedGeometry=await geometry();
+  log.push('DOCK_GEOMETRY_COLLAPSED: '+JSON.stringify(collapsedGeometry));
+  for (const key of ['dockQueue','dockReady','dockNav','toggleQueue','toggleReady','toggleNav']) assert.equal(collapsedGeometry[key],false,'collapsed dock/toggle must not overlap queue, Pronto or bottom navigation: '+key);
+
+  await page.locator('#ts-cqd-toggle').click();
+  await page.waitForTimeout(300);
+  const expandedGeometry=await geometry();
+  log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedGeometry));
+  for (const key of ['dockQueue','dockReady','dockNav','toggleQueue','toggleReady','toggleNav','clipQueue','clipReady','clipNav','clipToggle']) assert.equal(expandedGeometry[key],false,'expanded dock/toggle/visible scroll clip must not overlap queue, Pronto or bottom navigation: '+key);
+  assert(expandedGeometry.clip,'expanded horizontal scroll container must have a visible clipped rectangle');
+  assert(expandedGeometry.row.bottom<=expandedGeometry.nav.top,'expanded quick dock row must remain above bottom navigation');
   assert.equal(dockLayout.expanded,'true');
   assert.equal(dockLayout.panelVisible,true,'expanded quick dock panel should become visibly opaque after its transition');
   assert.equal(dockLayout.direction,'row');
   assert(['auto','scroll'].includes(dockLayout.overflowX),'dock row must be horizontally scrollable');
+
+  // Horizontal scrolling alone must not collect anything or alter the pending-count badge.
+  const badgeBefore=await page.locator('#ts-cqd-badge').textContent();
+  const scrollStates=[];
+  for (const position of ['start','middle','end']) {
+    await page.locator('#ts-cqd-row').evaluate((el,p)=>{el.scrollLeft=p==='start'?0:(p==='middle'?(el.scrollWidth-el.clientWidth)/2:el.scrollWidth);},position);
+    await page.waitForTimeout(120);
+    const badge=await page.locator('#ts-cqd-badge').textContent();
+    scrollStates.push({position,badge,scrollLeft:await page.locator('#ts-cqd-row').evaluate(el=>el.scrollLeft)});
+    assert.equal(badge,badgeBefore,'badge must remain unchanged while horizontally scrolling without collection: '+position);
+  }
+  log.push('DOCK_BADGE_SCROLL_STABILITY: '+JSON.stringify({before:badgeBefore,states:scrollStates,after:await page.locator('#ts-cqd-badge').textContent()}));
+
+  // Every off-screen shortcut is scrolled into the clipped viewport, checked, and really clicked.
+  const shortcutClicks=[];
+  for (const id of ['ts-cqd-collect','ts-cqd-queue','ts-cqd-speed','ts-cqd-recruit']) {
+    const button=page.locator('#'+id);
+    await button.scrollIntoViewIfNeeded();
+    const visible=await button.evaluate(el=>{
+      const b=el.getBoundingClientRect(),r=document.querySelector('#ts-cqd-row').getBoundingClientRect(),p=document.querySelector('#ts-cqd-panel').getBoundingClientRect();
+      const l=Math.max(b.left,r.left,p.left,0),rr=Math.min(b.right,r.right,p.right,innerWidth);
+      const t=Math.max(b.top,r.top,p.top,0),bb=Math.min(b.bottom,r.bottom,p.bottom,innerHeight);
+      return {visible:l<rr&&t<bb,rect:{left:b.left,right:b.right,top:b.top,bottom:b.bottom},clip:{left:l,right:rr,top:t,bottom:bb}};
+    });
+    log.push('SHORTCUT_VISIBLE_BEFORE_CLICK: '+JSON.stringify({id,...visible}));
+    assert.equal(visible.visible,true,'shortcut must be scrolled into visible clip before click: '+id);
+    await button.click();
+    shortcutClicks.push(id);
+    await page.waitForTimeout(100);
+    if(id==='ts-cqd-recruit') { await page.keyboard.press('Escape'); await page.waitForTimeout(100); }
+  }
+  log.push('REAL_SHORTCUT_CLICKS: '+JSON.stringify(shortcutClicks));
+  assert.deepEqual(shortcutClicks,['ts-cqd-collect','ts-cqd-queue','ts-cqd-speed','ts-cqd-recruit']);
+
 
   const tabClickResults = [];
   for (const tab of ['shop','castles','world','kingdom']) {

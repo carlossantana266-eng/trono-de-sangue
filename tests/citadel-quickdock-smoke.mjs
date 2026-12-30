@@ -23,8 +23,8 @@ assert.deepEqual(
 );
 
 assert.match(css, /#ts-cqd-row\s*\{[\s\S]*?display:\s*flex/);
-assert.match(css, /#ts-citadel-quickdock \\{ display: none; \\}/);
-assert.match(css, /body\\.ts-citadel-quickdock-active #ts-citadel-quickdock \\{ display: flex !important; \\}/);
+assert.ok(css.includes('#ts-citadel-quickdock { display: none; }'));
+assert.ok(css.includes('body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !important; }'));
 assert.match(css, /flex-direction:\s*row/);
 assert.match(css, /overflow-x:\s*auto/);
 assert.match(css, /white-space:\s*nowrap/);

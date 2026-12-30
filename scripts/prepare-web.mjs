@@ -26,6 +26,7 @@ const entries = [
   'world-expeditions.js',
   'online-client.js',
   'ui-hud-layout.js',
+  'player-profile.js',
   'citadel-live.js',
   'citadel-systems.js',
   'speedups.js',

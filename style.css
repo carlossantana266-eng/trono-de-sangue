@@ -31,15 +31,50 @@ body {
   backdrop-filter: blur(10px);
   border-bottom: 1.5px solid var(--gold-soft);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
-  padding: 9px 12px 10px;
+  padding: max(6px, env(safe-area-inset-top, 0px)) 10px 7px;
 }
 
 .hud-brand {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 8px;
+  gap: 8px;
+  min-height: 38px;
+  margin-bottom: 5px;
 }
+
+.ts-prof-trigger {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px 0 0;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ts-prof-av-wrap {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1.5px solid var(--gold);
+  background: #0f172a;
+}
+.ts-prof-av-clip { width: 100%; height: 100%; border-radius: 8.5px; overflow: hidden; display: flex; }
+.ts-prof-av-img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; display: block; }
+.ts-prof-lv {
+  position: absolute; bottom: -3px; right: -4px; padding: 1px 4px; border-radius: 6px;
+  background: #2b1d07; border: 1px solid #f5d073; color: #fef3c7;
+  font: 800 8.5px/1.1 'Inter', system-ui, sans-serif; white-space: nowrap;
+}
+.ts-prof-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.ts-prof-name { font: 700 12.6px/1.15 'Cinzel', Georgia, serif; color: #f8e5a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ts-prof-sub { font: 600 9.8px/1.15 'Inter', system-ui, sans-serif; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .kingdom-title, .section-title, .sheet-title, .sub-title {
   font-family: 'Cinzel', Georgia, serif;

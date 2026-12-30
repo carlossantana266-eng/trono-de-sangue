@@ -139,7 +139,7 @@
       id: 'nyx', name: 'Oráculo Nyx', short: 'Nyx', mono: 'ON',
       tier: 'SSS', starter: false, icon: '🔮', color: '#a78bfa', accent: '#312e81',
       role: 'Vidente Astral', spec: 'Vel. / -Feridos', crest: 'moon',
-      shortBonus: 'Vel.+28% -25%Fer.', desc: '+28% Vel. de Marcha, -25% Feridos e +10% Def.',
+      shortBonus: 'Vel. +28% • -25% Feridos', desc: '+28% Vel. de Marcha, -25% Feridos e +10% Def.',
       base: { infMult: 0, arcMult: 0, cavMult: 0, speedMult: 0.28, loadMult: 0, lootMult: 0, defMult: 0.10, bossDmgMult: 0, rallyDmgMult: 0, woundReduce: 0.25 }
     },
     // --- SSS+ (Prismático / Chama Sanguínea — Exclusivo de Evento) ---
@@ -147,7 +147,7 @@
       id: 'aurelion', name: 'Imperador Aurelion', short: 'Aurelion', mono: 'IA',
       tier: 'SSS+', starter: false, exclusive: true, icon: '🔥', color: '#fb7185', accent: '#4c1d95',
       role: 'Chama Sanguínea', spec: 'Global Supremo', crest: 'sun',
-      shortBonus: 'Global +28%/25%', desc: '+28% Atq. Global, +25% Saque/Carga, +20% Def./Rally/Chefes e -15% Feridos.',
+      shortBonus: 'Global: Atq. +28% • Saque/Carga +25% • Def./Chefes +20% • -15% Feridos', desc: '+28% Atq. Global, +25% Saque/Carga, +20% Def./Rally/Chefes e -15% Feridos.',
       base: { infMult: 0.28, arcMult: 0.28, cavMult: 0.28, speedMult: 0.15, loadMult: 0.25, lootMult: 0.25, defMult: 0.20, bossDmgMult: 0.20, rallyDmgMult: 0.20, woundReduce: 0.15 }
     }
   ];
@@ -924,22 +924,45 @@
       '.ts-hg-chances { background: rgba(2,6,23,0.62); border: 1px solid rgba(217,178,74,0.3); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 10.2px; }',
       '.ts-hg-ch-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.06); }',
       '.ts-hg-ch-row:last-child { border-bottom: 0; }',
-      '.ts-hg-hist { display: flex; flex-direction: column; gap: 3px; max-height: 118px; overflow-y: auto; }',
-      '.ts-hg-hist-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px; background: rgba(255,255,255,0.04); font-size: 9.8px; }',
+      '.ts-hg-hist-wrap { position: relative; }',
+      '.ts-hg-hist-wrap::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 22px; background: linear-gradient(to bottom, rgba(11,16,29,0), rgba(11,16,29,0.96)); pointer-events: none; border-radius: 0 0 8px 8px; opacity: 0; transition: opacity 0.15s ease; }',
+      '.ts-hg-hist-wrap.has-scroll::after { opacity: 1; }',
+      '.ts-hg-hist { display: flex; flex-direction: column; gap: 4px; max-height: 128px; overflow-y: auto; padding-bottom: 14px; -webkit-overflow-scrolling: touch; }',
+      '.ts-hg-hist-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 4px 7px; border-radius: 7px; background: rgba(255,255,255,0.045); font-size: 9.8px; }',
+      '.ts-hg-hist-left { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; }',
+      '.ts-hg-hist-left .ts-hg-portrait { border-radius: 50%; }',
+      '.ts-hg-hist-name { font-weight: 700; color: #f8fafc; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
       '.ts-hg-demo-warn { padding: 8px 10px; border-radius: 9px; background: rgba(120,53,15,0.45); border: 1px solid rgba(250,204,21,0.55); color: #fef08a; font-size: 11px; line-height: 1.35; }',
       '.ts-hg-demo-box { padding: 9px 10px; border-radius: 10px; background: rgba(15,23,42,0.8); border: 1px solid rgba(255,255,255,0.12); font-size: 11px; }',
       /* Crônicas > Heróis Card */
       '#' + CR_CARD_ID + ' { background: linear-gradient(180deg,#1a1f36,#111524); border: 1.5px solid #d9b24a; border-radius: 11px; padding: 9px; margin-bottom: 9px; color: #f8fafc; font-family: "Inter", system-ui, sans-serif; display: flex; flex-direction: column; gap: 7px; }',
       '.ts-hg-roster { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }',
       '.ts-hg-hcard { background: rgba(2,6,23,0.52); border: 1px solid var(--tb,#475569); border-radius: 9px; padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }',
-      '.ts-hg-hcard.locked { opacity: 0.62; filter: grayscale(0.45); }',
+      '.ts-hg-roster > .ts-hg-hcard:last-child:nth-child(odd), .ts-hg-hcard.wide { grid-column: 1 / -1; background: linear-gradient(155deg,rgba(69,10,10,0.44),rgba(46,16,101,0.48),rgba(15,23,42,0.86)); padding: 8px 10px; }',
+      '.ts-hg-hcard.locked { opacity: 0.78; filter: saturate(0.68); }',
       '.ts-hg-hcard-top { display: flex; align-items: center; gap: 6px; min-width: 0; }',
       '.ts-hg-hcard-name { font: 800 10.2px/1.15 "Inter", system-ui, sans-serif; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
       '.ts-hg-stars { color: #facc15; font-size: 9px; letter-spacing: 0.5px; }',
+      '.ts-hg-lock-link { border: 1px solid rgba(192,132,252,0.62); background: linear-gradient(180deg,rgba(88,28,135,0.82),rgba(46,16,101,0.95)); color: #f3e8ff; border-radius: 999px; padding: 3px 9px; font: 800 9.1px/1.1 "Inter", system-ui, sans-serif; cursor: pointer; white-space: nowrap; }',
+      '.ts-hg-lock-link.gold { border-color: rgba(250,204,21,0.65); background: linear-gradient(180deg,rgba(161,98,7,0.82),rgba(113,63,18,0.95)); color: #fef3c7; }',
       /* Eventos Callout */
       '#' + EV_CARD_ID + ' { background: linear-gradient(135deg,rgba(46,16,101,0.85),rgba(19,28,46,0.96)); border: 1.5px solid rgba(192,132,252,0.65); border-radius: 12px; padding: 9px 10px; margin-bottom: 10px; display: flex; flex-direction: column; gap: 6px; color: #f8fafc; font-family: "Inter", system-ui, sans-serif; }'
     ].join('\n');
     document.head.appendChild(s);
+  }
+
+  function buildAltarTitleIconSvg() {
+    return '<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true" style="flex-shrink:0;">' +
+      '<defs><linearGradient id="tsHgAltarCrown" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#fde047"/><stop offset="100%" stop-color="#d97706"/></linearGradient></defs>' +
+      '<path d="M3.5 18h17v2.3h-17V18Zm.8-2.1L2.6 7.4 8 11.4 12 4.3l4 7.1 5.4-4-1.7 8.5H4.3Z" fill="url(#tsHgAltarCrown)" stroke="#fef08a" stroke-width="1.1" stroke-linejoin="round"/>' +
+      '<circle cx="12" cy="11.5" r="2.1" fill="#c084fc" stroke="#fffbeb" stroke-width="0.9"/>' +
+      '</svg>';
+  }
+
+  function resolveHistoryHero(r) {
+    if (r && r.heroId && HERO_MAP[r.heroId]) return HERO_MAP[r.heroId];
+    const target = String((r && r.name) || '').trim().toLowerCase();
+    return HERO_CATALOG.find((x) => x.name.toLowerCase() === target || x.short.toLowerCase() === target) || HERO_CATALOG[0];
   }
 
   // ===== UI: Modal de Recrutamento =====
@@ -973,20 +996,28 @@
             const t = TIERS[r.tier];
             return '<div class="ts-hg-ch-row"><span><span class="ts-hg-tier" style="--tc:' + t.color + ';--tb:' + t.border + ';">' + esc(t.label) + '</span> ' + esc(r.label) + '<div class="ts-hg-muted" style="font-size:9.3px;">' + esc(r.desc) + '</div></span><strong>' + r.pct.toFixed(1).replace('.', ',') + '%</strong></div>';
           }).join('') +
-          '<div class="ts-hg-muted" style="font-size:9.5px;margin-top:2px;">• <strong style="color:#fde047;">SSS+ (Imperador Aurelion)</strong>: exclusivo do <strong>Evento Supremo SSS+</strong> na aba <em>Loja → Pacotes</em>.<br>• Pity garantido: <strong>S</strong> a cada 10 • <strong>SS</strong> a cada 50 • <strong>SSS</strong> a cada 100 giros.<br>• Duplicatas convertem automaticamente em <strong>Fragmentos</strong> (1★ → 5★).</div>' +
+          '<div class="ts-hg-muted" style="font-size:9.5px;margin-top:2px;">• <strong style="color:#fde047;">SSS+ (Imperador Aurelion)</strong>: exclusivo do <strong>Evento Supremo SSS+</strong> na aba <em>Loja → Pacotes</em>.<br>• Pity garantido: <strong>S</strong> (10) • <strong>SS</strong> (50) • <strong>SSS</strong> (100). Ao obter SSS, S/SS/SSS reiniciam; ao obter SS, S/SS reiniciam.<br>• Duplicatas convertem automaticamente em <strong>Fragmentos</strong> (1★ → 5★).</div>' +
         '</div>'
       : '';
 
     const histHtml = state.history.length
       ? state.history.slice(0, 12).map((r) => {
-          const t = TIERS[r.tier] || TIERS.A;
-          return '<div class="ts-hg-hist-row"><span><span class="ts-hg-tier ' + (t.prismatic ? 'prismatic' : '') + '" style="--tc:' + t.color + ';--tb:' + t.border + ';">' + esc(t.label) + '</span> ' + esc(r.name) + '</span><span style="color:' + (r.isNew ? '#86efac' : '#fde047') + ';font-weight:700;">' + (r.isNew ? 'NOVO' : ('+' + r.shards + ' frag.')) + '</span></div>';
+          const h = resolveHistoryHero(r);
+          const t = TIERS[r.tier] || TIERS[h.tier] || TIERS.A;
+          return '<div class="ts-hg-hist-row">' +
+            '<span class="ts-hg-hist-left">' +
+              buildHeroPortraitHtml(h, 22) +
+              '<span class="ts-hg-tier ' + (t.prismatic ? 'prismatic' : '') + '" style="--tc:' + t.color + ';--tb:' + t.border + ';">' + esc(t.label) + '</span>' +
+              '<span class="ts-hg-hist-name">' + esc(r.name || h.name) + '</span>' +
+            '</span>' +
+            '<span style="color:' + (r.isNew ? '#86efac' : '#fde047') + ';font-weight:700;flex-shrink:0;">' + (r.isNew ? 'NOVO' : ('+' + r.shards + ' frag.')) + '</span>' +
+          '</div>';
         }).join('')
       : '<div class="ts-hg-muted" style="text-align:center;">Nenhum recrutamento registrado ainda.</div>';
 
     ov.innerHTML =
       '<div class="ts-hg-modal">' +
-        '<div class="ts-hg-mhead"><h3>🎟️ Altar de Recrutamento</h3><button type="button" class="ts-hg-x" id="ts-hg-rec-x">✕</button></div>' +
+        '<div class="ts-hg-mhead"><h3 style="display:flex;align-items:center;gap:6px;">' + buildAltarTitleIconSvg() + '<span>Altar de Recrutamento</span></h3><button type="button" class="ts-hg-x" id="ts-hg-rec-x">✕</button></div>' +
         '<div class="ts-hg-mbody">' +
           '<div class="ts-hg-row" style="justify-content:space-between;flex-wrap:wrap;">' +
             '<span style="font-size:12px;font-weight:800;color:#fef08a;">🎟️ Fichas: <strong id="ts-hg-rec-tok">' + formatNum(tokens) + '</strong></span>' +
@@ -1008,9 +1039,21 @@
             '<button type="button" class="ts-hg-btn alt sm" id="ts-hg-goto-packs">Pacotes</button>' +
           '</div>' +
           '<div style="font-size:10.4px;font-weight:800;color:#cbd5e1;margin-top:2px;">📜 Histórico Recente (' + state.history.length + ')</div>' +
-          '<div class="ts-hg-hist">' + histHtml + '</div>' +
+          '<div class="ts-hg-hist-wrap" id="ts-hg-hist-wrap"><div class="ts-hg-hist" id="ts-hg-hist-list">' + histHtml + '</div></div>' +
         '</div>' +
       '</div>';
+
+    const histWrap = ov.querySelector('#ts-hg-hist-wrap');
+    const histList = ov.querySelector('#ts-hg-hist-list');
+    if (histWrap && histList) {
+      const syncFade = () => {
+        const canScroll = histList.scrollHeight > histList.clientHeight + 3;
+        const atBottom = histList.scrollTop + histList.clientHeight >= histList.scrollHeight - 4;
+        histWrap.classList.toggle('has-scroll', canScroll && !atBottom);
+      };
+      histList.addEventListener('scroll', syncFade, { passive: true });
+      requestAnimationFrame(syncFade);
+    }
 
     ov.querySelector('#ts-hg-rec-x').onclick = () => { ov.style.display = 'none'; };
     ov.querySelector('#ts-hg-chances-btn').onclick = () => { showChances = !showChances; renderRecruitModal(); };
@@ -1168,7 +1211,10 @@
         const t = h.tierMeta;
         const nextCost = h.stars < 5 ? (t.starCosts[h.stars] || 20) : 0;
         const canUp = h.unlocked && h.stars < 5 && h.shards >= nextCost;
-        return '<div class="ts-hg-hcard' + (h.unlocked ? '' : ' locked') + '" style="--tb:' + t.border + ';">' +
+        const lockAction = h.exclusive
+          ? '<button type="button" class="ts-hg-lock-link gold" data-hg-open-packs="1" title="Abrir Evento Supremo SSS+ nos Pacotes">Evento ▸</button>'
+          : '<button type="button" class="ts-hg-lock-link" data-hg-open-rec="1" title="Abrir Altar de Recrutamento">Altar ▸</button>';
+        return '<div class="ts-hg-hcard' + (h.unlocked ? '' : ' locked') + (h.exclusive ? ' wide' : '') + '" style="--tb:' + t.border + ';">' +
           '<div class="ts-hg-hcard-top">' +
             buildHeroPortraitHtml(h, 34) +
             '<div style="min-width:0;flex:1;">' +
@@ -1179,10 +1225,10 @@
           '</div>' +
           '<div class="ts-hg-muted" style="font-size:9.1px;">' + esc(h.shortBonus) + '</div>' +
           '<div class="ts-hg-row" style="justify-content:space-between;">' +
-            '<span class="ts-hg-muted" style="font-size:8.9px;">🧩 ' + h.shards + (h.unlocked && h.stars < 5 ? ('/' + nextCost) : '') + '</span>' +
+            '<span class="ts-hg-muted" style="font-size:8.9px;" title="Fragmentos individuais deste herói (para evolução de estrelas)">⭐ Frag. ' + h.shards + (h.unlocked && h.stars < 5 ? ('/' + nextCost) : '') + '</span>' +
             (h.unlocked && h.stars < 5
               ? '<button type="button" class="ts-hg-btn ' + (canUp ? 'gold' : 'alt') + ' sm" data-hg-up="' + esc(h.id) + '"' + (canUp ? '' : ' disabled') + '>+★</button>'
-              : (h.unlocked ? '<span style="color:#86efac;font-size:8.8px;font-weight:800;">MÁX</span>' : '<span style="color:#94a3b8;font-size:8.6px;">' + (h.exclusive ? 'Evento' : 'Altar') + '</span>')) +
+              : (h.unlocked ? '<span style="color:#86efac;font-size:8.8px;font-weight:800;">MÁX</span>' : lockAction)) +
           '</div>' +
         '</div>';
       }).join('');
@@ -1197,6 +1243,12 @@
 
       const rb = card.querySelector('#ts-hg-open-rec-cr');
       if (rb) rb.onclick = openRecruitModal;
+      card.querySelectorAll('[data-hg-open-rec]').forEach((b) => {
+        b.onclick = openRecruitModal;
+      });
+      card.querySelectorAll('[data-hg-open-packs]').forEach((b) => {
+        b.onclick = openPacksTab;
+      });
       card.querySelectorAll('[data-hg-up]').forEach((b) => {
         b.onclick = () => upgradeHeroStar(b.getAttribute('data-hg-up'));
       });

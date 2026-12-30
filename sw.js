@@ -1,5 +1,5 @@
-const CACHE_NAME = 'trono-de-sangue-v16';
-const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './speedups.js', './world-rpg-systems.js', './daily-missions.js', './addictive-trio.js', './heroes-gacha.js', './online-client.js', './manifest.json'];
+const CACHE_NAME = 'trono-de-sangue-v17';
+const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './speedups.js', './world-rpg-systems.js', './daily-missions.js', './addictive-trio.js', './heroes-gacha.js', './player-profile.js', './online-client.js', './ui-hud-layout.js', './manifest.json'];
 const OPTIONAL = [
   './assets/world/sprites-aceleradores.png',
   './assets/world/1798574600033.png',

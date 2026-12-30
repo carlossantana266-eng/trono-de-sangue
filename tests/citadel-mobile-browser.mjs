@@ -116,9 +116,21 @@ try {
     return {expanded:document.querySelector('#ts-cqd-toggle')?.getAttribute('aria-expanded'),panelVisible:panel && getComputedStyle(panel).opacity==='1',direction:row && getComputedStyle(row).flexDirection,overflowX:row && getComputedStyle(row).overflowX,actions:[...row.querySelectorAll('button')].map(b=>b.id||b.textContent.trim())};
   });
   log.push('DOCK_EXPANDED: '+JSON.stringify(dockLayout));
-  const expandedDockBounds=await page.evaluate(()=>({rowBottom:document.querySelector('#ts-cqd-row').getBoundingClientRect().bottom,navTop:document.querySelector('.hud-bottom').getBoundingClientRect().top}));
+  const expandedDockBounds=await page.evaluate(()=>{
+    const box=e=>{const b=e.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}};
+    const row=box(document.querySelector('#ts-cqd-row')),toggle=box(document.querySelector('#ts-cqd-toggle')),nav=box(document.querySelector('.hud-bottom'));
+    const actions=[...document.querySelectorAll('#ts-cqd-row button')].map(box);
+    const queue=box(document.querySelector('#tab-citadel .build-progress-card'));
+    const ready=box(document.querySelector('#tab-citadel #progress-time'));
+    const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+    return {row,toggle,nav,actions,queue,ready,rowBottom:row.bottom,navTop:nav.top,actionOverlapsToggle:actions.some(a=>overlaps(a,toggle)),rowOverlapsToggle:overlaps(row,toggle),rowOverlapsQueue:overlaps(row,queue),dockOverlapsReady:overlaps(box(document.querySelector('#ts-citadel-quickdock')),ready)};
+  });
   log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedDockBounds));
   assert(expandedDockBounds.rowBottom<=expandedDockBounds.navTop,'expanded quick dock row must remain above bottom navigation');
+  assert.equal(expandedDockBounds.rowOverlapsToggle,false,'scrollable action row must not pass underneath the fixed toggle');
+  assert.equal(expandedDockBounds.actionOverlapsToggle,false,'scrollable buttons must not overlap the toggle');
+  assert.equal(expandedDockBounds.rowOverlapsQueue,false,'expanded shortcut row must not overlap the construction queue');
+  assert.equal(expandedDockBounds.dockOverlapsReady,false,'dock must not cover the Pronto status');
   const flowBounds=await page.evaluate(()=>{const r=e=>{const b=e.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}};const dock=document.querySelector('#ts-citadel-quickdock'),queue=document.querySelector('#tab-citadel .build-progress-card');const a=r(dock),b=queue?r(queue):null;return {dock:a,queue:b,overlap:!!(b&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top)}});
   log.push('DOCK_QUEUE_FLOW_BOUNDS: '+JSON.stringify(flowBounds));
   assert.equal(flowBounds.overlap,false,'quick dock must not overlap the construction queue card');

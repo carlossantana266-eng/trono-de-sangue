@@ -622,6 +622,8 @@ body.ts-tab-world #ts-bottom-dock {
 
 
 /* ===== Atalhos compactos recolhíveis da Cidadela ===== */
+#ts-citadel-quickdock { display: none; }
+body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !important; }
 #ts-citadel-quickdock {
   position: fixed;
   left: 0;

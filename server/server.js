@@ -261,6 +261,73 @@ async function verifyRoninTxOnChain(txHash, order) {
   return { ok: true, confirming: false, confirmations };
 }
 
+// Incremental automatic Ronin payment discovery (native RON transfers only).
+async function scanRoninOrderForPayment(ord) {
+  const refId = String(ord.referenceId || '');
+  const now = Date.now();
+  const cooldownUntil = roninAutoCooldown.get(refId) || 0;
+  if (now < cooldownUntil) return { scanned: false, cooldown: true, nextCheckAt: cooldownUntil };
+  roninAutoCooldown.set(refId, now + RONIN_AUTO_COOLDOWN_MS);
+  if (roninAutoCooldown.size > 1000) {
+    for (const [key, until] of roninAutoCooldown) if (until < now) roninAutoCooldown.delete(key);
+  }
+
+  if (String(ord.provider || '').toLowerCase() !== 'ronin' || String(ord.channel || '').toLowerCase() !== 'web') {
+    return { scanned: false, webOnly: true };
+  }
+  const status = String(ord.status || '').toUpperCase();
+  if (status === 'PAID') return { scanned: false, paid: true };
+  if (!['PENDING', 'CONFIRMING'].includes(status)) return { scanned: false, terminal: true };
+  if (Number(ord.expiresAt || 0) + 60000 < now) {
+    await store.updateRoninOrder(refId, { status: 'EXPIRED' });
+    return { scanned: false, expired: true };
+  }
+
+  const latestRaw = await roninRpcCall('eth_blockNumber', []);
+  const latest = parseWeiBigInt(latestRaw);
+  if (latest === null) throw new Error('eth_blockNumber inválido');
+  let start = ord.lastScannedBlock != null ? BigInt(ord.lastScannedBlock) + 1n : (ord.createdBlock != null && Number(ord.createdBlock) > 0 ? BigInt(ord.createdBlock) : (latest > 20n ? latest - 20n : 0n));
+  if (start > latest) return { scanned: false, scanPending: false, latestBlock: latest.toString(), lastScannedBlock: ord.lastScannedBlock };
+  const end = start + BigInt(RONIN_AUTO_SCAN_MAX_BLOCKS - 1) > latest ? latest : start + BigInt(RONIN_AUTO_SCAN_MAX_BLOCKS - 1);
+  const deadline = Date.now() + RONIN_AUTO_SCAN_TIMEOUT_MS;
+  const expectedFrom = String(ord.walletAddress || '').toLowerCase();
+  const expectedTo = String(ord.treasuryAddress || RONIN_TREASURY_ADDRESS).toLowerCase();
+  const expectedWei = parseWeiBigInt(ord.expectedWei);
+  let scannedTo = start - 1n;
+
+  for (let blockNo = start; blockNo <= end; blockNo++) {
+    if (Date.now() >= deadline) break;
+    const block = await roninRpcCall('eth_getBlockByNumber', ['0x' + blockNo.toString(16), true]);
+    scannedTo = blockNo;
+    const txs = block && Array.isArray(block.transactions) ? block.transactions : [];
+    for (const tx of txs) {
+      if (!tx || typeof tx !== 'object' || !tx.hash) continue;
+      if (String(tx.from || '').toLowerCase() !== expectedFrom || String(tx.to || '').toLowerCase() !== expectedTo) continue;
+      const value = parseWeiBigInt(tx.value);
+      if (value === null || expectedWei === null || value < expectedWei) continue;
+      const txHash = String(tx.hash).toLowerCase();
+      const reused = await store.findRoninOrderByTxHash(txHash);
+      if (reused && reused.referenceId !== refId) continue;
+      const check = await verifyRoninTxOnChain(txHash, ord);
+      if (!check.ok) continue;
+      if (check.confirming) {
+        await store.updateRoninOrder(refId, { status: 'CONFIRMING', tx_hash: txHash, confirmations: Number(check.confirmations || 0), last_scanned_block: scannedTo.toString() });
+        return { scanned: true, found: true, confirming: true, txHash, confirmations: Number(check.confirmations || 0), lastScannedBlock: scannedTo.toString(), latestBlock: latest.toString(), scanPending: scannedTo < latest };
+      }
+      const item = RONIN_PRICE_MAP[ord.packageId] || { gold: 0, vip: false };
+      const done = await store.completeOrder(refId, item.gold, !!item.vip);
+      if (done.status !== 'ok' && done.status !== 'duplicate') {
+        return { scanned: true, found: true, creditError: done.status, txHash, lastScannedBlock: scannedTo.toString(), latestBlock: latest.toString(), scanPending: scannedTo < latest };
+      }
+      await store.updateRoninOrder(refId, { status: 'PAID', tx_hash: txHash, confirmations: Number(check.confirmations || RONIN_MIN_CONFIRMATIONS), paid_at: Date.now(), last_scanned_block: scannedTo.toString() });
+      return { scanned: true, found: true, paid: true, alreadyPaid: done.status === 'duplicate', txHash, confirmations: Number(check.confirmations || RONIN_MIN_CONFIRMATIONS), lastScannedBlock: scannedTo.toString(), latestBlock: latest.toString(), scanPending: scannedTo < latest };
+    }
+  }
+
+  if (scannedTo >= start) await store.updateRoninOrder(refId, { last_scanned_block: scannedTo.toString() });
+  return { scanned: scannedTo >= start, found: false, lastScannedBlock: scannedTo >= start ? scannedTo.toString() : (ord.lastScannedBlock == null ? null : String(ord.lastScannedBlock)), latestBlock: latest.toString(), scanPending: scannedTo < latest };
+}
+
 const OAUTH_PROVIDERS = {
   google: {
     label: 'Google',

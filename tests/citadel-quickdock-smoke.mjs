@@ -42,6 +42,9 @@ assert.match(game, /function cloneDefaultState\(\)[\s\S]*?JSON\.parse\(JSON\.str
 assert.ok(game.includes('...cloneDefaultState(),'));
 assert.match(game, /Math\.max\(38, Math\.round\(fx\.h \* 0\.105\)\)/);
 assert.match(game, /Rota curta no corredor central livre/);
+assert.match(game, /function drawCitadelGuard2D/);
+assert.match(game, /guards:\\s*\\[/);
+assert.match(game, /TDS_CITADEL_PATROL_DEBUG/);
 assert.match(game, /if \(document\.hidden\)/);
 assert.match(game, /prefers-reduced-motion/);
 assert.match(game, /p\.dir = dx >= 0 \? 1 : -1/);

@@ -76,7 +76,6 @@ try {
   await page.reload({waitUntil:'load'});
   await page.waitForTimeout(2600);
   fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
-  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-t0s-390x844.png'),fullPage:false});
 
   const values = await page.evaluate(() => ({
     resources:['food','wood','stone','iron','gold'].map(k=>document.querySelector('#res-'+k)?.textContent),
@@ -223,16 +222,38 @@ try {
   await page.waitForTimeout(100);
   const patrolSnapshots = [];
   patrolSnapshots.push({t:0, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
+  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-t0s-390x844.png'),fullPage:false});
+  const patrolVisualAudit = async snapshot => page.evaluate(snapshot => {
+    const map = document.querySelector('#citadel-map').getBoundingClientRect();
+    const blockers = [...document.querySelectorAll('#citadel-map .map-pin, #ts-cs-layer button, #floating-layer .float-pill')]
+      .filter(el => { const r=el.getBoundingClientRect(), s=getComputedStyle(el); return s.display!=='none' && s.visibility!=='hidden' && Number(s.opacity)>0 && r.width>0 && r.height>0; })
+      .map(el => { const r=el.getBoundingClientRect(); return {name:el.id || el.getAttribute('data-building') || el.textContent.trim(),left:r.left,right:r.right,top:r.top,bottom:r.bottom}; });
+    const actors=[{name:'hero',...snapshot.hero,height:snapshot.spriteHeightCssPx},...snapshot.guards.map((g,i)=>({name:'guard-'+(i+1),...g,height:g.spriteHeightCssPx}))];
+    const audit=actors.map(actor=>{
+      const cx=map.left+(actor.x/100)*map.width, baseY=map.top+(actor.y/100)*map.height, halfW=actor.height*0.55;
+      const rect={left:cx-halfW,right:cx+halfW,top:baseY-actor.height,bottom:baseY+2};
+      const overlaps=blockers.filter(b=>rect.left<b.right && rect.right>b.left && rect.top<b.bottom && rect.bottom>b.top).map(b=>b.name);
+      return {name:actor.name,x:actor.x,y:actor.y,rect,insideMap:rect.left>=map.left+1 && rect.right<=map.right-1 && rect.top>=map.top+1 && rect.bottom<=map.bottom-1,overlaps};
+    });
+    return {map:{left:map.left,top:map.top,width:map.width,height:map.height},actors:audit};
+  },snapshot);
+  const patrolAudits=[await patrolVisualAudit(patrolSnapshots[0])];
   await page.waitForTimeout(2000);
   patrolSnapshots.push({t:2, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
+  patrolAudits.push(await patrolVisualAudit(patrolSnapshots[1]));
   await page.waitForTimeout(2000);
   const patrolAt4 = await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG());
   patrolSnapshots.push({t:4, ...patrolAt4});
+  patrolAudits.push(await patrolVisualAudit(patrolSnapshots[2]));
   await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-t4s-390x844.png'),fullPage:false});
   log.push('PATROL_PIXEL_DIMENSIONS: '+JSON.stringify({map:{width:patrolAt4.map.width,height:patrolAt4.map.height},hero:{height:patrolAt4.spriteHeightCssPx},guards:patrolAt4.guards.map(g=>({height:g.spriteHeightCssPx,x:g.x,y:g.y}))}));
   await page.waitForTimeout(2000);
   patrolSnapshots.push({t:6, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
+  patrolAudits.push(await patrolVisualAudit(patrolSnapshots[3]));
   log.push('PATROL_COORDINATES_390x844_NO_PREFERENCE: '+JSON.stringify(patrolSnapshots));
+  log.push('PATROL_VISUAL_AUDIT_NO_HIDDEN_OR_OFFMAP: '+JSON.stringify(patrolAudits));
+  assert(patrolSnapshots.every(s=>s.guards.every(g=>g.surface==='dirt-road')),'every configured Citadel guard must patrol a dry road');
+  assert(patrolAudits.every(a=>a.actors.every(actor=>actor.insideMap && actor.overlaps.length===0)),'hero and every guard must remain inside the map and clear of visible pins, seals and resource bubbles');
   assert.deepEqual(patrolSnapshots.map(s=>s.t),[0,2,4,6]);
   assert(patrolSnapshots.every(s=>!s.reducedMotion),'patrol sampling must use reducedMotion=no-preference');
   assert(new Set(patrolSnapshots.map(s=>s.hero.x+','+s.hero.y)).size>1,'hero 2D patrol must move over 0-4s');
@@ -277,7 +298,20 @@ try {
     await page.locator('#sheet-close').click();
     await page.waitForTimeout(80);
   }
-  const hospitalAnchor = await page.locator('[data-cs-anchor="hospital"]').evaluate(el=>({left:el.style.left,top:el.style.top}));
+  const hospitalGeometry = await page.evaluate(() => {
+    const map=document.querySelector('#citadel-map').getBoundingClientRect();
+    const button=document.querySelector('[data-cs-anchor="hospital"] button');
+    const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};};
+    const overlaps=(a,b)=>!!(a&&b&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top);
+    const h=rect(button), mineBubble=[...document.querySelectorAll('#floating-layer .float-pill')].find(el=>el.textContent.includes('+69'));
+    const anchor=document.querySelector('[data-cs-anchor="hospital"]');
+    return {anchor:{left:anchor.style.left,top:anchor.style.top},button:h,insideMap:!!(h&&h.left>=map.left+4&&h.right<=map.right-6&&h.top>=map.top&&h.bottom<=map.bottom),rightClearance:h?map.right-h.right:null,bubbleFound:!!mineBubble,overlaps:{mine:overlaps(h,rect(document.querySelector('#citadel-map .map-pin[data-building="mina"]))),minePlus69:overlaps(h,rect(mineBubble)),quarry:overlaps(h,rect(document.querySelector('#citadel-map .map-pin[data-building="pedreira"]))),science:overlaps(h,rect(document.querySelector('#ts-cs-layer [data-cs-anchor="science"] button)))}};
+  });
+  log.push('HOSPITAL_PIN_GEOMETRY: '+JSON.stringify(hospitalGeometry));
+  assert.deepEqual(hospitalGeometry.anchor,{left:'79%',top:'53.5%'});
+  assert.equal(hospitalGeometry.insideMap,true,'Hospital marker must stay fully inside the right map edge');
+  assert(hospitalGeometry.rightClearance>=6,'Hospital marker must retain visible clearance from the right edge');
+  assert(Object.values(hospitalGeometry.overlaps).every(value=>value===false),'Hospital marker must not overlap Mine, +69, Pedreira or Science');
   await page.locator('#ts-cs-hosp-btn').click();
   await page.waitForTimeout(80);
   const hospitalModal = await page.locator('#ts-cs-overlay').evaluate(el=>getComputedStyle(el).display==='flex');

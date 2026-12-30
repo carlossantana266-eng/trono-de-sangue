@@ -44,7 +44,7 @@
     infantry: { left: 28, top: 52.8 }, // rótulo fixo centrado sobre o Quartel nativo (51%), placa cresce p/ cima
     archers:  { left: 29, top: 15.8 }, // jardim murado livre no topo esquerdo (bem acima de Fazenda e Fortaleza)
     cavalry:  { left: 71, top: 15.8 }, // colina livre no topo direito (bem acima de Pedreira e Fortaleza)
-    hospital: { left: 84, top: 55.5 }, // casinha do lado direito entre Pedreira, Academia e Mina; marcador/click sobre o Hospital
+    hospital: { left: 79, top: 53.5 }, // casinha pequena de telhado vermelho à direita, entre Pedreira, Academia e a estrada da Mina; sem cobrir a bolha de coleta
     science:  { left: 72, top: 44.2 }  // alinhado de forma limpa sobre o pino Academia (72%, 49%)
   };
 

@@ -576,7 +576,7 @@
   window.TDS_CITADEL_PATROL_DEBUG = () => {
     const fx = mapFx.citadel;
     return { map: { width: fx.w, height: fx.h }, spriteHeightCssPx: citadelPatrolSpriteHeight(fx), hero: { x: fx.patrol.x, y: fx.patrol.y, targetX: fx.patrol.targetX, targetY: fx.patrol.targetY },
-      guards: fx.guards.map(({x,y,dir}) => ({x,y,dir,spriteHeightCssPx:citadelPatrolSpriteHeight(fx)})), wagonSlot: fx.wagonSlot, heroSpriteSrc: sheets.aldric && sheets.aldric.img ? sheets.aldric.img.src : null, heroSpriteLoaded: !!(sheets.aldric && sheets.aldric.loaded), reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
+      guards: fx.guards.map(({x,y,dir,heroId,surface}) => ({x,y,dir,heroId,surface,spriteHeightCssPx:citadelPatrolSpriteHeight(fx)})), wagonSlot: fx.wagonSlot, heroSpriteSrc: sheets.aldric && sheets.aldric.img ? sheets.aldric.img.src : null, heroSpriteLoaded: !!(sheets.aldric && sheets.aldric.loaded), reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
   };
   const mapFx = {
     citadel: {
@@ -592,8 +592,8 @@
       patrol: { x: 46, y: 58, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },
       wagonSlot: { enabled: false, sprite: 'assets/world/caravana_dourada.png', route: [{ x: 88, y: 63 }, { x: 86, y: 70 }, { x: 82, y: 78 }, { x: 78, y: 87 }] },
       guards: [
-        { x: 39, y: 56, minX: 35, maxX: 46, dir: 1, speed: 4.2, phase: 0.2, heroId: 'aldric' },
-        { x: 70, y: 88, minX: 65, maxX: 78, dir: -1, speed: 3.7, phase: 1.4, heroId: 'kaelen' }
+        { x: 50, y: 70, minX: 46, maxX: 54, dir: 1, speed: 4.2, phase: 0.2, heroId: 'aldric', surface: 'dirt-road' },
+        { x: 16, y: 74, minX: 12, maxX: 20, dir: -1, speed: 3.7, phase: 1.4, heroId: 'kaelen', surface: 'dirt-road' }
       ]
     },
     world: {

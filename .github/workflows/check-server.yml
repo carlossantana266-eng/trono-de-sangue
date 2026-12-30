@@ -31,6 +31,8 @@ jobs:
       - name: Checar sintaxe e integridade de server/server.js
         run: |
           node --check server/server.js
+          node --check online-client.js
+          npm run test:ronin
           LINE_COUNT=$(wc -l < server/server.js)
           echo "server/server.js possui ${LINE_COUNT} linhas."
           test "$LINE_COUNT" -ge 1000

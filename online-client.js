@@ -50,6 +50,7 @@
     roninNotice: null,
     roninBusy: false,
     roninPollTimer: null,
+    roninCountdownTimer: null,
     oauth: { google: false, discord: false, github: false },
     user: null,
     catalogBrl: FALLBACK_CATALOG_BRL,
@@ -2280,27 +2281,26 @@
   }
 
   function stopRoninPolling() {
-    if (state.roninPollTimer) {
-      clearInterval(state.roninPollTimer);
-      state.roninPollTimer = null;
-    }
+    if (state.roninPollTimer) { clearInterval(state.roninPollTimer); state.roninPollTimer = null; }
+    if (state.roninCountdownTimer) { clearInterval(state.roninCountdownTimer); state.roninCountdownTimer = null; }
   }
 
   function startRoninPolling(refId) {
     stopRoninPolling();
     if (isNativeApp() || !state.token || !refId) return;
     state.roninPollTimer = setInterval(function () {
-      if (isNativeApp() || !state.token || !state.roninOrder || state.roninOrder.refId !== refId) {
-        stopRoninPolling();
-        return;
-      }
-      var st = String(state.roninOrder.status || '').toLowerCase();
-      if (st !== 'confirming') {
-        stopRoninPolling();
-        return;
-      }
+      if (isNativeApp() || !state.token || !state.roninOrder || state.roninOrder.refId !== refId) { stopRoninPolling(); return; }
+      var st = String(state.roninOrder.status || '').toUpperCase();
+      if (st === 'PAID' || st === 'EXPIRED' || st === 'FAILED' || st === 'CANCELLED') { stopRoninPolling(); return; }
       pollRoninStatus(refId, true);
-    }, 5000);
+    }, 10000);
+    state.roninCountdownTimer = setInterval(function () {
+      if (!state.roninOrder || state.roninOrder.refId !== refId || isNativeApp()) { stopRoninPolling(); return; }
+      if (Number(state.roninOrder.expiresAt || 0) + 60000 <= Date.now() && ['PENDING','CONFIRMING'].includes(String(state.roninOrder.status || '').toUpperCase())) {
+        state.roninOrder.status = 'EXPIRED'; stopRoninPolling();
+      }
+      renderRoninShopCard();
+    }, 1000);
   }
 
   function ensureRoninShopMount() {
@@ -2408,12 +2408,14 @@
           chainId: data.chainId || RONIN_DEFAULT_CHAIN_ID,
           chainHex: data.chainHex || RONIN_DEFAULT_CHAIN_HEX,
           explorerTxBase: data.explorerTxBase || RONIN_DEFAULT_EXPLORER_TX,
-          status: 'PENDING',
-          txHash: '',
+          status: data.status || 'PENDING',
+          expiresAt: Number(data.expiresAt || 0),
+          txHash: data.txHash || '',
           confirmations: 0,
           minConfirmations: data.minConfirmations || 2,
           explorerUrl: ''
         };
+        startRoninPolling(state.roninOrder.refId);
         var provider = getRoninProvider();
         if (provider) {
           setRoninNotice('Pedido criado! Confirme a transação na sua carteira Ronin...', 'note');
@@ -2432,10 +2434,10 @@
             }
             return null;
           }).catch(function (txErr) {
-            setRoninNotice('Pedido criado, mas envio na carteira foi cancelado. Você pode enviar manualmente e colar o txHash abaixo. (' + ((txErr && txErr.message) || '') + ')', 'warn');
+            setRoninNotice('Pedido criado, mas o envio pela carteira não foi concluído. A detecção automática continuará; use o fallback manual apenas se necessário. (' + ((txErr && txErr.message) || '') + ')', 'warn');
           });
         }
-        setRoninNotice('Pedido criado! Envie ' + formatWeiToRon(data.expectedWei) + ' para ' + data.treasuryAddress + ' na Saigon L2 e cole o txHash abaixo.', 'ok');
+        setRoninNotice('Pedido criado! Envie exatamente ' + formatWeiToRon(data.expectedWei) + ' para a tesouraria na Saigon L2. O servidor detectará o pagamento automaticamente.', 'ok');
         return null;
       })
       .catch(function (err) {
@@ -2503,6 +2505,8 @@
         if (!state.roninOrder || state.roninOrder.refId !== refId) return false;
         state.roninOrder.confirmations = Number(data.confirmations || 0);
         state.roninOrder.minConfirmations = Number(data.minConfirmations || state.roninOrder.minConfirmations || 2);
+        if (data.expiresAt) state.roninOrder.expiresAt = Number(data.expiresAt);
+        if (data.txHash) state.roninOrder.txHash = String(data.txHash).toLowerCase();
         if (data.explorerUrl) state.roninOrder.explorerUrl = data.explorerUrl;
         if (data.paid === true) {
           stopRoninPolling();
@@ -2514,7 +2518,8 @@
           return true;
         }
         state.roninOrder.status = data.status || state.roninOrder.status;
-        if (!isAuto && data.status === 'confirming') {
+        if (String(data.status || '').toUpperCase() === 'EXPIRED') { stopRoninPolling(); setRoninNotice('Pedido expirado. Crie um novo pedido para efetuar o pagamento.', 'warn'); }
+        else if (!isAuto && String(data.status || '').toLowerCase() === 'confirming') {
           setRoninNotice('Aguardando confirmações (' + state.roninOrder.confirmations + '/' + state.roninOrder.minConfirmations + ').', 'warn');
         }
         renderRoninShopCard();
@@ -2553,20 +2558,21 @@
     if (state.roninOrder) {
       var o = state.roninOrder;
       var expUrl = o.explorerUrl || (o.txHash ? ((o.explorerTxBase || RONIN_DEFAULT_EXPLORER_TX) + o.txHash) : '');
+      var remainingMs = Math.max(0, Number(o.expiresAt || 0) - Date.now());
+      var countdown = o.expiresAt ? (Math.floor(remainingMs / 60000) + 'm ' + Math.floor((remainingMs % 60000) / 1000) + 's') : '—';
+      var terminal = ['PAID','EXPIRED','FAILED','CANCELLED'].includes(String(o.status || '').toUpperCase());
       ordHtml = '<div class="tdso-ronin-order">' +
         '<div class="tdso-ronin-note" style="margin-top:0;"><strong>Pedido:</strong> ' + esc(o.refId) + ' • <strong>Status:</strong> ' + esc(o.status) + '</div>' +
-        '<div class="tdso-ronin-note"><strong>Valor:</strong> ' + esc(formatWeiToRon(o.expectedWei)) + ' (' + esc(String(o.expectedWei)) + ' wei)</div>' +
+        '<div class="tdso-ronin-note"><strong>Valor exato:</strong> ' + esc(formatWeiToRon(o.expectedWei)) + ' RON (' + esc(String(o.expectedWei)) + ' wei)</div>' +
         '<div class="tdso-ronin-note"><strong>Destino:</strong> <span class="tdso-mono">' + esc(o.treasuryAddress) + '</span></div>' +
-        (o.status === 'confirming' ? '<div class="tdso-ronin-warn">Confirmando na Saigon L2: ' + o.confirmations + '/' + o.minConfirmations + ' confirmações...</div>' : '') +
-        (o.status === 'PAID' ? '<div class="tdso-ronin-ok">✅ Pago e creditado!</div>' : '') +
+        '<div class="tdso-ronin-row"><button type="button" id="tdso-ronin-copy-dest" class="tdso-ronin-btn alt">Copiar endereço de destino</button><span class="tdso-ronin-note"><strong>Expira em:</strong> ' + esc(countdown) + '</span></div>' +
+        (String(o.status).toUpperCase() === 'CONFIRMING' ? '<div class="tdso-ronin-warn">Confirmando na Saigon L2: ' + o.confirmations + '/' + o.minConfirmations + ' confirmações...</div>' : '') +
+        (String(o.status).toUpperCase() === 'PAID' ? '<div class="tdso-ronin-ok">✅ Pago e creditado!</div>' : '') +
+        (String(o.status).toUpperCase() === 'EXPIRED' ? '<div class="tdso-ronin-warn">Pedido expirado. Crie outro para continuar.</div>' : '') +
         (expUrl ? '<div class="tdso-ronin-note"><a class="tdso-ronin-link" href="' + esc(expUrl) + '" target="_blank" rel="noopener noreferrer">Ver transação no Saigon Explorer</a></div>' : '') +
-        (o.status !== 'PAID'
-          ? '<input id="tdso-ronin-tx-in" class="tdso-ronin-input" type="text" placeholder="Cole o txHash (0x...)" value="' + esc(o.txHash || '') + '" />' +
-            '<div class="tdso-ronin-row">' +
-              '<button type="button" id="tdso-ronin-verify-btn" class="tdso-ronin-btn blue"' + (state.roninBusy ? ' disabled' : '') + '>Validar txHash</button>' +
-              '<button type="button" id="tdso-ronin-status-btn" class="tdso-ronin-btn alt">Atualizar Status</button>' +
-              '<button type="button" id="tdso-ronin-close-btn" class="tdso-ronin-btn alt">Fechar</button>' +
-            '</div>'
+        (!terminal ? '<div class="tdso-ronin-row"><button type="button" id="tdso-ronin-auto-check-btn" class="tdso-ronin-btn blue"' + (state.roninBusy ? ' disabled' : '') + '>Verificar pagamento automático</button><button type="button" id="tdso-ronin-status-btn" class="tdso-ronin-btn alt">Atualizar Status</button></div>' +
+          '<details style="margin-top:8px;"><summary class="tdso-ronin-note" style="cursor:pointer;">Já enviou e não detectou? Colar txHash manualmente</summary><div style="margin-top:8px;"><input id="tdso-ronin-tx-in" class="tdso-ronin-input" type="text" placeholder="Cole o txHash (0x...)" value="' + esc(o.txHash || '') + '" /><div class="tdso-ronin-row"><button type="button" id="tdso-ronin-verify-btn" class="tdso-ronin-btn alt"' + (state.roninBusy ? ' disabled' : '') + '>Validar txHash manualmente</button></div></div></details>' +
+          '<div class="tdso-ronin-row"><button type="button" id="tdso-ronin-close-btn" class="tdso-ronin-btn alt">Fechar</button></div>'
           : '<div class="tdso-ronin-row"><button type="button" id="tdso-ronin-close-btn" class="tdso-ronin-btn alt">Fechar</button></div>') +
       '</div>';
     }
@@ -2596,6 +2602,14 @@
     mount.querySelectorAll('[data-ronin-buy]').forEach(function (btn) {
       btn.addEventListener('click', function () { startRoninPurchase(btn.getAttribute('data-ronin-buy')); });
     });
+    var copyDestBtn = mount.querySelector('#tdso-ronin-copy-dest');
+    if (copyDestBtn && state.roninOrder) copyDestBtn.addEventListener('click', function () {
+      var destination = String(state.roninOrder.treasuryAddress || '0x1a7642b520461f3e7649871650270d323152b37e');
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(destination).then(function () { setRoninNotice('Endereço da tesouraria copiado.', 'ok'); }).catch(function () { setRoninNotice('Não foi possível copiar automaticamente. Selecione o endereço para copiar.', 'warn'); });
+      else setRoninNotice('Copie o endereço de destino manualmente.', 'warn');
+    });
+    var autoCheckBtn = mount.querySelector('#tdso-ronin-auto-check-btn');
+    if (autoCheckBtn && state.roninOrder) autoCheckBtn.addEventListener('click', function () { pollRoninStatus(state.roninOrder.refId, false); });
     var verBtn = mount.querySelector('#tdso-ronin-verify-btn');
     if (verBtn && state.roninOrder) {
       verBtn.addEventListener('click', function () {

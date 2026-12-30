@@ -68,10 +68,15 @@ const RONIN_MIN_CONFIRMATIONS = (() => {
   return Number.isFinite(n) && n >= 1 ? n : 2;
 })();
 const RONIN_ORDER_TTL_MS = (() => {
-  const n = Math.floor(Number(process.env.RONIN_ORDER_TTL_MS || (30 * 60 * 1000)));
-  return Number.isFinite(n) && n >= 60000 ? n : (30 * 60 * 1000);
+  const n = Math.floor(Number(process.env.RONIN_ORDER_TTL_MS || 900000));
+  return Number.isFinite(n) && n >= 60000 ? n : 900000;
 })();
 const RONIN_EXPLORER_TX_BASE = 'https://saigon-explorer.roninchain.com/tx/';
+const RONIN_ALLOW_PRECREATED_TX = String(process.env.RONIN_ALLOW_PRECREATED_TX || '').trim().toLowerCase() === 'true';
+const RONIN_AUTO_SCAN_MAX_BLOCKS = 50;
+const RONIN_AUTO_SCAN_TIMEOUT_MS = 8000;
+const RONIN_AUTO_COOLDOWN_MS = 5000;
+const roninAutoCooldown = new Map();
 
 function isValidEvmAddress(addr) {
   return /^0x[a-fA-F0-9]{40}$/.test(String(addr || '').trim());
@@ -136,7 +141,7 @@ function getRoninPublicConfig() {
 }
 
 let roninRpcSeq = 1;
-async function roninRpcCall(method, params) {
+async function roninRpcCall(method, params, timeoutMs) {
   if (!RONIN_RPC_URL) {
     throw new Error('RONIN_RPC_URL não configurado.');
   }
@@ -148,7 +153,8 @@ async function roninRpcCall(method, params) {
       id: roninRpcSeq++,
       method,
       params: Array.isArray(params) ? params : []
-    })
+    }),
+    signal: AbortSignal.timeout(Math.max(10, Math.min(Number(timeoutMs) || RONIN_AUTO_SCAN_TIMEOUT_MS, RONIN_AUTO_SCAN_TIMEOUT_MS)))
   });
   if (!resp.ok) {
     throw new Error('RPC Ronin respondeu HTTP ' + resp.status);
@@ -160,9 +166,11 @@ async function roninRpcCall(method, params) {
   return data ? data.result : null;
 }
 
-async function verifyRoninTxOnChain(txHash, order) {
+async function verifyRoninTxOnChain(txHash, order, timeoutMs) {
   const cleanHash = String(txHash || '').trim().toLowerCase();
-  const chainIdHex = await roninRpcCall('eth_chainId', []);
+  const rpcDeadline = Date.now() + (Number(timeoutMs) > 0 ? Number(timeoutMs) : RONIN_AUTO_SCAN_TIMEOUT_MS);
+  const rpc = (method, params) => roninRpcCall(method, params, Math.max(10, rpcDeadline - Date.now()));
+  const chainIdHex = await rpc('eth_chainId', []);
   const chainIdBig = parseWeiBigInt(chainIdHex);
   if (chainIdBig === null || chainIdBig !== BigInt(RONIN_CHAIN_ID)) {
     return {
@@ -173,7 +181,7 @@ async function verifyRoninTxOnChain(txHash, order) {
     };
   }
 
-  const tx = await roninRpcCall('eth_getTransactionByHash', [cleanHash]);
+  const tx = await rpc('eth_getTransactionByHash', [cleanHash]);
   if (!tx) {
     return {
       ok: false,
@@ -183,8 +191,9 @@ async function verifyRoninTxOnChain(txHash, order) {
     };
   }
 
+  const expectedTreasury = String(order.treasuryAddress || RONIN_TREASURY_ADDRESS).trim().toLowerCase();
   const txTo = String(tx.to || '').trim().toLowerCase();
-  if (txTo !== RONIN_TREASURY_ADDRESS) {
+  if (txTo !== expectedTreasury) {
     return {
       ok: false,
       httpStatus: 400,
@@ -215,7 +224,7 @@ async function verifyRoninTxOnChain(txHash, order) {
     };
   }
 
-  const receipt = await roninRpcCall('eth_getTransactionReceipt', [cleanHash]);
+  const receipt = await rpc('eth_getTransactionReceipt', [cleanHash]);
   if (!receipt || !receipt.blockNumber) {
     return { ok: true, confirming: true, confirmations: 0 };
   }
@@ -230,9 +239,20 @@ async function verifyRoninTxOnChain(txHash, order) {
     };
   }
 
-  const latestHex = await roninRpcCall('eth_blockNumber', []);
-  const latestBlock = parseWeiBigInt(latestHex);
   const receiptBlock = parseWeiBigInt(receipt.blockNumber);
+  const minedBlock = receiptBlock === null ? null : await rpc('eth_getBlockByNumber', ['0x' + receiptBlock.toString(16), false]);
+  const blockTimestamp = parseWeiBigInt(minedBlock && minedBlock.timestamp);
+  const createdAt = Number(order.createdAt || 0);
+  const expiresAt = Number(order.expiresAt || 0);
+  if (blockTimestamp === null || !createdAt || !expiresAt) {
+    return { ok: false, httpStatus: 400, code: 'TX_TIME_UNAVAILABLE', error: 'Não foi possível validar o horário do bloco da transação.' };
+  }
+  const minedAtMs = Number(blockTimestamp) * 1000;
+  if ((!RONIN_ALLOW_PRECREATED_TX && minedAtMs < createdAt - 30000) || minedAtMs > expiresAt + 60000) {
+    return { ok: false, httpStatus: 400, code: 'TX_OUTSIDE_ORDER_WINDOW', error: 'A transação foi minerada fora da janela de tempo permitida para este pedido.' };
+  }
+  const latestHex = await rpc('eth_blockNumber', []);
+  const latestBlock = parseWeiBigInt(latestHex);
   if (latestBlock === null || receiptBlock === null || latestBlock < receiptBlock) {
     return { ok: true, confirming: true, confirmations: 0 };
   }
@@ -242,6 +262,76 @@ async function verifyRoninTxOnChain(txHash, order) {
   }
 
   return { ok: true, confirming: false, confirmations };
+}
+
+// Incremental automatic Ronin payment discovery (native RON transfers only).
+async function scanRoninOrderForPayment(ord) {
+  const refId = String(ord.referenceId || '');
+  const now = Date.now();
+  const cooldownUntil = roninAutoCooldown.get(refId) || 0;
+  if (now < cooldownUntil) return { scanned: false, cooldown: true, nextCheckAt: cooldownUntil };
+  roninAutoCooldown.set(refId, now + RONIN_AUTO_COOLDOWN_MS);
+  if (roninAutoCooldown.size > 1000) {
+    for (const [key, until] of roninAutoCooldown) if (until < now) roninAutoCooldown.delete(key);
+  }
+
+  if (String(ord.provider || '').toLowerCase() !== 'ronin' || String(ord.channel || '').toLowerCase() !== 'web') {
+    return { scanned: false, webOnly: true };
+  }
+  const status = String(ord.status || '').toUpperCase();
+  if (status === 'PAID') return { scanned: false, paid: true };
+  if (!['PENDING', 'CONFIRMING'].includes(status)) return { scanned: false, terminal: true };
+  if (Number(ord.expiresAt || 0) + 60000 < now) {
+    await store.updateRoninOrder(refId, { status: 'EXPIRED' });
+    return { scanned: false, expired: true };
+  }
+
+  const deadline = Date.now() + RONIN_AUTO_SCAN_TIMEOUT_MS;
+  const latestRaw = await roninRpcCall('eth_blockNumber', [], Math.max(10, deadline - Date.now()));
+  const latest = parseWeiBigInt(latestRaw);
+  if (latest === null) throw new Error('eth_blockNumber inválido');
+  let start = ord.lastScannedBlock != null ? BigInt(ord.lastScannedBlock) + 1n : (ord.createdBlock != null && Number(ord.createdBlock) > 0 ? BigInt(ord.createdBlock) : (latest > 20n ? latest - 20n : 0n));
+  if (start > latest) return { scanned: false, scanPending: false, latestBlock: latest.toString(), lastScannedBlock: ord.lastScannedBlock };
+  const end = start + BigInt(RONIN_AUTO_SCAN_MAX_BLOCKS - 1) > latest ? latest : start + BigInt(RONIN_AUTO_SCAN_MAX_BLOCKS - 1);
+  const expectedFrom = String(ord.walletAddress || '').toLowerCase();
+  const expectedTo = String(ord.treasuryAddress || RONIN_TREASURY_ADDRESS).toLowerCase();
+  const expectedWei = parseWeiBigInt(ord.expectedWei);
+  let scannedTo = start - 1n;
+
+  for (let blockNo = start; blockNo <= end; blockNo++) {
+    if (Date.now() >= deadline) break;
+    const block = await roninRpcCall('eth_getBlockByNumber', ['0x' + blockNo.toString(16), true], Math.max(10, deadline - Date.now()));
+    const txs = block && Array.isArray(block.transactions) ? block.transactions : [];
+    let interrupted = false;
+    for (const tx of txs) {
+      if (Date.now() >= deadline) { interrupted = true; break; }
+      if (!tx || typeof tx !== 'object' || !tx.hash) continue;
+      if (String(tx.from || '').toLowerCase() !== expectedFrom || String(tx.to || '').toLowerCase() !== expectedTo) continue;
+      const value = parseWeiBigInt(tx.value);
+      if (value === null || expectedWei === null || value < expectedWei) continue;
+      const txHash = String(tx.hash).toLowerCase();
+      const reused = await store.findRoninOrderByTxHash(txHash);
+      if (reused && reused.referenceId !== refId) continue;
+      const check = await verifyRoninTxOnChain(txHash, ord, Math.max(10, deadline - Date.now()));
+      if (!check.ok) continue;
+      if (check.confirming) {
+        await store.updateRoninOrder(refId, { status: 'CONFIRMING', tx_hash: txHash, confirmations: Number(check.confirmations || 0), last_scanned_block: scannedTo.toString() });
+        return { scanned: true, found: true, confirming: true, txHash, confirmations: Number(check.confirmations || 0), lastScannedBlock: scannedTo.toString(), latestBlock: latest.toString(), scanPending: scannedTo < latest };
+      }
+      const item = RONIN_PRICE_MAP[ord.packageId] || { gold: 0, vip: false };
+      const done = await store.completeOrder(refId, item.gold, !!item.vip);
+      if (done.status !== 'ok' && done.status !== 'duplicate') {
+        return { scanned: true, found: true, creditError: done.status, txHash, lastScannedBlock: scannedTo.toString(), latestBlock: latest.toString(), scanPending: scannedTo < latest };
+      }
+      await store.updateRoninOrder(refId, { status: 'PAID', tx_hash: txHash, confirmations: Number(check.confirmations || RONIN_MIN_CONFIRMATIONS), paid_at: Date.now(), last_scanned_block: scannedTo.toString() });
+      return { scanned: true, found: true, paid: true, alreadyPaid: done.status === 'duplicate', txHash, confirmations: Number(check.confirmations || RONIN_MIN_CONFIRMATIONS), lastScannedBlock: blockNo.toString(), latestBlock: latest.toString(), scanPending: blockNo < latest };
+    }
+    if (interrupted) break; // deadline reached mid-block; leave cursor before it to avoid skipping txs
+    scannedTo = blockNo;
+  }
+
+  if (scannedTo >= start) await store.updateRoninOrder(refId, { last_scanned_block: scannedTo.toString() });
+  return { scanned: scannedTo >= start, found: false, lastScannedBlock: scannedTo >= start ? scannedTo.toString() : (ord.lastScannedBlock == null ? null : String(ord.lastScannedBlock)), latestBlock: latest.toString(), scanPending: scannedTo < latest };
 }
 
 const OAUTH_PROVIDERS = {
@@ -1741,7 +1831,28 @@ const store = {
   },
 
   // ---------- Pedidos Ronin Saigon Testnet L2 (chain_id=202601) ----------
-  async createRoninOrder({ refId, username, packageId, chainId, walletAddress, expectedWei, expiresAt }) {
+  async findActiveRoninOrder({ username, walletAddress, packageId, now }) {
+    const u = String(username || '').trim().toLowerCase();
+    const w = String(walletAddress || '').trim().toLowerCase();
+    const p = String(packageId || '').trim();
+    const ts = Number(now || Date.now());
+    if (!USE_SUPABASE) {
+      const db = readLocalDb();
+      for (const refId of Object.keys(db.orders || {})) {
+        const ord = db.orders[refId];
+        if (ord && String(ord.provider || '').toLowerCase() === 'ronin' && String(ord.username || '').toLowerCase() === u && String(ord.walletAddress || '').toLowerCase() === w && String(ord.packageId || '') === p && ['PENDING', 'CONFIRMING'].includes(String(ord.status || '').toUpperCase()) && Number(ord.expiresAt || 0) >= ts) {
+          return { referenceId: refId, username: ord.username, packageId: ord.packageId, status: ord.status, provider: ord.provider, channel: ord.channel || 'web', chainId: Number(ord.chainId || RONIN_CHAIN_ID), walletAddress: w, expectedWei: String(ord.expectedWei || '0'), txHash: String(ord.txHash || '').toLowerCase(), confirmations: Number(ord.confirmations || 0), expiresAt: Number(ord.expiresAt || 0), createdAt: Number(ord.createdAt || 0), treasuryAddress: String(ord.treasuryAddress || RONIN_TREASURY_ADDRESS).toLowerCase(), createdBlock: Number(ord.createdBlock || 0), lastScannedBlock: ord.lastScannedBlock == null ? null : Number(ord.lastScannedBlock), paidAt: ord.paidAt || null };
+        }
+      }
+      return null;
+    }
+    const rows = await supabaseRequest('/rest/v1/tds_orders?select=reference_id,username,package_id,status,provider,channel,chain_id,wallet_address,expected_wei,tx_hash,confirmations,expires_at,paid_at,created_at,treasury_address,created_block,last_scanned_block&username=eq.' + encodeURIComponent(u) + '&wallet_address=eq.' + encodeURIComponent(w) + '&package_id=eq.' + encodeURIComponent(p) + '&provider=eq.ronin&channel=eq.web&status=in.(PENDING,CONFIRMING)&expires_at=gte.' + ts + '&order=created_at.desc&limit=1');
+    if (!Array.isArray(rows) || !rows[0]) return null;
+    const r = rows[0];
+    return { referenceId:r.reference_id, username:r.username, packageId:r.package_id, status:r.status, provider:r.provider, channel:r.channel, chainId:Number(r.chain_id||RONIN_CHAIN_ID), walletAddress:String(r.wallet_address||'').toLowerCase(), expectedWei:String(r.expected_wei||'0'), txHash:String(r.tx_hash||'').toLowerCase(), confirmations:Number(r.confirmations||0), expiresAt:Number(r.expires_at||0), createdAt:Number(r.created_at||0), treasuryAddress:String(r.treasury_address||RONIN_TREASURY_ADDRESS).toLowerCase(), createdBlock:r.created_block==null?null:Number(r.created_block), lastScannedBlock:r.last_scanned_block==null?null:Number(r.last_scanned_block), paidAt:r.paid_at?Number(r.paid_at):null };
+  },
+
+  async createRoninOrder({ refId, username, packageId, chainId, walletAddress, expectedWei, expiresAt, treasuryAddress, createdBlock }) {
     const now = Date.now();
     const row = {
       reference_id: refId,
@@ -1756,6 +1867,9 @@ const store = {
       tx_hash: null,
       confirmations: 0,
       expires_at: Number(expiresAt),
+      treasury_address: String(treasuryAddress || RONIN_TREASURY_ADDRESS).toLowerCase(),
+      created_block: createdBlock == null ? null : Number(createdBlock),
+      last_scanned_block: null,
       created_at: now
     };
     if (!USE_SUPABASE) {
@@ -1772,32 +1886,36 @@ const store = {
         txHash: '',
         confirmations: 0,
         expiresAt: row.expires_at,
+        treasuryAddress: row.treasury_address,
+        createdBlock: row.created_block,
+        lastScannedBlock: null,
         paidAt: null,
         createdAt: now
       };
       writeLocalDb(db);
       return db.orders[refId];
     }
-    await supabaseRequest('/rest/v1/tds_orders', {
+    const rpcResult = await supabaseRequest('/rest/v1/rpc/tds_create_ronin_order', {
       method: 'POST',
-      headers: { Prefer: 'return=minimal' },
-      body: row
+      body: {
+        p_reference_id: refId, p_username: username, p_package_id: packageId,
+        p_chain_id: Number(chainId), p_wallet_address: row.wallet_address,
+        p_expected_wei: row.expected_wei, p_expires_at: row.expires_at, p_created_at: now,
+        p_treasury_address: row.treasury_address, p_created_block: row.created_block
+      }
     });
+    const r = rpcResult && typeof rpcResult === 'object' ? rpcResult : row;
     return {
-      referenceId: refId,
-      username,
-      packageId,
-      status: 'PENDING',
-      provider: 'ronin',
-      channel: 'web',
-      chainId: row.chain_id,
-      walletAddress: row.wallet_address,
-      expectedWei: row.expected_wei,
-      txHash: '',
-      confirmations: 0,
-      expiresAt: row.expires_at,
-      paidAt: null,
-      createdAt: now
+      referenceId: r.reference_id || refId, username: r.username || username, packageId: r.package_id || packageId,
+      status: r.status || 'PENDING', provider: r.provider || 'ronin', channel: r.channel || 'web',
+      chainId: Number(r.chain_id || chainId), walletAddress: String(r.wallet_address || row.wallet_address).toLowerCase(),
+      expectedWei: String(r.expected_wei || row.expected_wei), txHash: String(r.tx_hash || '').toLowerCase(),
+      confirmations: Number(r.confirmations || 0), expiresAt: Number(r.expires_at || row.expires_at),
+      treasuryAddress: String(r.treasury_address || row.treasury_address).toLowerCase(),
+      createdBlock: r.created_block == null ? row.created_block : Number(r.created_block),
+      lastScannedBlock: r.last_scanned_block == null ? null : Number(r.last_scanned_block),
+      paidAt: r.paid_at ? Number(r.paid_at) : null, createdAt: Number(r.created_at || now),
+      reused: !!r.reused
     };
   },
 
@@ -1819,11 +1937,15 @@ const store = {
         txHash: String(ord.txHash || '').toLowerCase(),
         confirmations: Number(ord.confirmations || 0),
         expiresAt: Number(ord.expiresAt || 0),
+        createdAt: Number(ord.createdAt || 0),
+        treasuryAddress: String(ord.treasuryAddress || RONIN_TREASURY_ADDRESS).toLowerCase(),
+        createdBlock: ord.createdBlock == null ? null : Number(ord.createdBlock),
+        lastScannedBlock: ord.lastScannedBlock == null ? null : Number(ord.lastScannedBlock),
         paidAt: ord.paidAt ? Number(ord.paidAt) : null
       };
     }
     const rows = await supabaseRequest(
-      '/rest/v1/tds_orders?select=reference_id,username,package_id,status,provider,channel,chain_id,wallet_address,expected_wei,tx_hash,confirmations,expires_at,paid_at&reference_id=eq.' + encodeURIComponent(refId) + '&limit=1'
+      '/rest/v1/tds_orders?select=reference_id,username,package_id,status,provider,channel,chain_id,wallet_address,expected_wei,tx_hash,confirmations,expires_at,paid_at,created_at,treasury_address,created_block,last_scanned_block&reference_id=eq.' + encodeURIComponent(refId) + '&limit=1'
     );
     if (!Array.isArray(rows) || !rows[0]) return null;
     const r = rows[0];
@@ -1840,6 +1962,10 @@ const store = {
       txHash: String(r.tx_hash || '').toLowerCase(),
       confirmations: Number(r.confirmations || 0),
       expiresAt: Number(r.expires_at || 0),
+      createdAt: Number(r.created_at || 0),
+      treasuryAddress: String(r.treasury_address || RONIN_TREASURY_ADDRESS).toLowerCase(),
+      createdBlock: r.created_block == null ? null : Number(r.created_block),
+      lastScannedBlock: r.last_scanned_block == null ? null : Number(r.last_scanned_block),
       paidAt: r.paid_at ? Number(r.paid_at) : null
     };
   },
@@ -1876,6 +2002,9 @@ const store = {
       if (patch.tx_hash !== undefined) ord.txHash = patch.tx_hash ? String(patch.tx_hash).toLowerCase() : '';
       if (patch.confirmations !== undefined) ord.confirmations = Number(patch.confirmations || 0);
       if (patch.paid_at !== undefined) ord.paidAt = patch.paid_at ? Number(patch.paid_at) : null;
+      if (patch.treasury_address !== undefined) ord.treasuryAddress = String(patch.treasury_address || '').toLowerCase();
+      if (patch.created_block !== undefined) ord.createdBlock = patch.created_block == null ? null : Number(patch.created_block);
+      if (patch.last_scanned_block !== undefined) ord.lastScannedBlock = patch.last_scanned_block == null ? null : Number(patch.last_scanned_block);
       writeLocalDb(db);
       return;
     }
@@ -1884,6 +2013,9 @@ const store = {
     if (patch.tx_hash !== undefined) body.tx_hash = patch.tx_hash ? String(patch.tx_hash).toLowerCase() : null;
     if (patch.confirmations !== undefined) body.confirmations = Number(patch.confirmations || 0);
     if (patch.paid_at !== undefined) body.paid_at = patch.paid_at ? Number(patch.paid_at) : null;
+    if (patch.treasury_address !== undefined) body.treasury_address = String(patch.treasury_address || '').toLowerCase();
+    if (patch.created_block !== undefined) body.created_block = patch.created_block == null ? null : Number(patch.created_block);
+    if (patch.last_scanned_block !== undefined) body.last_scanned_block = patch.last_scanned_block == null ? null : Number(patch.last_scanned_block);
     await supabaseRequest(
       '/rest/v1/tds_orders?reference_id=eq.' + encodeURIComponent(refId),
       {
@@ -2306,7 +2438,7 @@ const server = http.createServer(async (req, res) => {
         pagbankReady: !!(PAGBANK_TOKEN && PAGBANK_WEBHOOK_SECRET),
         pagbankMode: PAGBANK_BASE_URL.includes('sandbox') ? 'sandbox' : 'production',
         ronin: getRoninPublicConfig(),
-        build: 'v5.3-ronin-l2',
+        build: 'v5.4-ronin-l2-auto',
         features: {
           profiles: true,
           friends: true,
@@ -3409,37 +3541,40 @@ const server = http.createServer(async (req, res) => {
       const user = await store.getUser(authUser);
       if (!user) return sendJson(res, 404, { error: 'Conta não encontrada.' });
 
+      const now = Date.now();
+      const active = await store.findActiveRoninOrder({ username: authUser, walletAddress, packageId: itemId, now });
+      if (active) {
+        return sendJson(res, 200, {
+          ok: true, reused: true, reference_id: active.referenceId, refId: active.referenceId,
+          provider: 'ronin', channel: 'web', itemId, label: item.label, gold: item.gold, vip: !!item.vip,
+          chainId: active.chainId || RONIN_CHAIN_ID, chainHex: RONIN_CHAIN_HEX,
+          treasuryAddress: active.treasuryAddress || RONIN_TREASURY_ADDRESS, walletAddress,
+          expectedWei: active.expectedWei || item.priceWei, txHash: active.txHash || '',
+          confirmations: active.confirmations || 0, minConfirmations: RONIN_MIN_CONFIRMATIONS,
+          expiresAt: active.expiresAt, status: active.status || 'PENDING', explorerTxBase: RONIN_EXPLORER_TX_BASE
+        });
+      }
+      let createdBlock = null;
+      try {
+        const blockHex = await roninRpcCall('eth_blockNumber', []);
+        const parsedBlock = parseWeiBigInt(blockHex);
+        if (parsedBlock !== null && parsedBlock <= BigInt(Number.MAX_SAFE_INTEGER)) createdBlock = Number(parsedBlock);
+      } catch (_) { /* fallback seguro: scanner usa janela curta desde latest */ }
       const refId = 'RON-' + Date.now() + '-' + crypto.randomBytes(4).toString('hex');
       const expiresAt = Date.now() + RONIN_ORDER_TTL_MS;
       const ord = await store.createRoninOrder({
-        refId,
-        username: authUser,
-        packageId: itemId,
-        chainId: RONIN_CHAIN_ID,
-        walletAddress,
-        expectedWei: item.priceWei,
-        expiresAt
+        refId, username: authUser, packageId: itemId, chainId: RONIN_CHAIN_ID,
+        walletAddress, expectedWei: item.priceWei, expiresAt,
+        treasuryAddress: RONIN_TREASURY_ADDRESS, createdBlock
       });
 
       return sendJson(res, 200, {
-        ok: true,
-        reference_id: refId,
-        refId,
-        provider: 'ronin',
-        channel: 'web',
-        itemId,
-        label: item.label,
-        gold: item.gold,
-        vip: !!item.vip,
-        chainId: RONIN_CHAIN_ID,
-        chainHex: RONIN_CHAIN_HEX,
-        treasuryAddress: RONIN_TREASURY_ADDRESS,
-        walletAddress,
-        expectedWei: item.priceWei,
-        minConfirmations: RONIN_MIN_CONFIRMATIONS,
-        expiresAt: ord.expiresAt || expiresAt,
-        status: 'PENDING',
-        explorerTxBase: RONIN_EXPLORER_TX_BASE
+        ok: true, reference_id: ord.referenceId || refId, refId: ord.referenceId || refId,
+        provider: 'ronin', channel: 'web', itemId, label: item.label, gold: item.gold, vip: !!item.vip,
+        chainId: RONIN_CHAIN_ID, chainHex: RONIN_CHAIN_HEX,
+        treasuryAddress: RONIN_TREASURY_ADDRESS, walletAddress, expectedWei: item.priceWei,
+        minConfirmations: RONIN_MIN_CONFIRMATIONS, expiresAt: ord.expiresAt || expiresAt,
+        status: ord.status || 'PENDING', explorerTxBase: RONIN_EXPLORER_TX_BASE
       });
     }
 
@@ -3485,9 +3620,9 @@ const server = http.createServer(async (req, res) => {
       }
 
       // Expiração (apenas se ainda não houver tx submetida em confirmação)
-      if (!ord.txHash && ord.expiresAt && Date.now() > Number(ord.expiresAt)) {
+      if (!ord.txHash && ord.expiresAt && Date.now() > Number(ord.expiresAt) + 60000) {
         await store.updateRoninOrder(refId, { status: 'EXPIRED' }).catch(() => {});
-        return sendJson(res, 400, { error: 'Pedido expirado. Crie um novo pedido antes de enviar a transação.', status: 'EXPIRED' });
+        return sendJson(res, 400, { error: 'Pedido expirado após a margem de 60 segundos. Crie um novo pedido antes de enviar a transação.', status: 'EXPIRED' });
       }
 
       // Impede reuso de txHash em outro pedido
@@ -3512,7 +3647,7 @@ const server = http.createServer(async (req, res) => {
 
       if (check.confirming) {
         await store.updateRoninOrder(refId, {
-          status: 'confirming',
+          status: 'CONFIRMING',
           tx_hash: txHash,
           confirmations: check.confirmations
         });
@@ -3579,22 +3714,34 @@ const server = http.createServer(async (req, res) => {
       let currentConfs = Number(ord.confirmations || 0);
       let paid = String(currentStatus).toUpperCase() === 'PAID';
 
-      // Revalida automaticamente caso esteja aguardando confirmações
-      if (!paid && ord.txHash && String(currentStatus).toLowerCase() === 'confirming' && PAYMENTS_RONIN_ENABLED && isRoninReady()) {
+      let scanPending = false;
+      let autoScan = null;
+      if (!paid && ['PENDING', 'CONFIRMING'].includes(String(currentStatus).toUpperCase()) && String(ord.channel || '').toLowerCase() === 'web' && PAYMENTS_RONIN_ENABLED && isRoninReady()) {
+        try {
+          autoScan = await scanRoninOrderForPayment(ord);
+          scanPending = !!autoScan.scanPending;
+          if (autoScan.paid) {
+            currentStatus = 'PAID'; paid = true;
+            currentConfs = Number(autoScan.confirmations || RONIN_MIN_CONFIRMATIONS);
+          } else if (autoScan.confirming) {
+            currentStatus = 'CONFIRMING';
+            currentConfs = Number(autoScan.confirmations || 0);
+          } else if (autoScan.expired) currentStatus = 'EXPIRED';
+        } catch (_) { /* status remains available despite public RPC errors */ }
+      }
+      // Existing hash-based confirmation fallback is preserved for orders with submitted txHash.
+      if (!paid && ord.txHash && String(currentStatus).toUpperCase() === 'CONFIRMING' && PAYMENTS_RONIN_ENABLED && isRoninReady()) {
         try {
           const check = await verifyRoninTxOnChain(ord.txHash, ord);
           if (check.ok) {
-            currentConfs = check.confirmations;
-            if (check.confirming) {
-              await store.updateRoninOrder(refId, { confirmations: currentConfs }).catch(() => {});
-            } else {
+            currentConfs = Number(check.confirmations || 0);
+            if (!check.confirming) {
               const done = await store.completeOrder(refId, item.gold, !!item.vip);
               if (done.status === 'ok' || done.status === 'duplicate') {
-                currentStatus = 'PAID';
-                paid = true;
+                currentStatus = 'PAID'; paid = true;
                 await store.updateRoninOrder(refId, { status: 'PAID', confirmations: currentConfs, paid_at: Date.now() }).catch(() => {});
               }
-            }
+            } else await store.updateRoninOrder(refId, { confirmations: currentConfs }).catch(() => {});
           }
         } catch (_) {}
       }
@@ -3609,12 +3756,14 @@ const server = http.createServer(async (req, res) => {
         status: currentStatus,
         paid,
         confirming: !paid && String(currentStatus).toLowerCase() === 'confirming',
-        txHash: ord.txHash || '',
+        txHash: (autoScan && autoScan.txHash) || ord.txHash || '',
         confirmations: currentConfs,
         minConfirmations: RONIN_MIN_CONFIRMATIONS,
-        explorerUrl: ord.txHash ? (RONIN_EXPLORER_TX_BASE + ord.txHash) : '',
+        explorerUrl: ((autoScan && autoScan.txHash) || ord.txHash) ? (RONIN_EXPLORER_TX_BASE + ((autoScan && autoScan.txHash) || ord.txHash)) : '',
         expectedWei: ord.expectedWei || item.priceWei,
-        treasuryAddress: RONIN_TREASURY_ADDRESS,
+        treasuryAddress: ord.treasuryAddress || RONIN_TREASURY_ADDRESS,
+        scanPending,
+        autoScan: autoScan ? { scanned: !!autoScan.scanned, found: !!autoScan.found, cooldown: !!autoScan.cooldown, nextCheckAt: autoScan.nextCheckAt || null, lastScannedBlock: autoScan.lastScannedBlock || null, latestBlock: autoScan.latestBlock || null } : null,
         package: { itemId: ord.packageId, label: item.label, gold: item.gold, vip: !!item.vip }
       };
       if (paid) {
@@ -3642,6 +3791,9 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, 404, { error: 'Rota não encontrada.' });
   } catch (err) {
+    if (String(err && err.code || '').trim() === '23505' || /duplicate key value violates unique constraint.*tds_orders_tx_hash_unique_idx/i.test(String(err && err.message || ''))) {
+      return sendJson(res, 409, { code: 'TX_HASH_ALREADY_USED', error: 'txHash já utilizado em outro pedido.' });
+    }
     const status = (err && err.status >= 400 && err.status < 600) ? err.status : (err && err.dbError ? 503 : 400);
     return sendJson(res, status, { error: (err && err.message) || 'Erro interno.' });
   }

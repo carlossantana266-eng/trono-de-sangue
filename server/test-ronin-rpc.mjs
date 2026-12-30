@@ -9,6 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_PATH = path.join(__dirname, 'server.js');
 const DB_BACKUP_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DB_BACKUP_DIR, 'db.json');
+const ONLINE_CLIENT_PATH = path.join(__dirname, '..', 'online-client.js');
 
 const TREASURY = '0x1111111111111111111111111111111111111111';
 const BUYER = '0x2222222222222222222222222222222222222222';
@@ -19,22 +20,38 @@ const TX_VALID = '0x' + 'aa'.repeat(32);
 const TX_LOW_VALUE = '0x' + 'bb'.repeat(32);
 const TX_WRONG_TO = '0x' + 'cc'.repeat(32);
 const TX_CONFIRMING = '0x' + 'dd'.repeat(32);
+const TX_WRONG_FROM = '0x' + 'ff'.repeat(32);
+const TX_REVERTED = '0x' + '99'.repeat(32);
+const TX_PRECREATED = '0x' + '88'.repeat(32);
+const TX_AUTO = '0x' + 'ee'.repeat(32);
+const TX_CONCURRENT = '0x' + '77'.repeat(32);
 
 let mockChainHex = '0x31769'; // 202601 (Saigon L2)
 let mockLatestBlockHex = '0x2b6b000'; // ~45,527,040+
+let mockBlockTimestampSeconds = Math.floor(Date.now() / 1000);
 
 const mockTxs = {
   [TX_VALID]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' }, // 0.1 RON
   [TX_LOW_VALUE]: { from: BUYER, to: TREASURY, value: '0x16345785d89ffff' }, // 1 wei short!
   [TX_WRONG_TO]: { from: BUYER, to: OTHER, value: '0x16345785d8a0000' },
-  [TX_CONFIRMING]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' }
+  [TX_CONFIRMING]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' },
+  [TX_WRONG_FROM]: { from: OTHER, to: TREASURY, value: '0x16345785d8a0000' },
+  [TX_REVERTED]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' },
+  [TX_PRECREATED]: { from: OTHER, to: TREASURY, value: '0x16345785d8a0000' },
+  [TX_AUTO]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' },
+  [TX_CONCURRENT]: { from: BUYER, to: TREASURY, value: '0x16345785d8a0000' }
 };
 
 const mockReceipts = {
   [TX_VALID]: { status: '0x1', blockNumber: '0x2b6affe' },      // 3 confs when latest = ...b000
   [TX_LOW_VALUE]: { status: '0x1', blockNumber: '0x2b6affe' },
   [TX_WRONG_TO]: { status: '0x1', blockNumber: '0x2b6affe' },
-  [TX_CONFIRMING]: { status: '0x1', blockNumber: '0x2b6b000' }  // 1 conf (< 2)
+  [TX_CONFIRMING]: { status: '0x1', blockNumber: '0x2b6b000' },
+  [TX_WRONG_FROM]: { status: '0x1', blockNumber: '0x2b6affe' },
+  [TX_REVERTED]: { status: '0x0', blockNumber: '0x2b6affe' },
+  [TX_PRECREATED]: { status: '0x1', blockNumber: '0x2b6affe' },
+  [TX_AUTO]: { status: '0x1', blockNumber: '0x2b6affe' },
+  [TX_CONCURRENT]: { status: '0x1', blockNumber: '0x2b6affe' }
 };
 
 function startMockRpc() {
@@ -49,6 +66,7 @@ function startMockRpc() {
         else if (msg.method === 'eth_blockNumber') result = mockLatestBlockHex;
         else if (msg.method === 'eth_getTransactionByHash') result = mockTxs[String(msg.params?.[0] || '').toLowerCase()] || null;
         else if (msg.method === 'eth_getTransactionReceipt') result = mockReceipts[String(msg.params?.[0] || '').toLowerCase()] || null;
+        else if (msg.method === 'eth_getBlockByNumber') result = { timestamp: '0x' + mockBlockTimestampSeconds.toString(16), transactions: msg.params?.[1] === true ? [mockTxs[TX_AUTO] && Object.assign({ hash: TX_AUTO }, mockTxs[TX_AUTO])] : [] };
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }));
       });
@@ -80,6 +98,12 @@ async function api(baseUrl, method, p, token, body) {
 }
 
 async function main() {
+  const onlineClient = fs.readFileSync(ONLINE_CLIENT_PATH, 'utf8');
+  const roninMountGuard = onlineClient.split('function ensureRoninShopMount() {')[1]?.split('function setRoninNotice')[0] || '';
+  assert.match(roninMountGuard, /if \(isNativeApp\(\)\)/, 'Ronin shop mount must retain native consumption-only guard');
+  assert.match(roninMountGuard, /nunca renderiza botão, carteira, texto ou link de compra externa/i);
+  console.log('PASS: APK Ronin checkout remains strictly web-only');
+
   const hadDb = fs.existsSync(DB_FILE);
   const prevDb = hadDb ? fs.readFileSync(DB_FILE) : null;
   if (hadDb) fs.rmSync(DB_FILE);
@@ -163,6 +187,17 @@ async function main() {
     assert.equal(wrongTo.data.code, 'WRONG_RECIPIENT');
     console.log('PASS: wrong recipient rejected (WRONG_RECIPIENT)');
 
+    // Sender mismatch and reverted receipt are rejected on the server.
+    const wrongFrom = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, { refId: ref1, txHash: TX_WRONG_FROM });
+    assert.equal(wrongFrom.status, 400);
+    assert.equal(wrongFrom.data.code, 'WRONG_SENDER');
+    console.log('PASS: wrong sender rejected (WRONG_SENDER)');
+
+    const reverted = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, { refId: ref1, txHash: TX_REVERTED });
+    assert.equal(reverted.status, 400);
+    assert.equal(reverted.data.code, 'TX_REVERTED');
+    console.log('PASS: receipt status != 1 rejected (TX_REVERTED)');
+
     // 5) Insufficient confirmations -> 'confirming'
     const conf = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
       refId: ref1, txHash: TX_CONFIRMING
@@ -172,6 +207,15 @@ async function main() {
     assert.equal(conf.data.paid, false);
     assert.equal(conf.data.confirmations, 1);
     console.log('PASS: insufficient confirmations returns confirming (1/2)');
+
+    // Repeated create with same username/wallet/package reuses the active confirming order.
+    const confirmingReuse = await api(baseUrl, 'POST', '/api/payments/ronin/create', token, {
+      itemId: 'ron_1000', walletAddress: BUYER, channel: 'web'
+    });
+    assert.equal(confirmingReuse.status, 200);
+    assert.equal(confirmingReuse.data.refId, ref1);
+    assert.equal(confirmingReuse.data.reused, true);
+    console.log('PASS: active confirming order is reused instead of creating a duplicate');
 
     // 6) Valid payment -> PAID and credited ONCE (idempotent)
     const paid1 = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
@@ -201,6 +245,62 @@ async function main() {
     });
     assert.equal(reuse.status, 409);
     console.log('PASS: txHash reuse rejected (409)');
+
+    // Automatic detection: transfer is in the block scan and credits without manual txHash.
+    mockBlockTimestampSeconds = Math.floor(Date.now() / 1000);
+    const autoOrder = await api(baseUrl, 'POST', '/api/payments/ronin/create', token, {
+      itemId: 'ron_1000', walletAddress: BUYER, channel: 'web'
+    });
+    assert.equal(autoOrder.status, 200);
+    const goldBeforeAuto = (await api(baseUrl, 'GET', '/api/state', token)).data.user?.gold ?? paid2.data.user.gold;
+    const simultaneous = await Promise.all([
+      api(baseUrl, 'GET', '/api/payments/ronin/status/' + encodeURIComponent(autoOrder.data.refId), token),
+      api(baseUrl, 'GET', '/api/payments/ronin/status/' + encodeURIComponent(autoOrder.data.refId), token)
+    ]);
+    assert.ok(simultaneous.every(x => x.status === 200), 'parallel automatic checks return HTTP 200');
+    const autoFinal = await api(baseUrl, 'GET', '/api/payments/ronin/status/' + encodeURIComponent(autoOrder.data.refId), token);
+    assert.equal(autoFinal.status, 200);
+    assert.equal(autoFinal.data.paid, true, 'auto status response: ' + JSON.stringify(autoFinal.data) + '; concurrent responses: ' + JSON.stringify(simultaneous.map(x => x.data)));
+    assert.equal(autoFinal.data.txHash, TX_AUTO);
+    assert.equal(autoFinal.data.user.gold, goldBeforeAuto + 1000);
+    console.log('PASS: auto-detected transfer credits once under simultaneous status checks');
+
+    // Two concurrent manual verification requests for the same order/hash must credit once.
+    const concurrentOrder = await api(baseUrl, 'POST', '/api/payments/ronin/create', token, {
+      itemId: 'ron_1000', walletAddress: BUYER, channel: 'web'
+    });
+    assert.equal(concurrentOrder.status, 200);
+    const goldBeforeConcurrent = (await api(baseUrl, 'GET', '/api/state', token)).data.user.gold;
+    const concurrentChecks = await Promise.all([
+      api(baseUrl, 'POST', '/api/payments/ronin/verify', token, { refId: concurrentOrder.data.refId, txHash: TX_CONCURRENT }),
+      api(baseUrl, 'POST', '/api/payments/ronin/verify', token, { refId: concurrentOrder.data.refId, txHash: TX_CONCURRENT })
+    ]);
+    assert.ok(concurrentChecks.every(x => x.status === 200 && x.data.paid === true), 'parallel verification should be successful and idempotent');
+    const afterConcurrent = (await api(baseUrl, 'GET', '/api/state', token)).data.user.gold;
+    assert.equal(afterConcurrent, goldBeforeConcurrent + 1000);
+    console.log('PASS: concurrent txHash verifications credit gold exactly once');
+
+    // A transfer mined more than 30 seconds before order creation is rejected.
+    const oldBlockTime = mockBlockTimestampSeconds;
+    mockBlockTimestampSeconds = Math.floor((Date.now() - 60000) / 1000);
+    const earlyOrder = await api(baseUrl, 'POST', '/api/payments/ronin/create', token, {
+      itemId: 'ron_1000', walletAddress: OTHER, channel: 'web'
+    });
+    assert.equal(earlyOrder.status, 200);
+    const precreated = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
+      refId: earlyOrder.data.refId, txHash: TX_PRECREATED
+    });
+    assert.equal(precreated.status, 400);
+    assert.equal(precreated.data.code, 'TX_OUTSIDE_ORDER_WINDOW');
+    mockBlockTimestampSeconds = oldBlockTime;
+    console.log('PASS: transaction mined before created_at - 30s rejected');
+
+    // Case-insensitive hash replay guard.
+    const upperReuse = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
+      refId: earlyOrder.data.refId, txHash: TX_VALID.toUpperCase()
+    });
+    assert.equal(upperReuse.status, 409);
+    console.log('PASS: txHash replay rejected case-insensitively (409)');
 
     // Status endpoint check
     const st = await api(baseUrl, 'GET', `/api/payments/ronin/status/${ref1}`, token);

@@ -2505,6 +2505,8 @@
         if (!state.roninOrder || state.roninOrder.refId !== refId) return false;
         state.roninOrder.confirmations = Number(data.confirmations || 0);
         state.roninOrder.minConfirmations = Number(data.minConfirmations || state.roninOrder.minConfirmations || 2);
+        if (data.expiresAt) state.roninOrder.expiresAt = Number(data.expiresAt);
+        if (data.txHash) state.roninOrder.txHash = String(data.txHash).toLowerCase();
         if (data.explorerUrl) state.roninOrder.explorerUrl = data.explorerUrl;
         if (data.paid === true) {
           stopRoninPolling();
@@ -2516,7 +2518,8 @@
           return true;
         }
         state.roninOrder.status = data.status || state.roninOrder.status;
-        if (!isAuto && data.status === 'confirming') {
+        if (String(data.status || '').toUpperCase() === 'EXPIRED') { stopRoninPolling(); setRoninNotice('Pedido expirado. Crie um novo pedido para efetuar o pagamento.', 'warn'); }
+        else if (!isAuto && String(data.status || '').toLowerCase() === 'confirming') {
           setRoninNotice('Aguardando confirmações (' + state.roninOrder.confirmations + '/' + state.roninOrder.minConfirmations + ').', 'warn');
         }
         renderRoninShopCard();

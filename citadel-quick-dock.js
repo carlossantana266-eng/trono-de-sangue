@@ -56,8 +56,9 @@
         '<span class="ts-cqd-chevron" aria-hidden="true">⌃</span><span>Atalhos</span><span class="ts-cqd-badge" id="ts-cqd-badge" aria-label="Pendências" hidden></span>' +
       '</button>';
     const citadel = document.getElementById('tab-citadel');
-    const queueCard = citadel && citadel.querySelector('.build-progress-card');
-    if (citadel) citadel.insertBefore(dock, queueCard || citadel.firstChild);
+    const dashboard = citadel && citadel.querySelector('.kingdom-dashboard');
+    if (citadel && dashboard && dashboard.parentElement === citadel) citadel.insertBefore(dock, dashboard);
+    else if (citadel) citadel.appendChild(dock);
     else document.body.appendChild(dock);
 
     const toggle = dock.querySelector('#ts-cqd-toggle');

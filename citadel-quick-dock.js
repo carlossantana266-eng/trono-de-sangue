@@ -107,7 +107,7 @@
   }
 
   function collectAllReady() {
-    const ready = Array.from(document.querySelectorAll('#ts-cl-bubbles [data-cl-building] button'));
+    const ready = Array.from(document.querySelectorAll('#ts-cl-bubbles [data-cl-building="fazenda"] button, #ts-cl-bubbles [data-cl-building="pedreira"] button, #ts-cl-bubbles [data-cl-building="serraria"] button, #ts-cl-bubbles [data-cl-building="mina"] button, #ts-cl-bubbles [data-cl-building="moeda"] button'));
     if (!ready.length) {
       toast('Nenhum recurso pronto para colher.');
       return;
@@ -162,7 +162,7 @@
     const badge = document.getElementById('ts-cqd-badge');
     const toggle = document.getElementById('ts-cqd-toggle');
     if (!badge || !toggle) return;
-    const readyResources = document.querySelectorAll('#ts-cl-bubbles [data-cl-building] button').length;
+    const readyResources = document.querySelectorAll('#ts-cl-bubbles [data-cl-building="fazenda"] button, #ts-cl-bubbles [data-cl-building="pedreira"] button, #ts-cl-bubbles [data-cl-building="serraria"] button, #ts-cl-bubbles [data-cl-building="mina"] button, #ts-cl-bubbles [data-cl-building="moeda"] button').length;
     const activeBuild = window.TDS_GAME && typeof window.TDS_GAME.getBuildTask === 'function'
       ? !!window.TDS_GAME.getBuildTask() : false;
     const extrasBadge = document.getElementById('ts-extras-badge');

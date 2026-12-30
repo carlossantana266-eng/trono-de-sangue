@@ -651,6 +651,10 @@ body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !importan
 }
 #ts-citadel-quickdock.is-expanded #ts-cqd-panel {
   max-height: 62px;
+  /* A zero flex basis lets the panel take the remaining dock width; auto basis
+     collapsed to 0px in Chromium because the row's 100% width was cyclic. */
+  flex: 1 1 0;
+  min-width: 0;
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;

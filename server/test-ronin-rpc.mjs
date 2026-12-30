@@ -101,7 +101,7 @@ async function main() {
   const onlineClient = fs.readFileSync(ONLINE_CLIENT_PATH, 'utf8');
   const roninMountGuard = onlineClient.split('function ensureRoninShopMount() {')[1]?.split('function setRoninNotice')[0] || '';
   assert.match(roninMountGuard, /if \(isNativeApp\(\)\)/, 'Ronin shop mount must retain native consumption-only guard');
-  assert.match(roninMountGuard, /never renderiza botão, carteira, texto ou link de compra externa/i);
+  assert.match(roninMountGuard, /nunca renderiza botão, carteira, texto ou link de compra externa/i);
   console.log('PASS: APK Ronin checkout remains strictly web-only');
 
   const hadDb = fs.existsSync(DB_FILE);

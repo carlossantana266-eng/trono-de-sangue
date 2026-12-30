@@ -573,6 +573,11 @@
     ctx.restore();
   }
 
+  window.TDS_CITADEL_PATROL_DEBUG = () => {
+    const fx = mapFx.citadel;
+    return { hero: { x: fx.patrol.x, y: fx.patrol.y, targetX: fx.patrol.targetX, targetY: fx.patrol.targetY },
+      guards: fx.guards.map(({x,y,dir}) => ({x,y,dir})), heroSpriteSrc: sheets.aldric && sheets.aldric.img ? sheets.aldric.img.src : null, heroSpriteLoaded: !!(sheets.aldric && sheets.aldric.loaded), reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
+  };
   const mapFx = {
     citadel: {
       canvasId: 'citadel-fx-canvas',
@@ -584,7 +589,11 @@
         { x: 0.65, y: 0.19, vx: -0.025, wing: 2.1, sc: 0.8 },
         { x: 0.42, y: 0.11, vx: 0.022, wing: 4.0, sc: 0.7 }
       ],
-      patrol: { x: 46, y: 58, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 }
+      patrol: { x: 46, y: 58, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },
+      guards: [
+        { x: 39, y: 56, minX: 37, maxX: 47, dir: 1, speed: 4.2, phase: 0.2 },
+        { x: 61, y: 59, minX: 53, maxX: 63, dir: -1, speed: 3.7, phase: 1.4 }
+      ]
     },
     world: {
       canvasId: 'world-fx-canvas',
@@ -960,6 +969,36 @@
     return { row: cfg.row, frame: entity.frame || 0 };
   }
 
+  function drawCitadelGuard2D(ctx, guard, timeSec, targetH) {
+    const x = (guard.x / 100) * ctx.canvas.clientWidth;
+    const y = (guard.y / 100) * ctx.canvas.clientHeight;
+    const h = targetH;
+    const bob = Math.abs(Math.sin(timeSec * 7 + guard.phase)) * h * 0.045;
+    ctx.save();
+    ctx.translate(x, y - bob);
+    if (guard.dir < 0) ctx.scale(-1, 1);
+    // Pátio: guarda estilizado em escala humana, renderizado no canvas FX (não é parte do bitmap).
+    ctx.globalAlpha = 0.96;
+    ctx.fillStyle = '#111827';
+    ctx.beginPath(); ctx.ellipse(0, 0, h * 0.24, h * 0.065, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-h * 0.13, -h * 0.38, h * 0.10, h * 0.30);
+    ctx.fillRect(h * 0.03, -h * 0.38, h * 0.10, h * 0.30);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(-h * 0.17, -h * 0.70, h * 0.34, h * 0.34);
+    ctx.fillStyle = '#1d4ed8';
+    ctx.beginPath(); ctx.moveTo(-h * 0.18, -h * 0.66); ctx.lineTo(-h * 0.30, -h * 0.20); ctx.lineTo(-h * 0.03, -h * 0.28); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath(); ctx.arc(0, -h * 0.80, h * 0.13, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(-h * 0.12, -h * 0.94, h * 0.24, h * 0.10);
+    ctx.fillStyle = '#b45309';
+    ctx.fillRect(h * 0.16, -h * 0.62, h * 0.045, h * 0.48);
+    ctx.fillStyle = '#e5e7eb';
+    ctx.fillRect(h * 0.14, -h * 0.68, h * 0.08, h * 0.05);
+    ctx.restore();
+  }
+
   function drawHeroEntity(ctx, heroId, animKey, frameIdx, x, y, targetH, dir, timeSec, showAura, auraRgb, labelText, isAttack) {
     drawShadow(ctx, x, y, Math.round(targetH * 0.32), Math.round(targetH * 0.1), 0.42);
     if (showAura) drawAura(ctx, x, y, auraRgb || '255, 200, 60', timeSec, Math.round(targetH * 0.44), Math.round(targetH * 0.14));
@@ -1178,6 +1217,14 @@
             drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(38, Math.round(fx.h * 0.105)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
           }
         }
+        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+          fx.guards.forEach((guard) => {
+            guard.x += guard.dir * guard.speed * dt;
+            if (guard.x <= guard.minX || guard.x >= guard.maxX) guard.dir *= -1;
+            guard.x = Math.max(guard.minX, Math.min(guard.maxX, guard.x));
+          });
+        }
+        fx.guards.forEach((guard) => drawCitadelGuard2D(ctx, guard, timeSec, Math.max(30, Math.round(fx.h * 0.075))));
         drawFxCommon(ctx, fx, fx.w, fx.h);
       }
     }

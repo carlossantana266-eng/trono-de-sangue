@@ -57,9 +57,23 @@
       '</button>';
     const citadel = document.getElementById('tab-citadel');
     const dashboard = citadel && citadel.querySelector('.kingdom-dashboard');
-    if (citadel && dashboard && dashboard.parentElement === citadel) citadel.insertBefore(dock, dashboard);
-    else if (citadel) citadel.appendChild(dock);
-    else document.body.appendChild(dock);
+    if (citadel) {
+      // Insert the dock immediately before the dashboard using the dashboard's actual
+      // parent. Never pass a reference node owned by a different parent to insertBefore.
+      const refNode = dashboard;
+      const parent = refNode && refNode.parentNode;
+      if (parent && refNode.parentNode === parent) {
+        parent.insertBefore(dock, refNode);
+      } else {
+        // Safe fallback: append to the dashboard's live parent when possible so the
+        // dock remains before the queue; otherwise append to the Citadel panel.
+        const liveParent = dashboard && dashboard.parentNode;
+        if (liveParent && dashboard.parentNode === liveParent) liveParent.insertBefore(dock, dashboard);
+        else citadel.appendChild(dock);
+      }
+    } else {
+      document.body.appendChild(dock);
+    }
 
     const toggle = dock.querySelector('#ts-cqd-toggle');
     toggle.addEventListener('click', () => setExpanded(!expanded));

@@ -208,6 +208,15 @@ async function main() {
     assert.equal(conf.data.confirmations, 1);
     console.log('PASS: insufficient confirmations returns confirming (1/2)');
 
+    // Repeated create with same username/wallet/package reuses the active confirming order.
+    const confirmingReuse = await api(baseUrl, 'POST', '/api/payments/ronin/create', token, {
+      itemId: 'ron_1000', walletAddress: BUYER, channel: 'web'
+    });
+    assert.equal(confirmingReuse.status, 200);
+    assert.equal(confirmingReuse.data.refId, ref1);
+    assert.equal(confirmingReuse.data.reused, true);
+    console.log('PASS: active confirming order is reused instead of creating a duplicate');
+
     // 6) Valid payment -> PAID and credited ONCE (idempotent)
     const paid1 = await api(baseUrl, 'POST', '/api/payments/ronin/verify', token, {
       refId: ref1, txHash: TX_VALID

@@ -305,7 +305,7 @@ try {
     const overlaps=(a,b)=>!!(a&&b&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top);
     const h=rect(button), mineBubble=[...document.querySelectorAll('#floating-layer .float-pill')].find(el=>el.textContent.includes('+69'));
     const anchor=document.querySelector('[data-cs-anchor="hospital"]');
-    return {anchor:{left:anchor.style.left,top:anchor.style.top},button:h,insideMap:!!(h&&h.left>=map.left+4&&h.right<=map.right-6&&h.top>=map.top&&h.bottom<=map.bottom),rightClearance:h?map.right-h.right:null,bubbleFound:!!mineBubble,overlaps:{mine:overlaps(h,rect(document.querySelector('#citadel-map .map-pin[data-building="mina"]))),minePlus69:overlaps(h,rect(mineBubble)),quarry:overlaps(h,rect(document.querySelector('#citadel-map .map-pin[data-building="pedreira"]))),science:overlaps(h,rect(document.querySelector('#ts-cs-layer [data-cs-anchor="science"] button)))}};
+    return {anchor:{left:anchor.style.left,top:anchor.style.top},button:h,insideMap:!!(h&&h.left>=map.left+4&&h.right<=map.right-6&&h.top>=map.top&&h.bottom<=map.bottom),rightClearance:h?map.right-h.right:null,bubbleFound:!!mineBubble,overlaps:{mine:overlaps(h,rect(document.querySelector('#citadel-map .map-pin[data-building="mina"])))),minePlus69:overlaps(h,rect(mineBubble)),quarry:overlaps(h,rect(document.querySelector('#citadel-map .map-pin[data-building="pedreira"])))),science:overlaps(h,rect(document.querySelector('#ts-cs-layer [data-cs-anchor="science"] button)))}};
   });
   log.push('HOSPITAL_PIN_GEOMETRY: '+JSON.stringify(hospitalGeometry));
   assert.deepEqual(hospitalGeometry.anchor,{left:'79%',top:'53.5%'});

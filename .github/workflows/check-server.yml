@@ -7,6 +7,7 @@ on:
       - 'index.html'
       - 'style.css'
       - 'game.js'
+      - 'extras.js'
       - 'citadel-3d.js'
       - 'ui-hud-layout.js'
       - 'citadel-quick-dock.js'

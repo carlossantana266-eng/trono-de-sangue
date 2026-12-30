@@ -34,6 +34,8 @@ assert.match(css, /#ts-cqd-panel\s*\{[\s\S]*?max-height:\s*0/);
 assert.match(css, /bottom:\s*calc\(var\(--ts-nav-h/);
 assert.match(css, /prefers-reduced-motion:\s*reduce/);
 
+assert.match(game, /function cloneDefaultState\(\)[\s\S]*?JSON\.parse\(JSON\.stringify\(DEFAULT_STATE\)\)/);
+assert.ok(game.includes('...cloneDefaultState(),'));
 assert.match(game, /Math\.max\(38, Math\.round\(fx\.h \* 0\.105\)\)/);
 assert.match(game, /Rota curta no corredor central livre/);
 assert.match(game, /if \(document\.hidden\)/);

@@ -276,6 +276,12 @@
   let selectedBuilding = null;
   let audioCtx = null;
 
+  // Compatibilidade com WebViews/Chromium mobile antigos que ainda não expõem structuredClone.
+  function cloneDefaultState() {
+    if (typeof structuredClone === 'function') return cloneDefaultState();
+    return JSON.parse(JSON.stringify(DEFAULT_STATE));
+  }
+
   function loadState() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);

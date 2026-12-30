@@ -1889,29 +1889,27 @@ const store = {
       writeLocalDb(db);
       return db.orders[refId];
     }
-    await supabaseRequest('/rest/v1/tds_orders', {
+    const rpcResult = await supabaseRequest('/rest/v1/rpc/tds_create_ronin_order', {
       method: 'POST',
-      headers: { Prefer: 'return=minimal' },
-      body: row
+      body: {
+        p_reference_id: refId, p_username: username, p_package_id: packageId,
+        p_chain_id: Number(chainId), p_wallet_address: row.wallet_address,
+        p_expected_wei: row.expected_wei, p_expires_at: row.expires_at, p_created_at: now,
+        p_treasury_address: row.treasury_address, p_created_block: row.created_block
+      }
     });
+    const r = rpcResult && typeof rpcResult === 'object' ? rpcResult : row;
     return {
-      referenceId: refId,
-      username,
-      packageId,
-      status: 'PENDING',
-      provider: 'ronin',
-      channel: 'web',
-      chainId: row.chain_id,
-      walletAddress: row.wallet_address,
-      expectedWei: row.expected_wei,
-      txHash: '',
-      confirmations: 0,
-      expiresAt: row.expires_at,
-      treasuryAddress: row.treasury_address,
-      createdBlock: row.created_block,
-      lastScannedBlock: null,
-      paidAt: null,
-      createdAt: now
+      referenceId: r.reference_id || refId, username: r.username || username, packageId: r.package_id || packageId,
+      status: r.status || 'PENDING', provider: r.provider || 'ronin', channel: r.channel || 'web',
+      chainId: Number(r.chain_id || chainId), walletAddress: String(r.wallet_address || row.wallet_address).toLowerCase(),
+      expectedWei: String(r.expected_wei || row.expected_wei), txHash: String(r.tx_hash || '').toLowerCase(),
+      confirmations: Number(r.confirmations || 0), expiresAt: Number(r.expires_at || row.expires_at),
+      treasuryAddress: String(r.treasury_address || row.treasury_address).toLowerCase(),
+      createdBlock: r.created_block == null ? row.created_block : Number(r.created_block),
+      lastScannedBlock: r.last_scanned_block == null ? null : Number(r.last_scanned_block),
+      paidAt: r.paid_at ? Number(r.paid_at) : null, createdAt: Number(r.created_at || now),
+      reused: !!r.reused
     };
   },
 
@@ -3787,6 +3785,9 @@ const server = http.createServer(async (req, res) => {
 
     return sendJson(res, 404, { error: 'Rota não encontrada.' });
   } catch (err) {
+    if (String(err && err.code || '').trim() === '23505' || /duplicate key value violates unique constraint.*tds_orders_tx_hash_unique_idx/i.test(String(err && err.message || ''))) {
+      return sendJson(res, 409, { code: 'TX_HASH_ALREADY_USED', error: 'txHash já utilizado em outro pedido.' });
+    }
     const status = (err && err.status >= 400 && err.status < 600) ? err.status : (err && err.dbError ? 503 : 400);
     return sendJson(res, status, { error: (err && err.message) || 'Erro interno.' });
   }

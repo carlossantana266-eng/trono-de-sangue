@@ -11,7 +11,7 @@ const dock = fs.readFileSync('citadel-quick-dock.js', 'utf8');
 const sw = fs.readFileSync('sw.js', 'utf8');
 const heroes = fs.readFileSync('heroes-gacha.js', 'utf8');
 
-assert.match(html, /citadel-quick-dock\.js\?v=5/);
+assert.match(html, /citadel-quick-dock\.js\?v=6/);
 assert.match(html, /extras\.js\?v=8/);
 assert.match(html, /style\.css\?v=22/);
 assert.match(html, /game\.js\?v=25/);
@@ -73,7 +73,7 @@ assert.ok(sw.includes("'./citadel-quick-dock.js'"));
 assert.ok(sw.includes("'./citadel-3d.js'"));
 assert.match(sw, /req\.mode === 'navigate' \? caches\.match\('\.\/index\.html'\) : Response\.error\(\)/);
 assert.match(dock, /observer\.observe\(globalDock, \{ childList: true \}\)/);
-assert.match(dock, /insertBefore\(dock, dashboard\)/);
+assert.match(dock, /refNode\.parentNode === parent/);\nassert.match(dock, /parent\.insertBefore\(dock, refNode\)/);\nassert.match(dock, /liveParent\.insertBefore\(dock, dashboard\)/);
 assert.doesNotMatch(heroes, /Simular Entrega \(Demo\)|Modo Teste \/ Demo|Sem cobrança real|Pix \/ Google Play Billing/i);
 assert.doesNotMatch(heroes, /DEMO_MODAL_ID|ts-hg-demo-card/);
 assert.match(heroes, /isNativeConsumptionOnly/);

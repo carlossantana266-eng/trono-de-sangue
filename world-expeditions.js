@@ -623,8 +623,53 @@
     return (typeof t === 'number' && Number.isFinite(t)) ? t : 0;
   }
   function getHeroById(id) {
-    for (let i = 0; i < HEROES.length; i++) if (HEROES[i].id === id) return HEROES[i];
+    if (!id) return null;
+    try {
+      if (window.TDS_HEROES && typeof window.TDS_HEROES.getHeroById === 'function') {
+        const eh = window.TDS_HEROES.getHeroById(id);
+        if (eh) return eh;
+      }
+    } catch (_) {}
+    for (let i = 0; i < HEROES.length; i++) {
+      if (HEROES[i].id === id) {
+        return Object.assign({
+          tier: 'A',
+          stars: 1,
+          unlocked: true,
+          borderColor: HEROES[i].color,
+          lootMult: 0,
+          defMult: 0,
+          bossDmgMult: 0,
+          rallyDmgMult: 0,
+          woundReduce: 0
+        }, HEROES[i]);
+      }
+    }
     return null;
+  }
+
+  function isPlayableHero(h) {
+    return !!(h && (h.unlocked === undefined || h.unlocked));
+  }
+
+  function getAllPlayableHeroes() {
+    try {
+      if (window.TDS_HEROES && typeof window.TDS_HEROES.getUnlockedHeroes === 'function') {
+        const list = window.TDS_HEROES.getUnlockedHeroes();
+        if (Array.isArray(list) && list.length) return list;
+      }
+    } catch (_) {}
+    return HEROES.map((h) => getHeroById(h.id)).filter(Boolean);
+  }
+
+  function sanitizeHeroIds(heroIds) {
+    if (!Array.isArray(heroIds)) return [];
+    const out = [];
+    for (let i = 0; i < heroIds.length && out.length < 2; i++) {
+      const h = getHeroById(heroIds[i]);
+      if (isPlayableHero(h) && out.indexOf(h.id) === -1) out.push(h.id);
+    }
+    return out;
   }
 
   function getEnergyCost(spot) {
@@ -702,7 +747,7 @@
     return Math.max(20, fortLv * 20);
   }
 
-  function applyBattleCasualties(troopsObj, won, ratio, contextLabel) {
+  function applyBattleCasualties(troopsObj, won, ratio, contextLabel, heroIds) {
     if (!window.TDS_CITADEL_SYS || typeof window.TDS_CITADEL_SYS.reportCasualties !== 'function') return null;
     if (!troopsObj || typeof troopsObj !== 'object') return null;
     const inf = safeInt(troopsObj.infantry, 0, 0);
@@ -711,7 +756,16 @@
     const total = inf + arc + cav;
     if (total <= 0) return null;
     const r = Number.isFinite(ratio) ? ratio : (won ? 1.2 : 0.7);
-    const rate = won ? (r >= 1.5 ? 0.06 : 0.14) : (r >= 0.75 ? 0.26 : 0.36);
+    let woundRed = 0;
+    if (Array.isArray(heroIds)) {
+      heroIds.forEach((hid) => {
+        const h = getHeroById(hid);
+        if (h && h.woundReduce > 0) woundRed += h.woundReduce;
+      });
+      woundRed = Math.min(0.45, woundRed);
+    }
+    const baseRate = won ? (r >= 1.5 ? 0.06 : 0.14) : (r >= 0.75 ? 0.26 : 0.36);
+    const rate = baseRate * (1 - woundRed);
     const losses = {
       infantry: inf > 0 ? Math.min(inf, Math.max(won ? 0 : 1, Math.round(inf * rate))) : 0,
       archers:  arc > 0 ? Math.min(arc, Math.round(arc * rate * 0.9)) : 0,
@@ -928,18 +982,21 @@
   }
 
   function getHeroBonusSummary(heroIds) {
-    const out = { infMult: 1, arcMult: 1, cavMult: 1, speedMult: 1, loadMult: 1, names: [] };
+    const out = { infMult: 1, arcMult: 1, cavMult: 1, speedMult: 1, loadMult: 1, lootMult: 1, bossDmgMult: 1, woundReduce: 0, names: [] };
     const seen = Object.create(null);
     const list = Array.isArray(heroIds) ? heroIds : [];
     for (let i = 0; i < Math.min(2, list.length); i++) {
       const h = getHeroById(list[i]);
-      if (!h || seen[h.id]) continue;
+      if (!isPlayableHero(h) || seen[h.id]) continue;
       seen[h.id] = true;
       out.infMult += h.infMult || 0;
       out.arcMult += h.arcMult || 0;
       out.cavMult += h.cavMult || 0;
       out.speedMult += h.speedMult || 0;
       out.loadMult += h.loadMult || 0;
+      out.lootMult += h.lootMult || 0;
+      out.bossDmgMult += h.bossDmgMult || 0;
+      out.woundReduce = Math.min(0.45, out.woundReduce + (h.woundReduce || 0));
       out.names.push(h.name);
     }
     return out;
@@ -954,11 +1011,13 @@
     const hb = getHeroBonusSummary(heroIds);
     const cb = getCitadelBonuses();
     const aff = getRpgAffinity(heroIds, spot);
+    const isBossSpot = !!(spot && (spot.isBoss || (window.TDS_WORLD_RPG && window.TDS_WORLD_RPG.BOSS_DEFS && window.TDS_WORLD_RPG.BOSS_DEFS[spot.id])));
+    const bossHeroMult = isBossSpot ? (hb.bossDmgMult || 1) : 1;
     const infPow = inf * 14 * hb.infMult * (cb.infAtkMult || 1);
     const arcPow = arc * 22 * hb.arcMult * (cb.arcAtkMult || 1);
     const cavPow = cav * 36 * hb.cavMult * (cb.cavAtkMult || 1);
     const tierBonus = getCitadelTierPowerBonus({ infantry: inf, archers: arc, cavalry: cav });
-    const power = count > 0 ? Math.round((infPow + arcPow + cavPow + tierBonus) * techMult * (aff.atkMult || 1)) : 0;
+    const power = count > 0 ? Math.round((infPow + arcPow + cavPow + tierBonus) * techMult * (aff.atkMult || 1) * bossHeroMult) : 0;
     const dr = getTrioDragon();
     const rv = (spot && spot.kind === 'resource') ? getTrioRichVein(spot.id) : null;
     const stInfo = (spot && spot.kind === 'resource') ? getTrioStreak() : null;
@@ -974,7 +1033,7 @@
     } else {
       travelMs = spot ? routeTravelMs(spot.id, speedMult) : routeTravelMs('res_wood', speedMult);
     }
-    const liveLootMult = getLiveOpsMult('saque_dobro') * (cb.gatherBonusMult || 1) * (aff.lootMult || 1);
+    const liveLootMult = getLiveOpsMult('saque_dobro') * (cb.gatherBonusMult || 1) * (aff.lootMult || 1) * (hb.lootMult || 1);
     const gatherYield = spot && spot.kind === 'resource'
       ? (count > 0 ? Math.round(Math.min(getSpotStock(spot), Math.max(20, carryCap)) * liveLootMult * richVeinMult * streakPreviewMult) : 0)
       : 0;
@@ -1324,12 +1383,18 @@
     const free = getFreeTroopsByType();
     const cb = getCitadelBonuses();
     const dr = getTrioDragon();
+    let heroDefMult = 1;
+    try {
+      if (window.TDS_HEROES && typeof window.TDS_HEROES.getDefenseHeroBonus === 'function') {
+        heroDefMult = Number(window.TDS_HEROES.getDefenseHeroBonus().mult) || 1;
+      }
+    } catch (_) {}
     const raw =
       free.infantry * 14 * (cb.infAtkMult || 1) +
       free.archers  * 22 * (cb.arcAtkMult || 1) +
       free.cavalry  * 36 * (cb.cavAtkMult || 1) +
       getCitadelTierPowerBonus(free);
-    const wallBonus = (1 + getWallLevel() * 0.12) * (cb.wallDefMult || 1) * (dr.defMult || 1);
+    const wallBonus = (1 + getWallLevel() * 0.12) * (cb.wallDefMult || 1) * (dr.defMult || 1) * heroDefMult;
     return Math.max(0, Math.round(raw * getKingTechMult() * wallBonus));
   }
 
@@ -1518,7 +1583,7 @@
       const cc = Math.min(free.cavalry, left);
       chosen = { infantry: ci, archers: ca, cavalry: cc };
     }
-    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const cleanHeroes = sanitizeHeroIds(heroIds);
     const stats = computeMarchStats(chosen, cleanHeroes, spot);
     if (stats.count <= 0) { showToast('Selecione ao menos 1 tropa para marchar!', 'err'); return false; }
 
@@ -1589,14 +1654,14 @@
     } else {
       chosen = { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
     }
-    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const cleanHeroes = sanitizeHeroIds(heroIds);
     const stats = computeMarchStats(chosen, cleanHeroes, spot);
     if (stats.count <= 0 || stats.power <= 0) { showToast('Selecione ao menos 1 tropa antes de marchar!', 'err'); return false; }
 
     const lv = getSpotLevel(spot);
     const enemyPow = Math.round(spot.power * (1 + (lv - spot.level) * 0.14));
     const aff = stats.affinity || {};
-    const mult = getLiveOpsMult('saque_dobro') * (aff.lootMult || 1);
+    const mult = getLiveOpsMult('saque_dobro') * (aff.lootMult || 1) * (stats.heroBonus.lootMult || 1);
     const loadBonus = 1 + (stats.heroBonus.loadMult - 1) * 0.5;
     const combatSeed = (now % 999983) + nextSeq * 131;
     const ratio = stats.power / Math.max(1, enemyPow);
@@ -1643,12 +1708,12 @@
       archers: clamp(safeInt(troopsObj.archers, 0, 0), 0, free.archers),
       cavalry: clamp(safeInt(troopsObj.cavalry, 0, 0), 0, free.cavalry)
     } : { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
-    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const cleanHeroes = sanitizeHeroIds(heroIds);
     const stats = computeMarchStats(chosen, cleanHeroes, spot);
     if (stats.count <= 0 || stats.power <= 0) { showToast('Selecione ao menos 1 tropa!', 'err'); return false; }
 
     const aff = stats.affinity || {};
-    const mult = getLiveOpsMult('saque_dobro') * (aff.lootMult || 1);
+    const mult = getLiveOpsMult('saque_dobro') * (aff.lootMult || 1) * (stats.heroBonus.lootMult || 1);
     const combatSeed = (now % 999983) + nextSeq * 197;
     const ratio = stats.power / Math.max(1, cv.power);
     const won = ratio >= 0.96 || (ratio >= 0.72 && ((combatSeed % 1000) / 1000) < Math.min(0.92, ratio * 0.88));
@@ -1707,7 +1772,7 @@
     } else {
       chosen = { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
     }
-    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const cleanHeroes = sanitizeHeroIds(heroIds);
     const spot = getSpotById(inv.sourceSpotId) || SPOTS[0];
     const stats = computeMarchStats(chosen, cleanHeroes, spot);
     if (stats.count <= 0 || stats.power <= 0) { showToast('Selecione ao menos 1 tropa!', 'err'); return; }
@@ -1776,14 +1841,14 @@
       chosen = { infantry: Math.min(2, free.infantry), archers: Math.min(1, free.archers), cavalry: 0 };
       if (chosen.infantry + chosen.archers <= 0) chosen = { infantry: free.infantry, archers: free.archers, cavalry: free.cavalry };
     }
-    const cleanHeroes = Array.isArray(heroIds) ? heroIds.filter((id) => !!getHeroById(id)).slice(0, 2) : [];
+    const cleanHeroes = sanitizeHeroIds(heroIds);
     const stats = computeMarchStats(chosen, cleanHeroes, bot);
     if (stats.count <= 0) { showToast('Selecione ao menos 1 tropa para enviar reforço!', 'err'); return false; }
 
     const aff = stats.affinity || {};
     const travelMs = Math.max(2400, Math.round(stats.travelMs * 0.85));
     const helpMs = 2000;
-    const rewardGold = Math.round((bot.helpGold || 50) * getLiveOpsMult('saque_dobro') * (aff.lootMult || 1));
+    const rewardGold = Math.round((bot.helpGold || 50) * getLiveOpsMult('saque_dobro') * (aff.lootMult || 1) * (stats.heroBonus.lootMult || 1));
 
     state.energy = Math.max(0, state.energy - energyCost);
     state.energyUpdatedAt = state.energy >= ENERGY_MAX ? now : (state.energyUpdatedAt || now);
@@ -1979,7 +2044,7 @@
     const y = (isInt || isCav) ? info.y : (spot ? spot.y : CASTLE_POS.y);
     const rt = combatRuntime[m.id];
     const ratio = (m.playerPower || 0) / Math.max(1, m.enemyPower || 1);
-    const casRep = applyBattleCasualties(m.troops, !!m.won, ratio, isCav ? 'Caravana Dourada' : (isInt ? ('Interceptação: ' + m.spotName) : (spot ? spot.name : 'Combate')));
+    const casRep = applyBattleCasualties(m.troops, !!m.won, ratio, isCav ? 'Caravana Dourada' : (isInt ? ('Interceptação: ' + m.spotName) : (spot ? spot.name : 'Combate')), m.heroes);
     if (casRep && casRep.losses) m.losses = casRep.losses;
     const casMsg = casRep && casRep.totalLost > 0
       ? (' • ' + casRep.totalWounded + ' feridos ao Hospital' + (casRep.totalOverflow > 0 ? (' (' + casRep.totalOverflow + ' perdidos sem leito!)') : ''))
@@ -2230,7 +2295,13 @@
                 const addA = Math.min(free.archers - safeTroops.archers, left);
                 safeTroops.archers += addA; left -= addA;
               }
-              casRep = applyBattleCasualties(safeTroops, false, Math.max(0.75, ratio), 'Retaliação: ' + ret.clanName);
+              let retDefHeroes = null;
+              try {
+                if (window.TDS_HEROES && typeof window.TDS_HEROES.getUnlockedHeroes === 'function') {
+                  retDefHeroes = window.TDS_HEROES.getUnlockedHeroes().filter((h) => h.woundReduce > 0).map((h) => h.id);
+                }
+              } catch (_) {}
+              casRep = applyBattleCasualties(safeTroops, false, Math.max(0.75, ratio), 'Retaliação: ' + ret.clanName, retDefHeroes);
             }
             // Desconta fração moderada de recursos pendentes (ou até 5% do save básico se vazio)
             let lostPending = 0;
@@ -4251,7 +4322,8 @@
 
   function shortHeroName(ho) {
     if (!ho || !ho.name) return '';
-    return String(ho.name).replace(/^(Sir|Lady|Lorde|Lord|Bar[ãa]o|Duque|General)\s+/i, '').trim() || ho.name;
+    if (ho.short) return String(ho.short);
+    return String(ho.name).replace(/^(Sir|Lady|Lorde|Lord|Bar[ãa]o|Duque|General|Imperador|Dama|Mestre|Valk[íi]ria|Or[áa]culo|Ser)\s+/i, '').trim() || ho.name;
   }
 
   function fitBadgeText(c, txt, maxW) {
@@ -4266,8 +4338,9 @@
 
   function drawHeroMarchBadge(c, x, y, spec, walking) {
     const heroes = (spec.heroObjs && spec.heroObjs.length) ? spec.heroObjs : [];
-    const primaryCol = heroes[0] ? heroes[0].color : '#facc15';
-    const secondaryCol = heroes[1] ? heroes[1].color : null;
+    const primaryCol = heroes[0] ? (heroes[0].borderColor || heroes[0].color) : '#facc15';
+    const secondaryCol = heroes[1] ? (heroes[1].borderColor || heroes[1].color) : null;
+    const isPrism = !!(heroes[0] && heroes[0].tier === 'SSS+');
     const shortNames = heroes.length >= 2
       ? (shortHeroName(heroes[0]) + ' & ' + shortHeroName(heroes[1]))
       : (heroes[0] ? shortHeroName(heroes[0]) : 'Marcha');
@@ -4307,13 +4380,19 @@
     const ph = lines.length > 1 ? 29 : 26;
     const left = -pw * 0.5;
 
-    // Pílula escura compacta com borda fina na cor do(s) herói(s)
+    // Pílula escura compacta com borda fina na cor do tier do(s) herói(s)
     c.fillStyle = 'rgba(9,14,26,0.92)';
-    if (secondaryCol && typeof c.createLinearGradient === 'function') {
+    if ((secondaryCol || isPrism) && typeof c.createLinearGradient === 'function') {
       const g = c.createLinearGradient(left, 0, left + pw, 0);
-      g.addColorStop(0, primaryCol);
-      g.addColorStop(0.55, secondaryCol);
-      g.addColorStop(1, primaryCol);
+      if (isPrism) {
+        g.addColorStop(0, '#fb7185');
+        g.addColorStop(0.5, '#fde047');
+        g.addColorStop(1, '#38bdf8');
+      } else {
+        g.addColorStop(0, primaryCol);
+        g.addColorStop(0.55, secondaryCol);
+        g.addColorStop(1, primaryCol);
+      }
       c.strokeStyle = g;
     } else {
       c.strokeStyle = primaryCol;
@@ -4323,12 +4402,14 @@
     c.fill();
     c.stroke();
 
-    // Retratos circulares compactos (~22px) com mesmo fundo escuro neutro e borda fina colorida
+    // Retratos circulares compactos (~22px) com mesmo fundo escuro neutro e borda fina na cor do tier
     const innerR = r - 0.75;
     for (let i = 0; i < avatarCount; i++) {
       const ho = heroes[i] || null;
-      const col = ho ? ho.color : primaryCol;
-      const portrait = ho ? marchSprites.portraits[ho.id] : null;
+      const col = ho ? (ho.borderColor || ho.color) : primaryCol;
+      const portrait = ho
+        ? (marchSprites.portraits[ho.id] || (window.TDS_HEROES && typeof window.TDS_HEROES.getHeroCanvasImage === 'function' ? window.TDS_HEROES.getHeroCanvasImage(ho.id) : null))
+        : null;
       const px = left + padL + r + i * (r * 2 + gapAv);
       c.save();
       c.beginPath();
@@ -4342,7 +4423,7 @@
         c.font = '11px system-ui, sans-serif';
         c.textAlign = 'center';
         c.textBaseline = 'middle';
-        c.fillText(ho ? ho.icon : '⚔️', px, 0.5);
+        c.fillText(ho ? (ho.mono || ho.icon) : '⚔️', px, 0.5);
       }
       c.restore();
       c.strokeStyle = col;
@@ -4458,8 +4539,8 @@
 
       if (sl.kind === 'hero') {
         const hObj = sl.heroObj || spec.heroObj;
-        const auraCol = hObj ? hObj.color : '#facc15';
-        // Halo/anel oval suave no chão na cor oficial do herói para destacar sobre estrada, grama e ponte
+        const auraCol = hObj ? (hObj.borderColor || hObj.color) : '#facc15';
+        // Halo/anel oval suave no chão na cor oficial do herói/tier para destacar sobre estrada, grama e ponte
         glow(c, sx, sy + 11, 26, auraCol + '48', auraCol + '00');
         c.save();
         c.strokeStyle = auraCol;
@@ -4474,9 +4555,22 @@
         if (hImg) {
           drawSpriteFitted(c, hImg, sx, sy + 13 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt, hitF });
         } else {
-          circ(c, sx, sy - 16 + bob, 14, auraCol, '#0f172a', 1.8);
-          c.font = '15px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
-          c.fillText(hObj ? hObj.icon : '👑', sx, sy - 15 + bob);
+          const svgCrest = (window.TDS_HEROES && typeof window.TDS_HEROES.getHeroCanvasImage === 'function')
+            ? window.TDS_HEROES.getHeroCanvasImage(sl.heroId)
+            : null;
+          c.save();
+          c.translate(sx, sy - 16 + bob);
+          if (info.dir < 0) c.scale(-1, 1);
+          if (svgCrest) {
+            const sz = Math.max(26, Math.round(sl.h * 0.76));
+            c.drawImage(svgCrest, -sz * 0.5, -sz * 0.5, sz, sz);
+          } else {
+            circ(c, 0, 0, 14, auraCol, '#0f172a', 1.8);
+            c.font = '800 11px Georgia, serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+            c.fillStyle = '#fffbeb';
+            c.fillText(hObj ? (hObj.mono || hObj.icon) : '👑', 0, 0.5);
+          }
+          c.restore();
         }
       } else if (sl.kind === 'chariot') {
         const chImg = marchSprites.chariot;
@@ -5258,13 +5352,15 @@
       '.ts-we-hrole { font-size: 9px; text-transform: uppercase; letter-spacing: 0.04em; color: #94a3b8; }',
       '.ts-we-hname { font: 700 11.5px/1.15 system-ui, sans-serif; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
       '.ts-we-hbon { font: 700 9.8px/1.1 system-ui, sans-serif; color: #86efac; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-      '.ts-we-hpicker { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; border-radius: 11px; background: rgba(9,14,26,0.9); border: 1px solid rgba(217,178,74,0.38); }',
-      '.ts-we-hopt { display: flex; align-items: center; gap: 6px; padding: 6px 7px; border-radius: 9px; cursor: pointer; text-align: left; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: #e2e8f0; }',
+      '.ts-we-hpicker { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; border-radius: 11px; background: rgba(9,14,26,0.94); border: 1px solid rgba(217,178,74,0.38); max-height: 215px; overflow-y: auto; -webkit-overflow-scrolling: touch; }',
+      '.ts-we-hopt { display: flex; align-items: center; gap: 6px; padding: 6px 7px; border-radius: 9px; cursor: pointer; text-align: left; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.14); color: #e2e8f0; min-width: 0; }',
       '.ts-we-hopt.selected { border-color: #facc15; background: rgba(250,204,21,0.18); }',
       '.ts-we-hopt.in-other { border-color: rgba(96,165,250,0.45); }',
-      '.ts-we-hopt-meta { min-width: 0; display: flex; flex-direction: column; gap: 1px; }',
-      '.ts-we-hopt-meta strong { font-size: 11px; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
-      '.ts-we-hopt-meta span { font-size: 9.5px; color: #86efac; }',
+      '.ts-we-hopt-meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }',
+      '.ts-we-hopt-meta strong { font-size: 10.6px; color: #fef3c7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 4px; }',
+      '.ts-we-hopt-meta span { font-size: 9.2px; color: #86efac; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.ts-we-htier { display: inline-flex; align-items: center; justify-content: center; padding: 1px 4px; border-radius: 4px; font: 900 8px/1.15 "Inter", system-ui, sans-serif; border: 1px solid currentColor; background: rgba(15,23,42,0.9); flex-shrink: 0; }',
+      '.ts-we-htier.prismatic { background: linear-gradient(120deg,#991b1b,#9333ea,#0284c7); color: #fffbeb; border-color: #fde047; }',
       '.ts-we-hopt.clear { grid-column: 1 / -1; justify-content: center; color: #fca5a5; border-color: rgba(248,113,113,0.32); font: 700 10.5px/1 system-ui, sans-serif; padding: 7px; }',
       /* Presets e Sliders de Tropas */
       '.ts-we-presets { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }',
@@ -6002,8 +6098,10 @@
 
   function initDraftHeroes() {
     const saved = Array.isArray(state.lastHeroes) ? state.lastHeroes : ['alaric', 'lyra'];
-    const h0 = saved[0] && getHeroById(saved[0]) ? saved[0] : null;
-    const h1 = saved[1] && getHeroById(saved[1]) && saved[1] !== h0 ? saved[1] : null;
+    const c0 = saved[0] ? getHeroById(saved[0]) : null;
+    const h0 = isPlayableHero(c0) ? saved[0] : null;
+    const c1 = saved[1] ? getHeroById(saved[1]) : null;
+    const h1 = (isPlayableHero(c1) && saved[1] !== h0) ? saved[1] : null;
     draft.heroes = [h0, h1];
     draft.pickerSlot = -1;
   }
@@ -6012,12 +6110,15 @@
     if (slotIdx !== 0 && slotIdx !== 1) return;
     if (!heroId) {
       draft.heroes[slotIdx] = null;
-    } else if (getHeroById(heroId)) {
-      const other = slotIdx === 0 ? 1 : 0;
-      if (draft.heroes[other] === heroId) {
-        draft.heroes[other] = draft.heroes[slotIdx] || null;
+    } else {
+      const ch = getHeroById(heroId);
+      if (isPlayableHero(ch)) {
+        const other = slotIdx === 0 ? 1 : 0;
+        if (draft.heroes[other] === heroId) {
+          draft.heroes[other] = draft.heroes[slotIdx] || null;
+        }
+        draft.heroes[slotIdx] = heroId;
       }
-      draft.heroes[slotIdx] = heroId;
     }
     draft.pickerSlot = -1;
   }
@@ -6066,7 +6167,7 @@
           tacEl.innerHTML = '<span>' + b.icon + ' ' + esc(b.label) + '</span><span>' + formatNum(stats.power) + ' vs ' + formatNum(ePow) + '</span>';
         }
       } else if (mode === 'aid') {
-        const reward = Math.round((spot.helpGold || 50) * getLiveOpsMult('saque_dobro'));
+        const reward = Math.round((spot.helpGold || 50) * getLiveOpsMult('saque_dobro') * (stats.affinity.lootMult || 1) * (stats.heroBonus.lootMult || 1));
         tacEl.className = 'ts-we-tactical ' + (stats.count > 0 ? 'gather' : 'lose');
         tacEl.innerHTML = '<span>🤝 Reforço Aliado</span><span>🪙 +' + formatNum(reward) + ' Ouro</span>';
       } else {
@@ -6090,7 +6191,7 @@
         affBox.style.display = 'flex';
         affBox.classList.toggle('has-combo', !!aff.combo);
         const lines = aff.items.map((it) =>
-          '<div><strong style="color:' + it.color + ';">' + it.icon + ' ' + esc(it.short) + ' Nv.' + it.level + ':</strong> ' + esc(it.note) + '</div>'
+          '<div><strong style="color:' + it.color + ';">[' + esc(it.tier || 'A') + '] ' + it.icon + ' ' + esc(it.short) + ' Nv.' + it.level + ':</strong> ' + esc(it.note) + '</div>'
         ).join('');
         const comboHtml = aff.combo
           ? '<div style="color:#fde047;font-weight:800;margin-top:2px;">✨ Combo de Esquadrão: ' + esc(aff.combo.name) + ' (' + esc(aff.combo.summary) + (aff.combo.isBest ? ' • ideal neste alvo' : ' • parcial neste alvo') + ')</div>'
@@ -6489,19 +6590,32 @@
 
     // STEP 2: TELA DE SELEÇÃO DE MARCHA (HERÓIS + TROPAS + INDICADOR TÁTICO)
     const free = clampDraftToFree();
+    const hTierPill = (h) => {
+      const t = h && h.tier ? h.tier : 'A';
+      const col = (h && (h.borderColor || h.color)) || '#94a3b8';
+      return '<span class="ts-we-htier' + (t === 'SSS+' ? ' prismatic' : '') + '" style="color:' + col + ';border-color:' + col + ';">' + esc(t) + '</span>';
+    };
+    const hAvaHtml = (h, sz) => {
+      if (!h) return '➕';
+      if (!h.starter && window.TDS_HEROES && typeof window.TDS_HEROES.buildHeroSvg === 'function') {
+        return window.TDS_HEROES.buildHeroSvg(h, sz || 28);
+      }
+      return h.icon;
+    };
     const hSlotHtml = (idx) => {
       const hid = draft.heroes[idx];
       const h = hid ? getHeroById(hid) : null;
       const roleLbl = idx === 0 ? 'Principal' : 'Secundário';
       const activeCls = draft.pickerSlot === idx ? ' active' : '';
-      if (!h) {
+      if (!h || !isPlayableHero(h)) {
         return '<button type="button" class="ts-we-hslot empty' + activeCls + '" data-hslot="' + idx + '">' +
           '<div class="ts-we-hava">➕</div><div class="ts-we-htxt"><span class="ts-we-hrole">' + roleLbl + '</span>' +
           '<span class="ts-we-hname">Escolher Herói</span><span class="ts-we-hbon" style="color:#94a3b8;">Toque p/ selecionar</span></div></button>';
       }
-      return '<button type="button" class="ts-we-hslot' + activeCls + '" data-hslot="' + idx + '">' +
-        '<div class="ts-we-hava" style="border-color:' + h.color + '88;">' + h.icon + '</div>' +
-        '<div class="ts-we-htxt"><span class="ts-we-hrole">' + roleLbl + '</span>' +
+      const bCol = h.borderColor || h.color || '#d9b24a';
+      return '<button type="button" class="ts-we-hslot' + activeCls + '" style="border-color:' + bCol + '99;" data-hslot="' + idx + '">' +
+        '<div class="ts-we-hava" style="border-color:' + bCol + 'aa;">' + hAvaHtml(h, 28) + '</div>' +
+        '<div class="ts-we-htxt"><span class="ts-we-hrole">' + roleLbl + ' ' + hTierPill(h) + ' ' + (h.stars > 1 ? (h.stars + '★') : '') + '</span>' +
         '<span class="ts-we-hname">' + esc(h.name) + '</span>' +
         '<span class="ts-we-hbon">' + esc(h.shortBonus) + '</span></div></button>';
     };
@@ -6510,17 +6624,23 @@
     if (draft.pickerSlot === 0 || draft.pickerSlot === 1) {
       const curSlot = draft.pickerSlot;
       const otherSlot = curSlot === 0 ? 1 : 0;
-      const opts = HEROES.map((h) => {
+      const tierOrder = { 'SSS+': 5, SSS: 4, SS: 3, S: 2, A: 1 };
+      const roster = getAllPlayableHeroes().slice().sort((a, b) => (tierOrder[b.tier] || 1) - (tierOrder[a.tier] || 1));
+      const opts = roster.map((h) => {
         const isSel = draft.heroes[curSlot] === h.id;
         const inOther = draft.heroes[otherSlot] === h.id;
-        return '<button type="button" class="ts-we-hopt' + (isSel ? ' selected' : '') + (inOther ? ' in-other' : '') + '" data-pick-hero="' + h.id + '">' +
-          '<span style="font-size:18px;flex-shrink:0;">' + h.icon + '</span>' +
-          '<span class="ts-we-hopt-meta"><strong>' + esc(h.name) + (inOther ? ' ⇄' : '') + '</strong><span>' + esc(h.shortBonus) + '</span></span></button>';
+        const bCol = h.borderColor || h.color || '#64748b';
+        return '<button type="button" class="ts-we-hopt' + (isSel ? ' selected' : '') + (inOther ? ' in-other' : '') + '" style="border-color:' + (isSel ? '#facc15' : bCol + '88') + ';" data-pick-hero="' + h.id + '">' +
+          '<span style="display:grid;place-items:center;width:26px;height:26px;font-size:17px;flex-shrink:0;">' + hAvaHtml(h, 26) + '</span>' +
+          '<span class="ts-we-hopt-meta"><strong>' + hTierPill(h) + ' ' + esc(h.short || h.name) + (h.stars > 1 ? (' ' + h.stars + '★') : '') + (inOther ? ' ⇄' : '') + '</strong><span>' + esc(h.shortBonus) + '</span></span></button>';
       }).join('');
       const rmBtn = draft.heroes[curSlot]
         ? '<button type="button" class="ts-we-hopt clear" data-pick-hero="">Remover do slot ' + (curSlot === 0 ? 'Principal' : 'Secundário') + '</button>'
         : '';
-      pickerHtml = '<div class="ts-we-hpicker">' + opts + rmBtn + '</div>';
+      const recBtn = (window.TDS_HEROES && typeof window.TDS_HEROES.openRecruitModal === 'function')
+        ? '<button type="button" class="ts-we-hopt clear" style="color:#d8b4fe;border-color:rgba(168,85,247,0.45);" id="ts-we-open-recruit">🎟️ Recrutar Novos Heróis (' + formatNum(window.TDS_HEROES.getTokens()) + ' fichas)</button>'
+        : '';
+      pickerHtml = '<div class="ts-we-hpicker">' + opts + rmBtn + recBtn + '</div>';
     }
 
     const troopRowsHtml = TROOP_META.map((tm) => {
@@ -6587,6 +6707,15 @@
         renderModal();
       });
     });
+    const recShortcut = overlayEl.querySelector('#ts-we-open-recruit');
+    if (recShortcut) {
+      recShortcut.addEventListener('click', () => {
+        closeModal();
+        if (window.TDS_HEROES && typeof window.TDS_HEROES.openRecruitModal === 'function') {
+          window.TDS_HEROES.openRecruitModal();
+        }
+      });
+    }
 
     overlayEl.querySelectorAll('.ts-we-pbtn').forEach((btn) => {
       btn.addEventListener('click', () => {

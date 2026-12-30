@@ -83,8 +83,24 @@
     'kael+lyra':   { name: 'Caçada Relâmpago',    atkMult: 0.08, speedMult: 0.10, loadMult: 0,    lootMult: 0,    bestFor: ['beast', 'caravan', 'boss'] },
     'bram+kael':   { name: 'Rota Dourada',        atkMult: 0,    speedMult: 0.12, loadMult: 0.12, lootMult: 0.12, bestFor: ['gather', 'caravan', 'aid'] },
     'alaric+bram': { name: 'Comboio Protegido',   atkMult: 0.04, speedMult: 0,    loadMult: 0.12, lootMult: 0.08, bestFor: ['gather', 'raider'] },
-    'bram+lyra':   { name: 'Batedores do Campo',  atkMult: 0.06, speedMult: 0.04, loadMult: 0.10, lootMult: 0.06, bestFor: ['gather', 'beast'] }
+    'bram+lyra':      { name: 'Batedores do Campo',  atkMult: 0.06, speedMult: 0.04, loadMult: 0.10, lootMult: 0.06, bestFor: ['gather', 'beast'] },
+    'cedric+helena':  { name: 'Ordem Dourada',       atkMult: 0.12, speedMult: 0.06, loadMult: 0,    lootMult: 0.10, bestFor: ['raider', 'boss', 'caravan'] },
+    'isolde+valerius':{ name: 'Cerco Imperial',      atkMult: 0.16, speedMult: 0,    loadMult: 0,    lootMult: 0.10, bestFor: ['boss', 'raider'] },
+    'nyx+valerius':   { name: 'Eclipse Soberano',    atkMult: 0.12, speedMult: 0.14, loadMult: 0,    lootMult: 0.08, bestFor: ['boss', 'caravan', 'beast'] },
+    'bram+thrain':    { name: 'Caravana da Forja',   atkMult: 0,    speedMult: 0.08, loadMult: 0.18, lootMult: 0.14, bestFor: ['gather', 'caravan'] }
   };
+
+  function getHeroMeta(id) {
+    if (!id) return null;
+    if (HERO_META[id]) return HERO_META[id];
+    try {
+      if (window.TDS_HEROES && typeof window.TDS_HEROES.getHeroById === 'function') {
+        const h = window.TDS_HEROES.getHeroById(id);
+        if (h) return { id: h.id, name: h.name, short: h.short, icon: h.icon, color: h.color, borderColor: h.borderColor, tier: h.tier, role: h.role };
+      }
+    } catch (_) {}
+    return null;
+  }
 
   // Rota exata pela estrada amarela e ponte de pedra (882,898) de 1798563308190.jpg
   const CARAVAN_ROUTE = [
@@ -248,7 +264,11 @@
       def.caravansCaught = safeInt(p.caravansCaught, 0, 0, 99999);
       def.nextCaravanAt = safeInt(p.nextCaravanAt, now + CARAVAN_FIRST_DELAY_MS, 0);
       if (p.heroXp && typeof p.heroXp === 'object') {
-        Object.keys(HERO_META).forEach((k) => { def.heroXp[k] = safeInt(p.heroXp[k], 0, 0, 999999); });
+        Object.keys(p.heroXp).forEach((k) => {
+          if (typeof k === 'string' && /^[a-z0-9_]{2,24}$/i.test(k)) {
+            def.heroXp[k] = safeInt(p.heroXp[k], 0, 0, 999999);
+          }
+        });
       }
       if (p.caravan && typeof p.caravan === 'object' && !p.caravan.done) {
         const startsAt = safeInt(p.caravan.startsAt, now, 0);
@@ -405,12 +425,13 @@
     const leveledUp = [];
     for (let i = 0; i < Math.min(2, list.length); i++) {
       const id = list[i];
-      if (!HERO_META[id] || seen[id]) continue;
+      const hm = getHeroMeta(id);
+      if (!hm || seen[id]) continue;
       seen[id] = true;
       const before = getHeroLevelInfo(id).level;
       state.heroXp[id] = safeInt(state.heroXp[id], 0, 0) + xpGain;
       const after = getHeroLevelInfo(id).level;
-      if (after > before) leveledUp.push(HERO_META[id].name + ' Nv.' + after);
+      if (after > before) leveledUp.push(hm.name + ' Nv.' + after);
     }
     if (xpGain > 0 && Object.keys(seen).length > 0) saveState();
     if (leveledUp.length > 0) notify('⭐ Evolução: ' + leveledUp.join(', ') + '!', 'win');
@@ -430,6 +451,21 @@
     return 'raider';
   }
 
+  function getNewHeroAffinity(id, category) {
+    const map = {
+      cedric:   { gather: { speedMult: 0.06, lootMult: 0.06, note: 'Escolta Dourada (+6% vel./saq.)' }, default: { atkMult: 0.12, lootMult: 0.10, speedMult: 0.06, note: 'Cavaleiro Dourado (+12% atq, +10% saque)' } },
+      helena:   { gather: { loadMult: 0.08, note: 'Guarda Solar (+8% carga)' }, default: { atkMult: 0.12, lootMult: 0.06, note: 'Escudo Solar (+12% atq)' } },
+      isolde:   { boss: { atkMult: 0.22, lootMult: 0.12, note: 'Caça-Chefes (+22% atq, +12% saque)' }, default: { atkMult: 0.14, lootMult: 0.08, note: 'Arqueira Rubra (+14% atq)' } },
+      thrain:   { gather: { loadMult: 0.22, lootMult: 0.14, speedMult: 0.06, note: 'Forjador Mestre (+22% carga, +14% saque)' }, default: { loadMult: 0.12, lootMult: 0.14, note: 'Saque de Forja (+14% saque)' } },
+      valerius: { boss: { atkMult: 0.24, lootMult: 0.14, note: 'Soberano de Rally (+24% atq, +14% saque)' }, default: { atkMult: 0.18, lootMult: 0.10, note: 'Soberano de Guerra (+18% atq)' } },
+      nyx:      { gather: { speedMult: 0.18, note: 'Passo Astral (+18% vel.)' }, default: { atkMult: 0.08, speedMult: 0.16, note: 'Oráculo Astral (+16% vel., -feridos)' } },
+      aurelion: { default: { atkMult: 0.20, speedMult: 0.10, loadMult: 0.14, lootMult: 0.16, note: 'Chama Sanguínea (+20% atq, +16% saque)' } }
+    };
+    const e = map[id];
+    if (!e) return { atkMult: 0, speedMult: 0, loadMult: 0, lootMult: 0, note: '' };
+    return e[category] || e.default;
+  }
+
   function getAffinityInfo(heroIds, spot) {
     if (!state) loadState();
     const category = classifyTarget(spot);
@@ -439,7 +475,7 @@
     const list = Array.isArray(heroIds) ? heroIds : [];
     for (let i = 0; i < Math.min(2, list.length); i++) {
       const id = list[i];
-      if (HERO_META[id] && !seen[id]) { seen[id] = true; clean.push(id); }
+      if (getHeroMeta(id) && !seen[id]) { seen[id] = true; clean.push(id); }
     }
 
     let atkMult = 1;
@@ -449,8 +485,8 @@
     const items = [];
 
     clean.forEach((id) => {
-      const meta = HERO_META[id];
-      const aff = table[id] || { atkMult: 0, speedMult: 0, loadMult: 0, lootMult: 0, note: '' };
+      const meta = getHeroMeta(id);
+      const aff = table[id] || getNewHeroAffinity(id, category);
       const lvInfo = getHeroLevelInfo(id);
       atkMult += (aff.atkMult || 0) + lvInfo.lvBonus;
       speedMult += (aff.speedMult || 0);
@@ -462,6 +498,7 @@
         short: meta.short,
         icon: meta.icon,
         color: meta.color,
+        tier: meta.tier || 'A',
         level: lvInfo.level,
         note: aff.note
       });
@@ -470,7 +507,9 @@
     let combo = null;
     if (clean.length === 2) {
       const pairKey = clean.slice().sort().join('+');
-      const def = DUO_COMBOS[pairKey];
+      const def = DUO_COMBOS[pairKey] || (clean.includes('aurelion')
+        ? { name: 'Supremacia Real', atkMult: 0.14, speedMult: 0.08, loadMult: 0.10, lootMult: 0.12, bestFor: ['boss', 'raider', 'beast', 'caravan', 'gather', 'aid'] }
+        : null);
       if (def) {
         const isBest = def.bestFor.includes(category);
         const factor = isBest ? 1 : 0.6;
@@ -628,6 +667,7 @@
     const c = state.caravan;
     const loot = { gold: 0, food: 0, wood: 0, stone: 0, iron: 0 };
     let gotChest = 0;
+    let gotTokens = 0;
     if (won && c) {
       const mult = getLiveOpsMult('saque_dobro');
       loot.gold = Math.round((march && march.gold ? march.gold : c.gold) * mult);
@@ -636,6 +676,11 @@
         gotChest = 1;
         state.chests = clamp(state.chests + 1, 0, CHEST_MAX);
       }
+      try {
+        if (window.TDS_HEROES && typeof window.TDS_HEROES.addTokens === 'function') {
+          gotTokens = window.TDS_HEROES.addTokens(1);
+        }
+      } catch (_) {}
       state.caravansCaught = safeInt(state.caravansCaught, 0) + 1;
       state.caravan = null;
       state.nextCaravanAt = now + CARAVAN_MIN_CD_MS + Math.round(Math.random() * (CARAVAN_MAX_CD_MS - CARAVAN_MIN_CD_MS));
@@ -645,7 +690,18 @@
     saveState();
     updateEventBadgeDot();
     refreshEventsCard();
-    return { loot, gotChest };
+    return { loot, gotChest, gotTokens };
+  }
+
+  function addChests(qty) {
+    if (!state) loadState();
+    const n = safeInt(qty, 0, 0, CHEST_MAX);
+    if (n <= 0) return 0;
+    state.chests = clamp(state.chests + n, 0, CHEST_MAX);
+    saveState();
+    updateEventBadgeDot();
+    refreshEventsCard();
+    return n;
   }
 
   function openMysteryChest() {
@@ -668,13 +724,19 @@
         scalesGot = window.TDS_TRIO.addDragonScales(Math.random() < 0.35 ? 2 : 1, '');
       }
     } catch (_) {}
+    let tokensGot = 0;
+    try {
+      if (window.TDS_HEROES && typeof window.TDS_HEROES.addTokens === 'function') {
+        tokensGot = window.TDS_HEROES.addTokens(1);
+      }
+    } catch (_) {}
     const rm = RES_LABELS[resKey] || RES_LABELS.gold;
-    const msg = '🎁 Baú aberto: 🪙+' + formatNum(goldAmt) + ', ' + rm.icon + '+' + formatNum(resAmt) + (scalesGot > 0 ? (' e 💠+' + scalesGot + ' Escama' + (scalesGot > 1 ? 's' : '')) : '') + '!';
+    const msg = '🎁 Baú aberto: 🪙+' + formatNum(goldAmt) + ', ' + rm.icon + '+' + formatNum(resAmt) + (scalesGot > 0 ? (' • 💠+' + scalesGot + ' Escama' + (scalesGot > 1 ? 's' : '')) : '') + (tokensGot > 0 ? (' • 🎟️+' + tokensGot + ' Ficha') : '') + '!';
     notify(msg, 'win');
     updateEventBadgeDot();
     refreshEventsCard();
     if (journalTabActive) renderJournalIntoActiveCard();
-    return { gold: goldAmt, resKey, resAmt, scales: scalesGot };
+    return { gold: goldAmt, resKey, resAmt, scales: scalesGot, tokens: tokensGot };
   }
 
   // =========================================================
@@ -779,12 +841,22 @@
       } catch (_) {}
       rewards.scales = scalesDrop;
     }
+    let tokensDrop = 0;
+    if (isPlayer && (rewards.milestonesHit.length > 0 || rewards.killed)) {
+      tokensDrop = rewards.milestonesHit.length + (rewards.killed ? 2 : 0);
+      try {
+        if (window.TDS_HEROES && typeof window.TDS_HEROES.addTokens === 'function') {
+          window.TDS_HEROES.addTokens(tokensDrop);
+        }
+      } catch (_) {}
+      rewards.tokens = tokensDrop;
+    }
     saveState();
 
     if (rewards.killed) {
-      notify('👑 ' + def.name + ' ABATIDO! +' + formatNum(rewards.gold) + ' Ouro + 🎁 ' + rewards.chests + ' Baú' + (scalesDrop > 0 ? (' + 💠' + scalesDrop + ' Escamas') : '') + '!', 'win');
+      notify('👑 ' + def.name + ' ABATIDO! +' + formatNum(rewards.gold) + ' Ouro + 🎁 ' + rewards.chests + ' Baú' + (scalesDrop > 0 ? (' + 💠' + scalesDrop + ' Escamas') : '') + (tokensDrop > 0 ? (' + 🎟️' + tokensDrop + ' Fichas') : '') + '!', 'win');
     } else if (rewards.milestonesHit.length > 0) {
-      notify('🎯 Fase ' + rewards.milestonesHit.join('%/') + '% de ' + def.name + '! +' + formatNum(rewards.gold) + ' Ouro' + (scalesDrop > 0 ? (' • 💠+' + scalesDrop + ' Escamas') : '') + '.', 'win');
+      notify('🎯 Fase ' + rewards.milestonesHit.join('%/') + '% de ' + def.name + '! +' + formatNum(rewards.gold) + ' Ouro' + (scalesDrop > 0 ? (' • 💠+' + scalesDrop + ' Escamas') : '') + (tokensDrop > 0 ? (' • 🎟️+' + tokensDrop + ' Ficha' + (tokensDrop > 1 ? 's' : '')) : '') + '.', 'win');
     }
     updateAllianceBadgeDot();
     refreshAllianceCard();
@@ -862,7 +934,13 @@
         dragonMult = Number(window.TDS_TRIO.getDragonInfo().rallyDmgMult) || 1;
       }
     } catch (_) {}
-    const pDmg = Math.max(120, Math.round(r.playerPower * 0.85 * dragonMult));
+    let heroRallyBonus = { mult: 1, pct: 0, heroName: '' };
+    try {
+      if (window.TDS_HEROES && typeof window.TDS_HEROES.getRallyHeroBonus === 'function') {
+        heroRallyBonus = window.TDS_HEROES.getRallyHeroBonus() || heroRallyBonus;
+      }
+    } catch (_) {}
+    const pDmg = Math.max(120, Math.round(r.playerPower * 0.85 * dragonMult * (heroRallyBonus.mult || 1)));
     let totalDmg = pDmg;
     let lastRes = applyBossDamage(spotId, pDmg, r.playerName, { isSim: false });
     const allyNames = [];
@@ -897,7 +975,7 @@
       heroes: [],
       heroNames: [],
       comboLabel: allyNames.length + ' aliados',
-      bonusText: 'Dano total ' + formatNum(totalDmg) + ' (você: ' + formatNum(pDmg) + (dragonMult > 1 ? (' • Dragão +' + Math.round((dragonMult - 1) * 100) + '%') : '') + ')',
+      bonusText: 'Dano total ' + formatNum(totalDmg) + ' (você: ' + formatNum(pDmg) + (dragonMult > 1 ? (' • Dragão +' + Math.round((dragonMult - 1) * 100) + '%') : '') + (heroRallyBonus.pct > 0 ? (' • ' + heroRallyBonus.heroName + ' +' + heroRallyBonus.pct + '%') : '') + ')',
       loot: { gold: rew.gold || 0, [def.milestoneRes]: rew.amt || 0 },
       chests: rew.chests || 0,
       xp: 0,
@@ -1516,6 +1594,7 @@
     tickCaravan,
     markCaravanIntercept,
     resolveCaravanIntercept,
+    addChests,
     openMysteryChest,
     getBossState,
     applyBossDamage,

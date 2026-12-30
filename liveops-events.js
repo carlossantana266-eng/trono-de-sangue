@@ -766,6 +766,9 @@
     try {
       if (window.TDS_DAILY_MISSIONS && typeof window.TDS_DAILY_MISSIONS.refreshEventsCard === 'function') window.TDS_DAILY_MISSIONS.refreshEventsCard();
     } catch (_) {}
+    try {
+      if (window.TDS_HEROES && typeof window.TDS_HEROES.refreshEventsCard === 'function') window.TDS_HEROES.refreshEventsCard();
+    } catch (_) {}
   }
 
   function refreshUi() {

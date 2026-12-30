@@ -14,6 +14,9 @@ assert.match(dock, /🌾 Colher tudo[\s\S]*?Fila ativa|🌾 Colher tudo/);
 assert.match(dock, /ts-cqd-queue/);
 assert.match(dock, /openBuildSpeedups/);
 assert.match(dock, /openRecruitment/);
+assert.ok(dock.includes('data-cl-building="fazenda"'));
+assert.ok(dock.includes('data-cl-building="moeda"'));
+assert.ok(!dock.includes('data-cl-building="quartel"'));
 assert.deepEqual(
   ['ts-cr-btn', 'ts-rx-btn', 'ts-extras-dock', 'ts-sv-btn'].filter((id) => dock.includes(id)).length,
   4

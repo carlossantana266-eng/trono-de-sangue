@@ -13,7 +13,7 @@ const heroes = fs.readFileSync('heroes-gacha.js', 'utf8');
 
 assert.match(html, /citadel-quick-dock\.js\?v=6/);
 assert.match(html, /extras\.js\?v=8/);
-assert.match(html, /style\.css\?v=23/);
+assert.match(html, /style\.css\?v=24/);
 assert.match(html, /game\.js\?v=25/);
 assert.match(html, /heroes-gacha\.js\?v=5/);
 assert.doesNotMatch(html, /class="quick-actions"[\s\S]*?data-collect="(?:food|wood|stone|iron)"/);
@@ -69,7 +69,7 @@ assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 
 assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
-assert.match(sw, /trono-de-sangue-v32/);
+assert.match(sw, /trono-de-sangue-v33/);
 assert.ok(sw.includes("'./citadel-quick-dock.js'"));
 assert.ok(sw.includes("'./citadel-3d.js'"));
 assert.match(sw, /req\.mode === 'navigate' \? caches\.match\('\.\/index\.html'\) : Response\.error\(\)/);

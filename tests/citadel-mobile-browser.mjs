@@ -137,7 +137,8 @@ try {
   const cachedReload = await page.evaluate(()=>({dock:!!document.querySelector('#ts-cqd-toggle'),top:!!document.querySelector('#ts-hud-top-bar #tdso-fab'),resources:document.querySelector('#res-food')?.textContent,sw:!!navigator.serviceWorker.controller}));
   log.push('SERVICE_WORKER_RELOAD: '+JSON.stringify(cachedReload));
   assert(cachedReload.dock && cachedReload.top,'HUD/dock should survive a service-worker-controlled reload');
-  assert.equal(cachedReload.resources,'1.234','save remains loaded after reload');
+  const reloadFood=Number((cachedReload.resources||'').replace(/\\./g,''));
+  assert(reloadFood>=1234 && reloadFood<1259,'save remains loaded after reload and normal production continues');
 
   log.push('CONSOLE_ERROR_COUNT: '+log.filter(s=>s.startsWith('CONSOLE_ERROR:')||s.startsWith('PAGE_ERROR:')||s.startsWith('HTTP_')||s.startsWith('REQUEST_FAILED:')).length);
   assert.equal(log.filter(s=>s.startsWith('CONSOLE_ERROR:')||s.startsWith('PAGE_ERROR:')||s.startsWith('HTTP_')||s.startsWith('REQUEST_FAILED:')).length,0,'browser console/page/network errors must be zero');

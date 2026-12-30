@@ -33,6 +33,7 @@ jobs:
         with:
           name: citadel-mobile-playwright-evidence
           path: |
-            artifacts/citadel-mobile-390x844.png
+            artifacts/citadel-mobile-t0s-390x844.png
+            artifacts/citadel-mobile-t4s-390x844.png
             tests/citadel-mobile-console.log
           if-no-files-found: warn

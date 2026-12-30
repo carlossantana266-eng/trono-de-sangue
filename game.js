@@ -575,8 +575,8 @@
 
   window.TDS_CITADEL_PATROL_DEBUG = () => {
     const fx = mapFx.citadel;
-    return { hero: { x: fx.patrol.x, y: fx.patrol.y, targetX: fx.patrol.targetX, targetY: fx.patrol.targetY },
-      guards: fx.guards.map(({x,y,dir}) => ({x,y,dir})), heroSpriteSrc: sheets.aldric && sheets.aldric.img ? sheets.aldric.img.src : null, heroSpriteLoaded: !!(sheets.aldric && sheets.aldric.loaded), reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
+    return { map: { width: fx.w, height: fx.h }, spriteHeightCssPx: citadelPatrolSpriteHeight(fx), hero: { x: fx.patrol.x, y: fx.patrol.y, targetX: fx.patrol.targetX, targetY: fx.patrol.targetY },
+      guards: fx.guards.map(({x,y,dir}) => ({x,y,dir,spriteHeightCssPx:citadelPatrolSpriteHeight(fx)})), wagonSlot: fx.wagonSlot, heroSpriteSrc: sheets.aldric && sheets.aldric.img ? sheets.aldric.img.src : null, heroSpriteLoaded: !!(sheets.aldric && sheets.aldric.loaded), reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
   };
   const mapFx = {
     citadel: {
@@ -590,9 +590,10 @@
         { x: 0.42, y: 0.11, vx: 0.022, wing: 4.0, sc: 0.7 }
       ],
       patrol: { x: 46, y: 58, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },
+      wagonSlot: { enabled: false, sprite: 'assets/world/caravana_dourada.png', route: [{ x: 88, y: 63 }, { x: 86, y: 70 }, { x: 82, y: 78 }, { x: 78, y: 87 }] },
       guards: [
-        { x: 39, y: 56, minX: 37, maxX: 47, dir: 1, speed: 4.2, phase: 0.2, heroId: 'aldric' },
-        { x: 61, y: 59, minX: 53, maxX: 63, dir: -1, speed: 3.7, phase: 1.4, heroId: 'kaelen' }
+        { x: 39, y: 56, minX: 35, maxX: 46, dir: 1, speed: 4.2, phase: 0.2, heroId: 'aldric' },
+        { x: 70, y: 88, minX: 65, maxX: 78, dir: -1, speed: 3.7, phase: 1.4, heroId: 'kaelen' }
       ]
     },
     world: {
@@ -969,12 +970,9 @@
     return { row: cfg.row, frame: entity.frame || 0 };
   }
 
-  function drawCitadelGuard2D(ctx, guard, timeSec, targetH) {
-    const x = (guard.x / 100) * ctx.canvas.clientWidth;
-    const y = (guard.y / 100) * ctx.canvas.clientHeight;
-    const frame = Math.floor((timeSec + (guard.phase || 0)) * 9) % HERO_ANIM.walk.frames;
-    // Guardas usam o mesmo atlas, recorte, sombra, escala e flip do herói; nenhum desenho geométrico substituto.
-    drawHeroEntity(ctx, guard.heroId || 'aldric', 'walk', frame, x, y, targetH, guard.dir, timeSec, false, null, null, false);
+  function citadelPatrolSpriteHeight(fx) {
+    // Altura em CSS px; DPR escala o contexto separadamente, sem inflar o sprite.
+    return Math.max(18, Math.min(26, Math.round(fx.h * 0.05)));
   }
 
   function drawHeroEntity(ctx, heroId, animKey, frameIdx, x, y, targetH, dir, timeSec, showAura, auraRgb, labelText, isAttack) {
@@ -1184,7 +1182,7 @@
           const a = advanceAnim(p, p.state, dt);
           const hero = getActiveHero();
           // Todos os heróis ativos usam a mesma altura-alvo, normalizada pelo refH individual do sprite sheet.
-          drawHeroEntity(ctx, hero.id, p.state, a.frame, (p.x / 100) * fx.w, (p.y / 100) * fx.h, Math.max(38, Math.round(fx.h * 0.105)), p.dir, timeSec, false, null, null, false);
+          drawHeroEntity(ctx, hero.id, p.state, a.frame, (p.x / 100) * fx.w, (p.y / 100) * fx.h, citadelPatrolSpriteHeight(fx), p.dir, timeSec, false, null, null, false);
         } else {
           for (const m of citMarches) {
             const mx = (m.x / 100) * fx.w;
@@ -1192,7 +1190,7 @@
             const showAura = m.phase === 'act';
             const auraRgb = m.isAttack ? '255, 200, 60' : '163, 230, 53';
             const lbl = `${m.heroShort} • ${m.phase === 'return' ? 'Retornando' : m.marchLabel}`;
-            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(38, Math.round(fx.h * 0.105)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
+            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, citadelPatrolSpriteHeight(fx), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
           }
         }
         if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -1202,7 +1200,12 @@
             guard.x = Math.max(guard.minX, Math.min(guard.maxX, guard.x));
           });
         }
-        fx.guards.forEach((guard) => drawCitadelGuard2D(ctx, guard, timeSec, Math.max(38, Math.round(fx.h * 0.105))));
+        fx.guards.forEach((guard) => {
+          const gx = (guard.x / 100) * fx.w;
+          const gy = (guard.y / 100) * fx.h;
+          const gFrame = Math.floor((timeSec + (guard.phase || 0)) * 9) % HERO_ANIM.walk.frames;
+          drawHeroEntity(ctx, guard.heroId || 'aldric', 'walk', gFrame, gx, gy, citadelPatrolSpriteHeight(fx), guard.dir, timeSec, false, null, null, false);
+        });
         drawFxCommon(ctx, fx, fx.w, fx.h);
       }
     }

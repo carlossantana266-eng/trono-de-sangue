@@ -189,6 +189,7 @@ body {
   height: 100%;
   z-index: 16;
   pointer-events: none;
+  image-rendering: auto;
 }
 
 .fx-shake {

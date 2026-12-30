@@ -1,4 +1,4 @@
-const CACHE_NAME = 'trono-de-sangue-v30';
+const CACHE_NAME = 'trono-de-sangue-v31';
 const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './salvage-system.js', './speedups.js', './world-rpg-systems.js', './daily-missions.js', './addictive-trio.js', './heroes-gacha.js', './world-map-data.js', './world-expeditions.js', './salvage-combat.js', './online-client.js', './ui-hud-layout.js', './player-profile.js', './citadel-live.js', './citadel-systems.js', './citadel-quick-dock.js', './citadel-3d.js', './manifest.json'];
 const OPTIONAL = [
   './assets/world/1798574600033.png',

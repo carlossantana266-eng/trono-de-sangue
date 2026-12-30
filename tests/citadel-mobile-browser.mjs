@@ -76,7 +76,7 @@ try {
   await page.reload({waitUntil:'load'});
   await page.waitForTimeout(2600);
   fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
-  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-390x844.png'),fullPage:false});
+  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-t0s-390x844.png'),fullPage:false});
 
   const values = await page.evaluate(() => ({
     resources:['food','wood','stone','iron','gold'].map(k=>document.querySelector('#res-'+k)?.textContent),
@@ -220,7 +220,10 @@ try {
   await page.waitForTimeout(2000);
   patrolSnapshots.push({t:2, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
   await page.waitForTimeout(2000);
-  patrolSnapshots.push({t:4, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
+  const patrolAt4 = await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG());
+  patrolSnapshots.push({t:4, ...patrolAt4});
+  await page.screenshot({path:path.join(root,'artifacts','citadel-mobile-t4s-390x844.png'),fullPage:false});
+  log.push('PATROL_PIXEL_DIMENSIONS: '+JSON.stringify({map:{width:patrolAt4.map.width,height:patrolAt4.map.height},hero:{height:patrolAt4.spriteHeightCssPx},guards:patrolAt4.guards.map(g=>({height:g.spriteHeightCssPx,x:g.x,y:g.y}))}));
   await page.waitForTimeout(2000);
   patrolSnapshots.push({t:6, ...(await page.evaluate(()=>window.TDS_CITADEL_PATROL_DEBUG()))});
   log.push('PATROL_COORDINATES_390x844_NO_PREFERENCE: '+JSON.stringify(patrolSnapshots));
@@ -230,7 +233,7 @@ try {
   assert(patrolSnapshots.some(s=>s.guards.some((g,i)=>g.x!==patrolSnapshots[0].guards[i].x)),'2D courtyard guards must move over 0-4s');
   const spriteAudit = await page.evaluate(()=>({backgroundSrc:document.querySelector('#citadel-map .map-bg')?.getAttribute('src'),backgroundCurrentSrc:document.querySelector('#citadel-map .map-bg')?.currentSrc,backgroundLoaded:document.querySelector('#citadel-map .map-bg')?.naturalWidth>0,backgroundObjectFit:getComputedStyle(document.querySelector('#citadel-map .map-bg')).objectFit,fxCanvas:document.querySelector('#citadel-fx-canvas')?.tagName,fxPointerEvents:getComputedStyle(document.querySelector('#citadel-fx-canvas')).pointerEvents,heroSpriteSrc:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteSrc,heroSpriteLoaded:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteLoaded,threeScript:[...document.scripts].some(s=>/citadel-3d\\.js/.test(s.src))}));
   log.push('CITADEL_DOM_IMAGE_AND_CANVAS: '+JSON.stringify(spriteAudit));
-  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=15','static Citadel background file must be confirmed');
+  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=16','static Citadel background file must be confirmed');
   assert(spriteAudit.backgroundLoaded && spriteAudit.backgroundObjectFit==='cover','background WebP must be loaded and used as the map image');
   assert(spriteAudit.heroSpriteSrc && spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.') && spriteAudit.heroSpriteSrc.includes('?v=15'),'runtime hero is drawn from the hero sprite sheet');
   assert.equal(spriteAudit.heroSpriteLoaded,true,'hero sprite sheet must be decoded and ready');
@@ -268,6 +271,14 @@ try {
     await page.locator('#sheet-close').click();
     await page.waitForTimeout(80);
   }
+  const hospitalAnchor = await page.locator('[data-cs-anchor="hospital"]').evaluate(el=>({left:el.style.left,top:el.style.top}));
+  await page.locator('#ts-cs-hosp-btn').click();
+  await page.waitForTimeout(80);
+  const hospitalModal = await page.locator('#ts-cs-overlay').evaluate(el=>getComputedStyle(el).display==='flex');
+  log.push('HOSPITAL_PIN: '+JSON.stringify({anchor:hospitalAnchor,opened:hospitalModal}));
+  assert.equal(hospitalModal,true,'Hospital marker should open its real Hospital modal');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(80);
   const buildingClicks=await page.evaluate(()=>window.__TDS_CLICKED_BUILDINGS__);
   log.push('REAL_BUILDING_PIN_CLICKS: '+JSON.stringify(buildingClicks));
   assert.deepEqual(buildingClicks,['fortaleza','fazenda','pedreira','academia','serraria','mina','moeda','muralha'],'visible building pins receive real browser clicks; Quartel verified via its replacement marker');

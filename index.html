@@ -132,13 +132,7 @@
         <div id="floating-layer" class="floating-layer"></div>
       </div>
 
-      <!-- Ações Rápidas de Coleta -->
-      <div class="quick-actions">
-        <button class="action-btn" data-collect="food">Colher Fazenda</button>
-        <button class="action-btn" data-collect="wood">Colher Serraria</button>
-        <button class="action-btn" data-collect="stone">Colher Pedreira</button>
-        <button class="action-btn" data-collect="iron">Colher Mina</button>
-      </div>
+      <!-- Coleta individual segue disponível ao tocar diretamente nas bolhas/fazendas do mapa. -->
 
       <!-- Painel de Poder, Exército & Progresso de Obra -->
       <div class="kingdom-dashboard">
@@ -310,6 +304,7 @@
 <script src="player-profile.js?v=3"></script>
 <script src="citadel-live.js?v=3"></script>
 <script src="citadel-systems.js?v=4"></script>
+  <script src="citadel-quick-dock.js?v=1"></script>
   <script> 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(function () {});

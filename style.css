@@ -619,3 +619,147 @@ body.ts-tab-world #ts-bottom-dock {
     font-size: 9.5px !important;
   }
 }
+
+
+/* ===== Atalhos compactos recolhíveis da Cidadela ===== */
+#ts-citadel-quickdock { display: none; }
+body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !important; }
+#ts-citadel-quickdock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--ts-nav-h, 64px) + 5px);
+  z-index: 29;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  pointer-events: none;
+  padding: 0 8px;
+  box-sizing: border-box;
+}
+#ts-cqd-panel {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(7px);
+  overflow: hidden;
+  transition: max-height 220ms ease, opacity 180ms ease, transform 220ms ease;
+  pointer-events: none;
+}
+#ts-citadel-quickdock.is-expanded #ts-cqd-panel {
+  max-height: 62px;
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+#ts-cqd-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  white-space: nowrap;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  padding: 5px 4px 7px;
+  box-sizing: border-box;
+  border: 1px solid rgba(217,178,74,.34);
+  border-radius: 12px;
+  background: rgba(10,15,26,.94);
+  backdrop-filter: blur(9px);
+  box-shadow: 0 5px 18px rgba(0,0,0,.42);
+}
+#ts-cqd-row > .ts-cqd-action {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 7px 10px;
+  border: 1px solid rgba(217,178,74,.48);
+  border-radius: 9px;
+  color: #f8e5a8;
+  background: linear-gradient(180deg,#26344b,#121a2a);
+  font: 750 11px/1.15 system-ui,sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+#ts-cqd-row > .ts-cqd-action:active { transform: scale(.97); }
+#ts-cqd-toggle {
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 108px;
+  min-height: 30px;
+  padding: 5px 11px;
+  border: 1px solid rgba(217,178,74,.58);
+  border-radius: 999px;
+  color: #f8e5a8;
+  background: linear-gradient(180deg,rgba(31,43,62,.97),rgba(10,15,26,.97));
+  box-shadow: 0 3px 12px rgba(0,0,0,.42);
+  font: 800 10.5px/1 system-ui,sans-serif;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+#ts-cqd-toggle:active { transform: scale(.97); }
+#ts-cqd-toggle .ts-cqd-chevron { font-size: 15px; line-height: .8; }
+#ts-cqd-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #b91c1c;
+  color: #fff;
+  font: 800 8.5px/1 system-ui,sans-serif;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.16);
+}
+#ts-cqd-badge[hidden] { display: none !important; }
+
+/* Crônicas, Central, Extras e Espólios preservam seus handlers, mas ficam em fluxo na fileira. */
+#ts-cqd-row #ts-cr-btn,
+#ts-cqd-row #ts-rx-btn,
+#ts-cqd-row #ts-sv-btn,
+#ts-cqd-row #ts-extras-dock,
+#ts-cqd-row #ts-extras-dock button {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  flex: 0 0 auto !important;
+  margin: 0 !important;
+  min-height: 34px !important;
+  width: auto !important;
+  max-width: none !important;
+  white-space: nowrap !important;
+  pointer-events: auto !important;
+}
+#ts-cqd-row #ts-extras-dock {
+  display: flex !important;
+  align-items: center !important;
+  gap: 0 !important;
+}
+#ts-cqd-row #ts-extras-btn,
+#ts-cqd-row #ts-sv-btn,
+#ts-cqd-row #ts-cr-btn,
+#ts-cqd-row #ts-rx-btn {
+  padding: 7px 9px !important;
+  border-radius: 9px !important;
+  font-size: 10.5px !important;
+  line-height: 1.1 !important;
+}
+body.ts-citadel-quickdock-active #ts-bottom-dock { display: none !important; }
+body.ts-citadel-quickdock-active main.game-main {
+  padding-bottom: calc(var(--ts-nav-h, 64px) + 12px + env(safe-area-inset-bottom, 0px)) !important;
+}
+@media (max-width: 360px) {
+  #ts-cqd-row { gap: 4px; padding-inline: 3px; }
+  #ts-cqd-row > .ts-cqd-action { padding: 7px 8px; font-size: 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ts-cqd-panel { transition: none !important; transform: none !important; }
+}

@@ -5,6 +5,7 @@
   "description": "Empacotamento Android (Capacitor) do Trono de Sangue",
   "scripts": {
     "test:ronin": "node server/test-ronin-rpc.mjs",
+    "test:citadel-quickdock": "node tests/citadel-quickdock-smoke.mjs",
     "prepare:web": "node scripts/prepare-web.mjs",
     "configure:android": "node scripts/configure-android.mjs",
     "cap:sync": "npm run prepare:web && npx cap sync android && npm run configure:android"

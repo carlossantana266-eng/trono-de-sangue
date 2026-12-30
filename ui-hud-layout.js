@@ -517,7 +517,11 @@
     const bottomDock = ensureBottomDock();
 
     orderInto(topBar, TOP_BTN_ORDER);
-    orderInto(bottomDock, BOTTOM_ITEM_ORDER);
+    // Na Cidadela, os quatro atalhos inferiores são temporariamente hospedados na fileira recolhível.
+    // Nas outras abas, a dock global segue com sua ordem e comportamento originais.
+    if (!document.body.classList.contains('ts-citadel-quickdock-active')) {
+      orderInto(bottomDock, BOTTOM_ITEM_ORDER);
+    }
 
     // Limpa coordenadas inline residuais (ex: drag salvo de online-client ou positionHubBtn)
     clearInlinePosition(TOP_BTN_ORDER);

@@ -578,7 +578,7 @@
         { x: 0.65, y: 0.19, vx: -0.025, wing: 2.1, sc: 0.8 },
         { x: 0.42, y: 0.11, vx: 0.022, wing: 4.0, sc: 0.7 }
       ],
-      patrol: { x: 50, y: 55, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 2.2, frame: 0, animTime: 0 }
+      patrol: { x: 46, y: 58, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 }
     },
     world: {
       canvasId: 'world-fx-canvas',
@@ -989,7 +989,13 @@
 
   let lastRafTs = performance.now();
   function tickAnimations(ts) {
-    const dt = Math.min(0.05, Math.max(0.001, (ts - lastRafTs) / 1000));
+    if (document.hidden) {
+      lastRafTs = ts;
+      requestAnimationFrame(tickAnimations);
+      return;
+    }
+    const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastRafTs) / 1000)) * (reduceMotion ? 0.45 : 1);
     lastRafTs = ts;
     const timeSec = ts / 1000;
 
@@ -1118,30 +1124,44 @@
         const citMarches = activeMarches.filter((m) => m.fxKey === 'citadel');
         if (citMarches.length === 0) {
           const p = fx.patrol;
-          p.wait -= dt;
           const dx = p.targetX - p.x;
           const dy = p.targetY - p.y;
           const dist = Math.hypot(dx, dy);
           if (dist > 1.2) {
             p.state = 'walk';
             p.dir = dx >= 0 ? 1 : -1;
-            p.x += (dx / dist) * 11 * dt;
-            p.y += (dy / dist) * 11 * dt;
+            const pace = Number(p.speed) || 9.4;
+            p.x = Math.max(42, Math.min(58, p.x + (dx / dist) * pace * dt));
+            p.y = Math.max(51, Math.min(63, p.y + (dy / dist) * pace * dt));
+            if (Math.hypot(p.targetX - p.x, p.targetY - p.y) <= 1.2) {
+              p.x = p.targetX;
+              p.y = p.targetY;
+              p.state = 'idle';
+              p.wait = 0.75 + Math.random() * 1.65;
+            }
           } else {
             p.state = 'idle';
+            p.wait -= dt;
             if (p.wait <= 0) {
+              // Rota curta no corredor central livre entre Fortaleza, Quartel, Academia e prédios de produção.
               const spots = [
-                { x: 50, y: 51 }, { x: 44, y: 56 }, { x: 56, y: 56 }, { x: 50, y: 63 }, { x: 48, y: 53 }
+                { x: 43, y: 54 }, { x: 50, y: 51 }, { x: 57, y: 54 },
+                { x: 56, y: 59 }, { x: 50, y: 63 }, { x: 44, y: 60 }
               ];
-              const pick = spots[Math.floor(Math.random() * spots.length)];
+              let pick = spots[Math.floor(Math.random() * spots.length)];
+              for (let tries = 0; tries < 4 && Math.hypot(pick.x - p.x, pick.y - p.y) < 2.5; tries++) {
+                pick = spots[Math.floor(Math.random() * spots.length)];
+              }
               p.targetX = pick.x;
               p.targetY = pick.y;
-              p.wait = 2.8 + Math.random() * 2.5;
+              p.speed = 8.4 + Math.random() * 3.2;
+              p.wait = 0;
             }
           }
           const a = advanceAnim(p, p.state, dt);
           const hero = getActiveHero();
-          drawHeroEntity(ctx, hero.id, p.state, a.frame, (p.x / 100) * fx.w, (p.y / 100) * fx.h, Math.max(42, Math.round(fx.h * 0.118)), p.dir, timeSec, false, null, null, false);
+          // Todos os heróis ativos usam a mesma altura-alvo, normalizada pelo refH individual do sprite sheet.
+          drawHeroEntity(ctx, hero.id, p.state, a.frame, (p.x / 100) * fx.w, (p.y / 100) * fx.h, Math.max(38, Math.round(fx.h * 0.105)), p.dir, timeSec, false, null, null, false);
         } else {
           for (const m of citMarches) {
             const mx = (m.x / 100) * fx.w;
@@ -1149,7 +1169,7 @@
             const showAura = m.phase === 'act';
             const auraRgb = m.isAttack ? '255, 200, 60' : '163, 230, 53';
             const lbl = `${m.heroShort} • ${m.phase === 'return' ? 'Retornando' : m.marchLabel}`;
-            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(46, Math.round(fx.h * 0.132)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
+            drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, Math.max(38, Math.round(fx.h * 0.105)), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
           }
         }
         drawFxCommon(ctx, fx, fx.w, fx.h);

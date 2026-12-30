@@ -4,6 +4,14 @@ on:
   pull_request:
     paths:
       - 'server/**'
+      - 'index.html'
+      - 'style.css'
+      - 'game.js'
+      - 'citadel-3d.js'
+      - 'ui-hud-layout.js'
+      - 'citadel-quick-dock.js'
+      - 'tests/citadel-quickdock-smoke.mjs'
+      - 'package.json'
       - '.github/workflows/check-server.yml'
   push:
     branches:
@@ -32,7 +40,12 @@ jobs:
         run: |
           node --check server/server.js
           node --check online-client.js
+          node --check game.js
+          node --check citadel-3d.js
+          node --check ui-hud-layout.js
+          node --check citadel-quick-dock.js
           npm run test:ronin
+          npm run test:citadel-quickdock
           LINE_COUNT=$(wc -l < server/server.js)
           echo "server/server.js possui ${LINE_COUNT} linhas."
           test "$LINE_COUNT" -ge 1000

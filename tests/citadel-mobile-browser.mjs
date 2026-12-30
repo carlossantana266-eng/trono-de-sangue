@@ -83,6 +83,9 @@ try {
     lowerButtons:['ts-cr-btn','ts-rx-btn','ts-extras-dock','ts-sv-btn'].map(id=>!!document.getElementById(id)),
     dock:!!document.querySelector('#ts-citadel-quickdock'),
     dockVisible:!!document.querySelector('#ts-citadel-quickdock') && getComputedStyle(document.querySelector('#ts-citadel-quickdock')).display!=='none',
+    dockExpanded:document.querySelector('#ts-cqd-toggle')?.getAttribute('aria-expanded'),
+    dockBottom:document.querySelector('#ts-cqd-toggle')?.getBoundingClientRect().bottom,
+    navTop:document.querySelector('.hud-bottom')?.getBoundingClientRect().top,
     profile:!!document.querySelector('#ts-prof-btn'),
     navVisible:getComputedStyle(document.querySelector('.hud-bottom')).display!=='none',
     save:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}')
@@ -98,6 +101,8 @@ try {
   assert(values.topBar && values.topButtons.every(Boolean),'Online/Ranking/Alliance/Events bar should mount');
   assert(values.lowerButtons.every(Boolean),'Chronicles/Central/Extras/Salvage controls should mount');
   assert(values.dock && values.dockVisible,'collapsible Citadel dock should be visible above bottom nav');
+  assert.equal(values.dockExpanded,'false','quick dock should start collapsed');
+  assert(values.dockBottom<=values.navTop,'quick dock arrow must sit above bottom navigation');
   assert(values.navVisible,'bottom navigation should remain visible');
 
   await page.locator('#ts-cqd-toggle').click();
@@ -107,6 +112,9 @@ try {
     return {expanded:document.querySelector('#ts-cqd-toggle')?.getAttribute('aria-expanded'),panelVisible:panel && getComputedStyle(panel).opacity==='1',direction:row && getComputedStyle(row).flexDirection,overflowX:row && getComputedStyle(row).overflowX,actions:[...row.querySelectorAll('button')].map(b=>b.id||b.textContent.trim())};
   });
   log.push('DOCK_EXPANDED: '+JSON.stringify(dockLayout));
+  const expandedDockBounds=await page.evaluate(()=>({rowBottom:document.querySelector('#ts-cqd-row').getBoundingClientRect().bottom,navTop:document.querySelector('.hud-bottom').getBoundingClientRect().top}));
+  log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedDockBounds));
+  assert(expandedDockBounds.rowBottom<=expandedDockBounds.navTop,'expanded quick dock row must remain above bottom navigation');
   assert.equal(dockLayout.expanded,'true');
   assert.equal(dockLayout.direction,'row');
   assert(['auto','scroll'].includes(dockLayout.overflowX),'dock row must be horizontally scrollable');

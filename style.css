@@ -625,22 +625,21 @@ body.ts-tab-world #ts-bottom-dock {
 #ts-citadel-quickdock { display: none; }
 body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !important; }
 #ts-citadel-quickdock {
-  position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(var(--ts-nav-h, 64px) + 5px);
-  z-index: 29;
+  position: relative;
+  width: 100%;
+  z-index: auto;
   display: none;
   flex-direction: row;
-  align-items: flex-end;
-  gap: 5px;
+  align-items: center;
+  gap: 6px;
   pointer-events: none;
+  margin: 8px 0 10px;
   padding: 0 8px;
   box-sizing: border-box;
 }
 #ts-cqd-panel { flex: 1 1 auto; min-width: 0; max-width: 0; }
-#ts-citadel-quickdock.is-expanded #ts-cqd-panel { max-width: 100%; }
-#ts-cqd-toggle { flex: 0 0 auto; order: 2; }
+#ts-citadel-quickdock.is-expanded #ts-cqd-panel { max-width: none; }
+#ts-cqd-toggle { flex: 0 0 auto; order: 2; position: relative; z-index: 1; }
 #ts-cqd-panel {
   max-height: 0;
   opacity: 0;

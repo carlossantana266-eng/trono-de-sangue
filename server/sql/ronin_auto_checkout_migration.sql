@@ -45,7 +45,7 @@ BEGIN
   FROM public.tds_orders
   WHERE provider = 'ronin'
     AND channel = 'web'
-    AND status IN ('PENDING', 'CONFIRMING')
+    AND pg_catalog.upper(status) IN ('PENDING', 'CONFIRMING')
     AND expires_at >= p_created_at
     AND pg_catalog.lower(username) = pg_catalog.lower(p_username)
     AND pg_catalog.lower(wallet_address) = pg_catalog.lower(p_wallet_address)

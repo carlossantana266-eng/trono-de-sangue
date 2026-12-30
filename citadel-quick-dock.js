@@ -197,7 +197,15 @@
       btn.addEventListener('click', () => setTimeout(moveDockButtons, 50));
     });
     if (typeof MutationObserver === 'function') {
-      observer = new MutationObserver(() => {
+      observer = new MutationObserver((mutations) => {
+        const externalMutation = mutations.some((mutation) => {
+          const target = mutation.target && mutation.target.nodeType === 1
+            ? mutation.target
+            : (mutation.target && mutation.target.parentElement);
+          return !(target && target.closest && target.closest('#' + DOCK_ID));
+        });
+        // Ignora as próprias atualizações de texto/classe do dock para evitar ciclo de observer.
+        if (!externalMutation) return;
         if (!syncing) moveDockButtons();
         refreshBadge();
       });

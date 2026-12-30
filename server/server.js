@@ -141,7 +141,7 @@ function getRoninPublicConfig() {
 }
 
 let roninRpcSeq = 1;
-async function roninRpcCall(method, params) {
+async function roninRpcCall(method, params, timeoutMs) {
   if (!RONIN_RPC_URL) {
     throw new Error('RONIN_RPC_URL não configurado.');
   }
@@ -154,7 +154,7 @@ async function roninRpcCall(method, params) {
       method,
       params: Array.isArray(params) ? params : []
     }),
-    signal: AbortSignal.timeout(RONIN_AUTO_SCAN_TIMEOUT_MS)
+    signal: AbortSignal.timeout(Math.max(10, Math.min(Number(timeoutMs) || RONIN_AUTO_SCAN_TIMEOUT_MS, RONIN_AUTO_SCAN_TIMEOUT_MS)))
   });
   if (!resp.ok) {
     throw new Error('RPC Ronin respondeu HTTP ' + resp.status);
@@ -166,9 +166,9 @@ async function roninRpcCall(method, params) {
   return data ? data.result : null;
 }
 
-async function verifyRoninTxOnChain(txHash, order) {
+async function verifyRoninTxOnChain(txHash, order, timeoutMs) {
   const cleanHash = String(txHash || '').trim().toLowerCase();
-  const chainIdHex = await roninRpcCall('eth_chainId', []);
+  const chainIdHex = await roninRpcCall('eth_chainId', [], timeoutMs);
   const chainIdBig = parseWeiBigInt(chainIdHex);
   if (chainIdBig === null || chainIdBig !== BigInt(RONIN_CHAIN_ID)) {
     return {
@@ -179,7 +179,7 @@ async function verifyRoninTxOnChain(txHash, order) {
     };
   }
 
-  const tx = await roninRpcCall('eth_getTransactionByHash', [cleanHash]);
+  const tx = await roninRpcCall('eth_getTransactionByHash', [cleanHash], timeoutMs);
   if (!tx) {
     return {
       ok: false,
@@ -222,7 +222,7 @@ async function verifyRoninTxOnChain(txHash, order) {
     };
   }
 
-  const receipt = await roninRpcCall('eth_getTransactionReceipt', [cleanHash]);
+  const receipt = await roninRpcCall('eth_getTransactionReceipt', [cleanHash], timeoutMs);
   if (!receipt || !receipt.blockNumber) {
     return { ok: true, confirming: true, confirmations: 0 };
   }
@@ -238,7 +238,7 @@ async function verifyRoninTxOnChain(txHash, order) {
   }
 
   const receiptBlock = parseWeiBigInt(receipt.blockNumber);
-  const minedBlock = receiptBlock === null ? null : await roninRpcCall('eth_getBlockByNumber', ['0x' + receiptBlock.toString(16), false]);
+  const minedBlock = receiptBlock === null ? null : await roninRpcCall('eth_getBlockByNumber', ['0x' + receiptBlock.toString(16), false], timeoutMs);
   const blockTimestamp = parseWeiBigInt(minedBlock && minedBlock.timestamp);
   const createdAt = Number(order.createdAt || 0);
   const expiresAt = Number(order.expiresAt || 0);
@@ -249,7 +249,7 @@ async function verifyRoninTxOnChain(txHash, order) {
   if ((!RONIN_ALLOW_PRECREATED_TX && minedAtMs < createdAt - 30000) || minedAtMs > expiresAt + 60000) {
     return { ok: false, httpStatus: 400, code: 'TX_OUTSIDE_ORDER_WINDOW', error: 'A transação foi minerada fora da janela de tempo permitida para este pedido.' };
   }
-  const latestHex = await roninRpcCall('eth_blockNumber', []);
+  const latestHex = await roninRpcCall('eth_blockNumber', [], timeoutMs);
   const latestBlock = parseWeiBigInt(latestHex);
   if (latestBlock === null || receiptBlock === null || latestBlock < receiptBlock) {
     return { ok: true, confirming: true, confirmations: 0 };
@@ -284,7 +284,7 @@ async function scanRoninOrderForPayment(ord) {
     return { scanned: false, expired: true };
   }
 
-  const latestRaw = await roninRpcCall('eth_blockNumber', []);
+  const latestRaw = await roninRpcCall('eth_blockNumber', [], Math.max(10, deadline - Date.now()));
   const latest = parseWeiBigInt(latestRaw);
   if (latest === null) throw new Error('eth_blockNumber inválido');
   let start = ord.lastScannedBlock != null ? BigInt(ord.lastScannedBlock) + 1n : (ord.createdBlock != null && Number(ord.createdBlock) > 0 ? BigInt(ord.createdBlock) : (latest > 20n ? latest - 20n : 0n));
@@ -298,7 +298,7 @@ async function scanRoninOrderForPayment(ord) {
 
   for (let blockNo = start; blockNo <= end; blockNo++) {
     if (Date.now() >= deadline) break;
-    const block = await roninRpcCall('eth_getBlockByNumber', ['0x' + blockNo.toString(16), true]);
+    const block = await roninRpcCall('eth_getBlockByNumber', ['0x' + blockNo.toString(16), true], Math.max(10, deadline - Date.now()));
     const txs = block && Array.isArray(block.transactions) ? block.transactions : [];
     let interrupted = false;
     for (const tx of txs) {
@@ -310,7 +310,7 @@ async function scanRoninOrderForPayment(ord) {
       const txHash = String(tx.hash).toLowerCase();
       const reused = await store.findRoninOrderByTxHash(txHash);
       if (reused && reused.referenceId !== refId) continue;
-      const check = await verifyRoninTxOnChain(txHash, ord);
+      const check = await verifyRoninTxOnChain(txHash, ord, Math.max(10, deadline - Date.now()));
       if (!check.ok) continue;
       if (check.confirming) {
         await store.updateRoninOrder(refId, { status: 'CONFIRMING', tx_hash: txHash, confirmations: Number(check.confirmations || 0), last_scanned_block: scannedTo.toString() });

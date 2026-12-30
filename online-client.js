@@ -2296,7 +2296,7 @@
     }, 10000);
     state.roninCountdownTimer = setInterval(function () {
       if (!state.roninOrder || state.roninOrder.refId !== refId || isNativeApp()) { stopRoninPolling(); return; }
-      if (Number(state.roninOrder.expiresAt || 0) <= Date.now() && ['PENDING','CONFIRMING'].includes(String(state.roninOrder.status || '').toUpperCase())) {
+      if (Number(state.roninOrder.expiresAt || 0) + 60000 <= Date.now() && ['PENDING','CONFIRMING'].includes(String(state.roninOrder.status || '').toUpperCase())) {
         state.roninOrder.status = 'EXPIRED'; stopRoninPolling();
       }
       renderRoninShopCard();

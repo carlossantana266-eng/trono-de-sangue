@@ -104,14 +104,14 @@
 
   // Rota exata pela estrada amarela e ponte de pedra (882,898) de 1798563308190.jpg
   const CARAVAN_ROUTE = [
-    { x: 264,  y: 452 },  // Estrada próxima a [LUA] Lady Lyra
-    { x: 336,  y: 520 },
-    { x: 312,  y: 628 },
-    { x: 408,  y: 668 },
-    { x: 516,  y: 716 },
-    { x: 588,  y: 808 },
-    { x: 684,  y: 824 },
-    { x: 786,  y: 874 },
+    { x: 278,  y: 472 },  // Estrada próxima a [LUA] Lady Lyra
+    { x: 336,  y: 536 },
+    { x: 312,  y: 632 },
+    { x: 408,  y: 676 },
+    { x: 516,  y: 728 },
+    { x: 588,  y: 822 },
+    { x: 684,  y: 848 },
+    { x: 786,  y: 882 },
     { x: 882,  y: 898 },  // Ponte de pedra principal
     { x: 966,  y: 948 },
     { x: 1032, y: 988 },

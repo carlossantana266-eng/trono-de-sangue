@@ -387,6 +387,26 @@
       '</svg>';
   }
 
+  const PORTRAIT_BASE = 'assets/heroes/';
+  function getHeroPortraitUrl(hero) {
+    const h = typeof hero === 'string' ? HERO_MAP[hero] : hero;
+    return h ? (PORTRAIT_BASE + h.id + '.png') : '';
+  }
+
+  function buildHeroPortraitHtml(hero, size) {
+    const h = typeof hero === 'string' ? HERO_MAP[hero] : hero;
+    if (!h) return '';
+    const t = TIERS[h.tier] || TIERS.A;
+    const sz = size || 40;
+    const borderCol = t.prismatic ? '#fde047' : t.border;
+    const url = getHeroPortraitUrl(h);
+    const svg = buildHeroSvg(h, sz);
+    return '<span class="ts-hg-portrait' + (t.prismatic ? ' prismatic' : '') + '" style="width:' + sz + 'px;height:' + sz + 'px;border-color:' + borderCol + ';">' +
+      '<img src="' + esc(url) + '" alt="' + esc(h.name) + '" loading="lazy" decoding="async" onerror="var p=this.parentNode;if(p){this.style.display=\'none\';var s=p.querySelector(\'.ts-hg-svg-fb\');if(s)s.style.display=\'block\';}"/>' +
+      '<span class="ts-hg-svg-fb" style="display:none;width:100%;height:100%;">' + svg + '</span>' +
+      '</span>';
+  }
+
   const canvasImgCache = Object.create(null);
   function getHeroCanvasImage(id) {
     const h = HERO_MAP[id];
@@ -394,10 +414,20 @@
     if (canvasImgCache[id] !== undefined) return canvasImgCache[id];
     canvasImgCache[id] = null;
     try {
-      const svg = buildHeroSvg(h, 64);
-      const img = new Image();
-      img.onload = () => { canvasImgCache[id] = img; };
-      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+      const png = new Image();
+      png.decoding = 'async';
+      png.onload = () => {
+        if ((png.naturalWidth || png.width) > 0) canvasImgCache[id] = png;
+      };
+      png.onerror = () => {
+        try {
+          const svg = buildHeroSvg(h, 64);
+          const fb = new Image();
+          fb.onload = () => { canvasImgCache[id] = fb; };
+          fb.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+        } catch (_) {}
+      };
+      png.src = getHeroPortraitUrl(h);
     } catch (_) {}
     return canvasImgCache[id];
   }
@@ -864,6 +894,10 @@
       '.ts-hg-pack.prismatic { border-color: #fde047; background: linear-gradient(155deg,rgba(69,10,10,0.92),rgba(46,16,101,0.94),rgba(12,74,110,0.92)); }',
       '.ts-hg-pack-top { display: flex; align-items: center; gap: 9px; min-width: 0; }',
       '.ts-hg-pack-top svg, .ts-hg-hcard-top svg, .ts-hg-rcard svg { flex-shrink: 0; display: block; }',
+      '.ts-hg-portrait { position: relative; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; border-radius: 9px; overflow: hidden; border: 1.5px solid #64748b; background: #0f172a; box-shadow: 0 2px 8px rgba(0,0,0,0.45); }',
+      '.ts-hg-portrait.prismatic { border-color: #fde047; box-shadow: 0 0 10px rgba(251,146,60,0.5); }',
+      '.ts-hg-portrait img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 18%; display: block; }',
+      '.ts-hg-portrait .ts-hg-svg-fb { align-items: center; justify-content: center; }',
       '.ts-hg-pack-meta { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }',
       '.ts-hg-pack-title { font: 800 12.6px/1.18 "Inter", system-ui, sans-serif; color: #fef3c7; }',
       '.ts-hg-pack-items { display: flex; flex-wrap: wrap; gap: 4px; }',
@@ -923,7 +957,7 @@
           const h = HERO_MAP[r.heroId] || HERO_CATALOG[0];
           const t = TIERS[r.tier] || TIERS.A;
           return '<div class="ts-hg-rcard" style="--tb:' + t.border + ';--tg:' + t.glow + ';animation-delay:' + (i * 0.045) + 's;">' +
-            buildHeroSvg(h, lastReveal.length === 1 ? 52 : 34) +
+            buildHeroPortraitHtml(h, lastReveal.length === 1 ? 52 : 36) +
             '<span class="ts-hg-tier ' + (t.prismatic ? 'prismatic' : '') + '" style="--tc:' + t.color + ';--tb:' + t.border + ';">' + esc(t.label) + '</span>' +
             '<div class="ts-hg-rcard-name">' + esc(h.short) + '</div>' +
             '<div class="ts-hg-rcard-sub">' + (r.isNew ? 'NOVO!' : ('+' + r.shards + ' frag.')) + '</div>' +
@@ -1058,7 +1092,7 @@
 
       return '<div class="ts-hg-pack' + (t.prismatic ? ' prismatic' : '') + '" style="--tb:' + t.border + ';">' +
         '<div class="ts-hg-pack-top">' +
-          buildHeroSvg(previewHero, 46) +
+          buildHeroPortraitHtml(previewHero, 48) +
           '<div class="ts-hg-pack-meta">' +
             '<div class="ts-hg-row" style="gap:5px;flex-wrap:wrap;">' +
               '<span class="ts-hg-tier ' + (t.prismatic ? 'prismatic' : '') + '" style="--tc:' + t.color + ';--tb:' + t.border + ';">' + esc(t.label) + '</span>' +
@@ -1136,7 +1170,7 @@
         const canUp = h.unlocked && h.stars < 5 && h.shards >= nextCost;
         return '<div class="ts-hg-hcard' + (h.unlocked ? '' : ' locked') + '" style="--tb:' + t.border + ';">' +
           '<div class="ts-hg-hcard-top">' +
-            buildHeroSvg(h, 30) +
+            buildHeroPortraitHtml(h, 34) +
             '<div style="min-width:0;flex:1;">' +
               '<div class="ts-hg-hcard-name">' + esc(h.name) + '</div>' +
               '<div class="ts-hg-row" style="gap:4px;"><span class="ts-hg-tier ' + (t.prismatic ? 'prismatic' : '') + '" style="--tc:' + t.color + ';--tb:' + t.border + ';">' + esc(t.label) + '</span>' +
@@ -1210,8 +1244,8 @@
   function init() {
     loadState();
     injectStyles();
-    // Pré-carrega monogramas em memória para o Canvas do mapa
-    HERO_CATALOG.forEach((h) => { if (!h.starter) getHeroCanvasImage(h.id); });
+    // Pré-carrega retratos reais de assets/heroes/ em memória para o Canvas e cards
+    HERO_CATALOG.forEach((h) => { getHeroCanvasImage(h.id); });
 
     // Observa abertura/mudança de abas em Crônicas (injeção limpa na aba Heróis)
     const mo = new MutationObserver(() => { enhanceCronicasOverlay(); });
@@ -1254,6 +1288,8 @@
     addTokens,
     performPull,
     buildHeroSvg,
+    getHeroPortraitUrl,
+    buildHeroPortraitHtml,
     getHeroCanvasImage,
     openRecruitModal,
     openPacksTab,

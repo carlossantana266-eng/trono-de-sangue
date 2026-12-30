@@ -8,7 +8,7 @@
   const origSetItem = Storage.prototype.setItem;
 
   const NATIVE_SKILLS = {
-    aldric: { name: 'Aldric', icon: '⚔️', skill: 'Golpe Brutal', desc: '2.2× dano direto', type: 'burst', mult: 2.2 },
+    aldric: { name: 'Sir Alaric', icon: '⚔️', skill: 'Golpe Brutal', desc: '2.2× dano direto', type: 'burst', mult: 2.2 },
     lyra: { name: 'Lyra', icon: '🏹', skill: 'Disparo Duplo', desc: '2 flechas de 1.25× dano', type: 'double', mult: 1.25 },
     kaelen: { name: 'Kaelen', icon: '🛡️', skill: 'Bastião Real', desc: 'Cura 24% HP + contra-ataque 1.1×', type: 'shield', mult: 1.1 }
   };
@@ -523,10 +523,19 @@
     let note = '';
 
     if (useDragon) {
+      const trioDr = (window.TDS_TRIO && typeof window.TDS_TRIO.getDragonInfo === 'function') ? window.TDS_TRIO.getDragonInfo() : null;
       const ds = dragonStage(state.dragon.lvl);
-      dmg = Math.floor((90 + state.dragon.lvl * 22) * ds.mult);
+      const isEggStage = trioDr ? (trioDr.stageIndex === 0) : (ds.label === 'Ovo');
+      if (isEggStage) {
+        toast('🥚 O dragão ainda está no Ovo! Eclode em Filhote.', true);
+        tac.round--;
+        return;
+      }
+      const dName = (trioDr && trioDr.name) || state.dragon.name || 'Ignis';
+      const stageMult = trioDr ? (1 + trioDr.stageIndex * 0.55) : ds.mult;
+      dmg = Math.floor((90 + state.dragon.lvl * 22) * stageMult);
       tac.eHp = Math.max(0, tac.eHp - dmg);
-      tac.log.unshift('🐉 Sopro de ' + state.dragon.name + ' causou ' + dmg + ' dano!');
+      tac.log.unshift('🐉 Sopro de ' + dName + ' causou ' + dmg + ' dano!');
       tac.fury = Math.max(0, tac.fury - 30);
     } else if (useSkill && tac.fury >= 100) {
       tac.fury = 0;
@@ -969,55 +978,65 @@
   }
 
   function renderDragao(body) {
+    const trioDr = (window.TDS_TRIO && typeof window.TDS_TRIO.getDragonInfo === 'function') ? window.TDS_TRIO.getDragonInfo() : null;
+    const drName = (trioDr && trioDr.name) || state.dragon.name || 'Ignis';
+    if (state.dragon.name !== drName) state.dragon.name = drName;
     const st = dragonStage(state.dragon.lvl);
+    const isEggStage = trioDr ? (trioDr.stageIndex === 0) : (st.label === 'Ovo');
     const need = dragonXpNeed(state.dragon.lvl);
-    const db = document.createElement('div');
-    db.className = 'ts-cr-box';
-    const hdr = document.createElement('div');
-    hdr.innerHTML = '<b>' + st.icon + ' ' + escapeHtml(state.dragon.name) + ' · ' + st.label + ' (Nv. ' + state.dragon.lvl + ')</b>';
-    db.appendChild(hdr);
+    if (!trioDr) {
+      const db = document.createElement('div');
+      db.className = 'ts-cr-box';
+      const hdr = document.createElement('div');
+      hdr.innerHTML = '<b>' + st.icon + ' ' + escapeHtml(drName) + ' · ' + st.label + ' (Nv. ' + state.dragon.lvl + ')</b>';
+      db.appendChild(hdr);
 
-    const bar = document.createElement('div');
-    bar.className = 'ts-cr-bar';
-    bar.innerHTML = '<div class="ts-cr-fill" style="width:' + Math.min(100, (state.dragon.xp / need) * 100) + '%;background:#ff8c3a;"></div>';
-    db.appendChild(bar);
-    const xpTxt = document.createElement('div');
-    xpTxt.style.cssText = 'font-size:10.5px;color:#cbbba0;';
-    xpTxt.textContent = 'XP: ' + state.dragon.xp + '/' + need + ' · Dano do Sopro: ~' + Math.floor((90 + state.dragon.lvl * 22) * st.mult);
-    db.appendChild(xpTxt);
+      const bar = document.createElement('div');
+      bar.className = 'ts-cr-bar';
+      bar.innerHTML = '<div class="ts-cr-fill" style="width:' + Math.min(100, (state.dragon.xp / need) * 100) + '%;background:#ff8c3a;"></div>';
+      db.appendChild(bar);
+      const xpTxt = document.createElement('div');
+      xpTxt.style.cssText = 'font-size:10.5px;color:#cbbba0;';
+      xpTxt.textContent = isEggStage
+        ? ('XP: ' + state.dragon.xp + '/' + need + ' · 🥚 Ainda no Ovo (eclode em Filhote)')
+        : ('XP: ' + state.dragon.xp + '/' + need + ' · Dano do Sopro: ~' + Math.floor((90 + state.dragon.lvl * 22) * st.mult));
+      db.appendChild(xpTxt);
 
-    const nr = document.createElement('div');
-    nr.className = 'ts-cr-row';
-    const ni = document.createElement('input');
-    ni.className = 'ts-cr-in'; ni.value = state.dragon.name; ni.maxLength = 18;
-    const nb = document.createElement('button');
-    nb.type = 'button'; nb.className = 'ts-cr-btn alt sm'; nb.textContent = 'Renomear';
-    nb.onclick = () => {
-      const clean = (ni.value || '').trim().slice(0, 18);
-      if (!clean) return;
-      state.dragon.name = clean; saveState(); toast('Dragão renomeado!'); render();
-    };
-    nr.appendChild(ni); nr.appendChild(nb);
-    db.appendChild(nr);
-
-    const fr = document.createElement('div');
-    fr.className = 'ts-cr-row';
-    [['Comida (2k)', { food: 2000 }, 45], ['Ferro (1.5k)', { iron: 1500 }, 55], ['Ouro (800)', { gold: 800 }, 85]].forEach(([lbl, cost, xp]) => {
-      const b = document.createElement('button');
-      b.type = 'button'; b.className = 'ts-cr-btn sm'; b.style.flex = '1'; b.textContent = lbl + ' +' + xp + 'XP';
-      b.onclick = () => {
-        if (!spendPending(cost)) return;
-        grantDragonXp(xp); addPassXp(12); saveState(); render();
+      const nr = document.createElement('div');
+      nr.className = 'ts-cr-row';
+      const ni = document.createElement('input');
+      ni.className = 'ts-cr-in'; ni.value = drName; ni.maxLength = 18;
+      const nb = document.createElement('button');
+      nb.type = 'button'; nb.className = 'ts-cr-btn alt sm'; nb.textContent = 'Renomear';
+      nb.onclick = () => {
+        const clean = (ni.value || '').trim().slice(0, 18);
+        if (!clean) return;
+        state.dragon.name = clean; saveState(); toast('Dragão renomeado!'); render();
       };
-      fr.appendChild(b);
-    });
-    db.appendChild(fr);
-    body.appendChild(db);
+      nr.appendChild(ni); nr.appendChild(nb);
+      db.appendChild(nr);
+
+      const fr = document.createElement('div');
+      fr.className = 'ts-cr-row';
+      [['Comida (2k)', { food: 2000 }, 45], ['Ferro (1.5k)', { iron: 1500 }, 55], ['Ouro (800)', { gold: 800 }, 85]].forEach(([lbl, cost, xp]) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'ts-cr-btn sm'; b.style.flex = '1'; b.textContent = lbl + ' +' + xp + 'XP';
+        b.onclick = () => {
+          if (!spendPending(cost)) return;
+          grantDragonXp(xp); addPassXp(12); saveState(); render();
+        };
+        fr.appendChild(b);
+      });
+      db.appendChild(fr);
+      body.appendChild(db);
+    }
 
     // Duelo Tático com Barra de Fúria
     const tb = document.createElement('div');
     tb.className = 'ts-cr-box';
-    tb.innerHTML = '<b>⚡ Duelo Tático (Habilidades Ativas + Sopro)</b>';
+    tb.innerHTML = isEggStage
+      ? '<b>⚡ Duelo Tático (Habilidades Ativas)</b>'
+      : '<b>⚡ Duelo Tático (Habilidades Ativas + Sopro)</b>';
     const heroes = getAllHeroes();
     if (!selectedHeroId && heroes.length) selectedHeroId = heroes[0].id;
     const hs = document.createElement('select');
@@ -1030,6 +1049,12 @@
     });
     hs.onchange = () => { selectedHeroId = hs.value; };
     tb.appendChild(hs);
+    if (isEggStage) {
+      const eggNote = document.createElement('div');
+      eggNote.style.cssText = 'font-size:10px;color:#cbd5e1;margin-top:4px;';
+      eggNote.textContent = '🥚 Dragão ainda na fase Ovo — oculto no mapa e em combate até eclodir em Filhote.';
+      tb.appendChild(eggNote);
+    }
 
     if (!tac || tac.done) {
       const startB = document.createElement('button');
@@ -1041,7 +1066,7 @@
         startTactical('duel', 'Campeão Sombrio', pwr, () => {
           const g = Math.floor(700 * castleBonus().goldMult);
           addPending({ gold: g, shards: 7, dragonXp: 40 });
-          toast('Vitória tática! +' + g + ' ouro, +7 frag., +40 XP Dragão!');
+          toast('Vitória tática! +' + g + ' ouro, +7 frag., +40 XP ' + drName + '!');
         });
       };
       tb.appendChild(startB);
@@ -1068,11 +1093,14 @@
         skB.type = 'button'; skB.className = 'ts-cr-btn sm'; skB.style.flex = '1';
         skB.disabled = tac.fury < 100; skB.textContent = '✨ ' + tac.hero.skill;
         skB.onclick = () => stepTactical(true, false);
-        const drB = document.createElement('button');
-        drB.type = 'button'; drB.className = 'ts-cr-btn alt sm'; drB.style.flex = '1';
-        drB.disabled = tac.fury < 30; drB.textContent = '🐉 Sopro';
-        drB.onclick = () => stepTactical(false, true);
-        ar.appendChild(atkB); ar.appendChild(skB); ar.appendChild(drB);
+        ar.appendChild(atkB); ar.appendChild(skB);
+        if (!isEggStage) {
+          const drB = document.createElement('button');
+          drB.type = 'button'; drB.className = 'ts-cr-btn alt sm'; drB.style.flex = '1';
+          drB.disabled = tac.fury < 30; drB.textContent = '🐉 Sopro';
+          drB.onclick = () => stepTactical(false, true);
+          ar.appendChild(drB);
+        }
         tb.appendChild(ar);
       }
 
@@ -1522,6 +1550,9 @@
     positionBtn();
     setTimeout(positionBtn, 450);
     window.addEventListener('resize', positionBtn);
+    window.addEventListener('tds-dragon-updated', () => {
+      if (overlay && overlay.style.display === 'flex' && tab === 'dragao') render();
+    });
     setInterval(() => {
       if (overlay.style.display === 'flex' && (tab === 'herois' || tab === 'reino')) {
         // atualiza timers de expedições/rebelião sem fechar inputs

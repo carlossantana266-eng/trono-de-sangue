@@ -56,14 +56,15 @@
   const MARCH_SHEET_FILES = {
     chariot: 'carruagem-farao.png',
     troops:  'sprites-tropas.png',
-    heroes:  'sprites-herois.png'
+    heroes:  'sprites-herois.png',
+    caravan: 'caravana_dourada.png'
   };
   // Recorte normalizado de cabeça/busto após trim da bounding box de cada herói
   const HERO_PORTRAIT_CROPS = {
-    alaric: { cx: 0.45, cy: 0.21, size: 0.36 },
+    alaric: { cx: 0.46, cy: 0.19, size: 0.35 },
     lyra:   { cx: 0.50, cy: 0.19, size: 0.34 },
-    kael:   { cx: 0.45, cy: 0.24, size: 0.32 },
-    bram:   { cx: 0.63, cy: 0.23, size: 0.34 }
+    kael:   { cx: 0.46, cy: 0.22, size: 0.32 },
+    bram:   { cx: 0.44, cy: 0.20, size: 0.34 }
   };
 
   const WORLD_W = 1200;
@@ -295,6 +296,7 @@
   let marchSheetsStarted = false;
   let marchSprites = {
     chariot: null,
+    caravan: null,
     troops: Object.create(null),
     heroes: Object.create(null),
     portraits: Object.create(null)
@@ -304,10 +306,12 @@
     sheets: {
       chariot: { src: WORLD_SPRITE_BASE + MARCH_SHEET_FILES.chariot, state: 'idle', ok: false },
       troops:  { src: WORLD_SPRITE_BASE + MARCH_SHEET_FILES.troops,  state: 'idle', ok: false },
-      heroes:  { src: WORLD_SPRITE_BASE + MARCH_SHEET_FILES.heroes,  state: 'idle', ok: false }
+      heroes:  { src: WORLD_SPRITE_BASE + MARCH_SHEET_FILES.heroes,  state: 'idle', ok: false },
+      caravan: { src: WORLD_SPRITE_BASE + MARCH_SHEET_FILES.caravan, state: 'idle', ok: false }
     },
     ready: {
       chariot: false,
+      caravan: false,
       troops: { infantry: false, archers: false, cavalry: false, supply_wagon: false },
       heroes: { alaric: false, lyra: false, kael: false, bram: false },
       portraits: { alaric: false, lyra: false, kael: false, bram: false }
@@ -2729,7 +2733,6 @@
         syncHud(false);
         syncTracker(now, false);
         syncInvasionAlert(now, false);
-        syncCaravanAlert(now, false);
         syncTrioAlert(now, false);
         if (searchOpen) renderSearchPanel(false);
         if (activeModal && overlayEl && overlayEl.style.display === 'flex') {
@@ -2815,6 +2818,10 @@
         }
       }
     }
+    if (window.TDS_WORLD_RPG) {
+      try { window.TDS_WORLD_RPG.tickCaravan(now); } catch (_) {}
+    }
+    syncCaravanAlert(now, false);
   }
 
   // =========================================================
@@ -2858,7 +2865,7 @@
     const z = Math.max(0.34, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
     const cv = getCaravanInfo(now);
-    if (cv && Math.hypot(wx - cv.x, wy - (cv.y - 6)) <= Math.max(38, 34 * uScale)) {
+    if (cv && Math.hypot(wx - cv.x, wy - (cv.y - 4 * uScale)) <= Math.max(28, 25 * uScale)) {
       return { kind: 'caravan' };
     }
     if (state && state.invasion && state.invasion.status === 'marching') {
@@ -3151,6 +3158,22 @@
       spritesStatus.ready.chariot = !!marchSprites.chariot;
     });
 
+    // 1b) Caravana Dourada (caravana_dourada.png com fallback 1798594708975.png)
+    loadSingleSheet('caravan', (img, iw, ih) => {
+      const workScale = Math.min(1, 512 / Math.max(iw, ih));
+      const sw = Math.max(1, Math.round(iw * workScale));
+      const sh = Math.max(1, Math.round(ih * workScale));
+      const base = makeOffscreenCanvas(sw, sh);
+      if (base) {
+        const bctx = base.getContext('2d');
+        if (bctx) bctx.drawImage(img, 0, 0, sw, sh);
+        marchSprites.caravan = bakeTrimmedCanvas(base, 0, 0, sw, sh, 240) || img;
+      } else {
+        marchSprites.caravan = img;
+      }
+      spritesStatus.ready.caravan = !!marchSprites.caravan;
+    });
+
     // 2) Folha 2x2 de Tropas (infantry, archers, cavalry, supply_wagon)
     loadSingleSheet('troops', (img, iw, ih) => {
       const workScale = Math.min(1, 640 / Math.max(iw, ih));
@@ -3179,7 +3202,7 @@
       });
     });
 
-    // 3) Folha 2x2 de Heróis + retratos circulares (alaric, lyra, kael, bram)
+    // 3) Folha 2x2 de Heróis + retratos PNG de assets/heroes/ (alaric, lyra, kael, bram)
     loadSingleSheet('heroes', (img, iw, ih) => {
       const workScale = Math.min(1, 640 / Math.max(iw, ih));
       const sw = Math.max(2, Math.round(iw * workScale));
@@ -3204,10 +3227,28 @@
         const cv = bakeTrimmedCanvas(base, qx, qy, qw, qh, 168);
         marchSprites.heroes[hid] = cv;
         spritesStatus.ready.heroes[hid] = !!cv;
-        const pcv = bakeHeroPortrait(cv, hid);
-        marchSprites.portraits[hid] = pcv;
-        spritesStatus.ready.portraits[hid] = !!pcv;
+        if (!marchSprites.portraits[hid]) {
+          const pcv = bakeHeroPortrait(cv, hid);
+          marchSprites.portraits[hid] = pcv;
+          spritesStatus.ready.portraits[hid] = !!pcv;
+        }
       });
+    });
+
+    // Pré-carrega retratos dedicados de assets/heroes/ para medalhões no mapa
+    ['alaric', 'lyra', 'kael', 'bram'].forEach((hid) => {
+      try {
+        const pImg = new Image();
+        pImg.decoding = 'async';
+        pImg.onload = () => {
+          if ((pImg.naturalWidth || pImg.width) > 0) {
+            marchSprites.portraits[hid] = pImg;
+            spritesStatus.ready.portraits[hid] = true;
+            if (isWorldTabActive()) renderCanvas();
+          }
+        };
+        pImg.src = 'assets/heroes/' + hid + '.png';
+      } catch (_) {}
     });
   }
 
@@ -4922,62 +4963,58 @@
     }
     const z = Math.max(0.34, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
-    const bob = Math.sin(simTime * 6.5) * 1.4;
+    const cavSp = marchSprites.caravan;
+    const bob = Math.sin(simTime * 5.8) * (cavSp ? 0.9 : 1.4);
     const dir = cv.dir >= 0 ? 1 : -1;
 
     c.save();
-    // Sombra elíptica semitransparente e halo dourado discreto (sem disco/anel rígido)
-    castShadow(c, cv.x, cv.y + 11.5 * uScale, 25 * uScale, 7.2 * uScale, 0.30);
-    glow(c, cv.x, cv.y - 1 * uScale, 29 * uScale, 'rgba(253,224,71,0.20)', 'rgba(253,224,71,0)');
-    c.save();
-    const ringPulse = 0.28 + Math.sin(simTime * 4.2) * 0.14;
-    c.globalAlpha = ringPulse;
-    c.strokeStyle = '#fde047';
-    c.lineWidth = 1.25;
-    c.beginPath();
-    c.ellipse(cv.x, cv.y + 11.5 * uScale, 26.5 * uScale, 8.2 * uScale, 0, 0, Math.PI * 2);
-    c.stroke();
+    // Sombra suave de contato diretamente sob rodas e cavalo
+    castShadow(c, cv.x + 1 * uScale, cv.y + 8.5 * uScale, 20 * uScale, 6 * uScale, 0.34);
+    glow(c, cv.x, cv.y - 1 * uScale, 28 * uScale, 'rgba(253,224,71,0.22)', 'rgba(253,224,71,0)');
+
+    if (cavSp) {
+      c.translate(cv.x, cv.y + bob);
+      // caravana_dourada.png aponta originalmente para a esquerda; espelha quando vai para a direita
+      c.scale((dir >= 0 ? -1 : 1) * uScale, uScale);
+      const iw = cavSp.naturalWidth || cavSp.width || 512;
+      const ih = cavSp.naturalHeight || cavSp.height || 384;
+      const drawW = 39; // ~36-40px proporcional aos castelos (74-82px) e monstros (44-58px)
+      const drawH = drawW * (ih / Math.max(1, iw));
+      c.drawImage(cavSp, -drawW * 0.5, 9 - drawH, drawW, drawH);
+    } else {
+      c.translate(cv.x, cv.y + bob);
+      c.scale(dir * uScale, uScale);
+      const wheelAng = simTime * 6.2;
+      c.fillStyle = '#78350f'; c.strokeStyle = '#fde047'; c.lineWidth = 1.6;
+      rr(c, -22, -10, 36, 15, 3); c.fill(); c.stroke();
+      c.fillStyle = '#b91c1c'; c.strokeStyle = '#facc15'; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(-22, -10); c.quadraticCurveTo(-4, -26, 14, -10); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#fde047';
+      c.fillRect(-10, -19, 3, 9);
+      c.fillRect(-2, -21, 3, 11);
+      c.fillRect(6, -18, 3, 8);
+      c.fillStyle = '#facc15'; c.fillRect(-19, -7, 10, 6);
+      c.fillStyle = '#fef9c3'; c.fillRect(-17, -6, 4, 2);
+      c.strokeStyle = '#d97706'; c.lineWidth = 1.6;
+      c.beginPath(); c.moveTo(12, 2); c.lineTo(22, 1); c.stroke();
+      c.strokeStyle = '#92400e'; c.lineWidth = 2.1;
+      c.beginPath();
+      c.moveTo(18, 3); c.lineTo(17 + Math.sin(simTime * 11) * 3, 10);
+      c.moveTo(25, 3); c.lineTo(26 - Math.sin(simTime * 11) * 3, 10);
+      c.stroke();
+      ell(c, 22, 0.5, 7.2, 4.2, '#f8fafc');
+      c.strokeStyle = '#78350f'; c.lineWidth = 1.05; c.stroke();
+      polyPath(c, [[26, -1], [29.5, -9], [33.5, -7.2], [32.5, -4], [29, -0.5]], '#f8fafc', '#78350f', 1.05);
+      c.fillStyle = '#d97706'; c.fillRect(28.5, -9, 1.5, 5);
+      polyPath(c, [[29.5, -9], [30.4, -12], [31.5, -8.8]], '#f8fafc', '#78350f', 0.9);
+      drawSpokedWheel(c, -13, 8, 7.2, wheelAng, true);
+      drawSpokedWheel(c, 6, 8, 7.2, wheelAng, true);
+      circ(c, -10, -24 + Math.sin(simTime * 8) * 2, 2.6, '#fef08a');
+    }
     c.restore();
 
-    c.translate(cv.x, cv.y + bob);
-    c.scale(dir * uScale, uScale);
-
-    // Carroça dourada ilustrada em canvas (visível mesmo em qualquer zoom)
-    const wheelAng = simTime * 6.2;
-    // Corpo dourado / mogno
-    c.fillStyle = '#78350f'; c.strokeStyle = '#fde047'; c.lineWidth = 1.6;
-    rr(c, -22, -10, 36, 15, 3); c.fill(); c.stroke();
-    // Toldo real carmesim e dourado
-    c.fillStyle = '#b91c1c'; c.strokeStyle = '#facc15'; c.lineWidth = 1.5;
-    c.beginPath(); c.moveTo(-22, -10); c.quadraticCurveTo(-4, -26, 14, -10); c.closePath(); c.fill(); c.stroke();
-    c.fillStyle = '#fde047';
-    c.fillRect(-10, -19, 3, 9);
-    c.fillRect(-2, -21, 3, 11);
-    c.fillRect(6, -18, 3, 8);
-    // Baú de moedas brilhando atrás
-    c.fillStyle = '#facc15'; c.fillRect(-19, -7, 10, 6);
-    c.fillStyle = '#fef9c3'; c.fillRect(-17, -6, 4, 2);
-    // Cavalo líder com arreio dourado puxando a carroça
-    c.strokeStyle = '#d97706'; c.lineWidth = 1.6;
-    c.beginPath(); c.moveTo(12, 2); c.lineTo(22, 1); c.stroke();
-    c.strokeStyle = '#92400e'; c.lineWidth = 2.1;
-    c.beginPath();
-    c.moveTo(18, 3); c.lineTo(17 + Math.sin(simTime * 11) * 3, 10);
-    c.moveTo(25, 3); c.lineTo(26 - Math.sin(simTime * 11) * 3, 10);
-    c.stroke();
-    ell(c, 22, 0.5, 7.2, 4.2, '#f8fafc');
-    c.strokeStyle = '#78350f'; c.lineWidth = 1.05; c.stroke();
-    polyPath(c, [[26, -1], [29.5, -9], [33.5, -7.2], [32.5, -4], [29, -0.5]], '#f8fafc', '#78350f', 1.05);
-    c.fillStyle = '#d97706'; c.fillRect(28.5, -9, 1.5, 5);
-    polyPath(c, [[29.5, -9], [30.4, -12], [31.5, -8.8]], '#f8fafc', '#78350f', 0.9);
-    // Rodas raiadas
-    drawSpokedWheel(c, -13, 8, 7.2, wheelAng, true);
-    drawSpokedWheel(c, 6, 8, 7.2, wheelAng, true);
-    // Brilho flutuante de moedas
-    circ(c, -10, -24 + Math.sin(simTime * 8) * 2, 2.6, '#fef08a');
-    c.restore();
-
-    const lblY = cv.y - 31 * uScale;
+    // Posiciona o selo ABAIXO da carroça para não encavalar embaixo de "Bandidos Nv.2"
+    const lblY = cv.y + 18.5 * uScale;
     queueOrDrawLabel(c, cv.x, lblY, '💰 Caravana • ' + formatDuration(cv.remSec), '#facc15', 'rgba(42,28,8,0.96)', '#fef08a', true);
   }
 
@@ -5041,9 +5078,9 @@
     queueOrDrawLabel(c, rx, ry - 25 * uScale, '⚠️ [' + ret.clanTag + '] ' + formatDuration(ret.remSec), '#f87171', 'rgba(69,10,10,0.96)', '#fee2e2', true);
   }
 
-  function renderCanvas() {
+  function renderCanvas(frameNow) {
     if (!ctx || !canvasEl) return;
-    const now = Date.now();
+    const now = Number.isFinite(frameNow) ? frameNow : Date.now();
     const dn = getDayNightPhase(now);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#14221a'; ctx.fillRect(0, 0, viewW, viewH);
@@ -5166,7 +5203,8 @@
       if (document.hidden || !isWorldTabActive()) { lastFrameTs = 0; return; }
       const dt = lastFrameTs > 0 ? Math.min(0.05, Math.max(0.001, (ts - lastFrameTs) / 1000)) : 0.016;
       lastFrameTs = ts; simTime += dt;
-      updateSimulation(dt, Date.now()); renderCanvas();
+      const frameNow = Date.now();
+      updateSimulation(dt, frameNow); renderCanvas(frameNow);
       rafId = window.requestAnimationFrame(step);
     };
     rafId = window.requestAnimationFrame(step);
@@ -6597,10 +6635,17 @@
     };
     const hAvaHtml = (h, sz) => {
       if (!h) return '➕';
-      if (!h.starter && window.TDS_HEROES && typeof window.TDS_HEROES.buildHeroSvg === 'function') {
-        return window.TDS_HEROES.buildHeroSvg(h, sz || 28);
+      if (window.TDS_HEROES && typeof window.TDS_HEROES.buildHeroPortraitHtml === 'function') {
+        return window.TDS_HEROES.buildHeroPortraitHtml(h, sz || 30);
       }
-      return h.icon;
+      const url = 'assets/heroes/' + h.id + '.png';
+      const svgFb = (!h.starter && window.TDS_HEROES && typeof window.TDS_HEROES.buildHeroSvg === 'function')
+        ? window.TDS_HEROES.buildHeroSvg(h, sz || 28)
+        : ('<span>' + h.icon + '</span>');
+      return '<span style="position:relative;display:inline-flex;align-items:center;justify-content:center;width:' + (sz || 28) + 'px;height:' + (sz || 28) + 'px;border-radius:7px;overflow:hidden;">' +
+        '<img src="' + url + '" alt="' + esc(h.name) + '" style="width:100%;height:100%;object-fit:cover;object-position:50% 18%;display:block;" onerror="var p=this.parentNode;if(p){this.style.display=\'none\';var s=p.querySelector(\'.ts-we-fb\');if(s)s.style.display=\'grid\';}"/>' +
+        '<span class="ts-we-fb" style="display:none;place-items:center;width:100%;height:100%;">' + svgFb + '</span>' +
+        '</span>';
     };
     const hSlotHtml = (idx) => {
       const hid = draft.heroes[idx];

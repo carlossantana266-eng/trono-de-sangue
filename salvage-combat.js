@@ -68,8 +68,8 @@
   const HERO_ROSTER = [
     {
       id: 'aldric',
-      name: 'Sir Aldric, o Baluarte',
-      short: 'Sir Aldric',
+      name: 'Sir Alaric, o Baluarte',
+      short: 'Sir Alaric',
       icon: '⚔️',
       role: 'Guardião',
       specialty: 'infantry',

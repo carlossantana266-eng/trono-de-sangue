@@ -117,7 +117,7 @@
     return {
       version: 1,
       dragon: {
-        name: 'Brasa Real',
+        name: 'Ignis',
         xp: 0,
         scales: 2,
         fedCount: 0,
@@ -156,6 +156,15 @@
     } catch (_) {}
   }
 
+  function readCronicasDragonName() {
+    try {
+      const raw = localStorage.getItem('trono_cronicas_v1');
+      if (!raw) return '';
+      const p = JSON.parse(raw);
+      return p && p.dragon && p.dragon.name ? String(p.dragon.name).trim().slice(0, 20) : '';
+    } catch (_) { return ''; }
+  }
+
   function loadState() {
     const now = Date.now();
     const fresh = makeFreshState(now);
@@ -165,7 +174,12 @@
         const p = JSON.parse(raw);
         if (p && typeof p === 'object') {
           if (p.dragon && typeof p.dragon === 'object') {
-            fresh.dragon.name = String(p.dragon.name || 'Brasa Real').slice(0, 20);
+            let dName = String(p.dragon.name || '').trim().slice(0, 20);
+            if (!dName || dName === 'Brasa Real') {
+              const cronName = readCronicasDragonName();
+              dName = (cronName && cronName !== 'Brasa Real') ? cronName : 'Ignis';
+            }
+            fresh.dragon.name = dName;
             fresh.dragon.xp = safeInt(p.dragon.xp, 0, 0, 999999);
             fresh.dragon.scales = safeInt(p.dragon.scales, 2, 0, 9999);
             fresh.dragon.fedCount = safeInt(p.dragon.fedCount, 0, 0, 99999);
@@ -294,7 +308,7 @@
     // Atualiza DOM visível imediatamente sem reload
     const mapDom = { food: 'res-food', wood: 'res-wood', stone: 'res-stone', iron: 'res-iron', gold: 'res-gold' };
     const domEl = document.getElementById(mapDom[resKey]);
-    if (domEl) domEl.textContent = String(save.resources[resKey]);
+    if (domEl) domEl.textContent = formatNum(save.resources[resKey]);
     try {
       if (window.TDS_GAME && typeof window.TDS_GAME.refreshUI === 'function') {
         // Caso o game.js tenha save em memória diferente, atualiza o HUD lendo o DOM apenas como feedback
@@ -398,6 +412,17 @@
     if (!clean) return false;
     state.dragon.name = clean;
     saveState();
+    try {
+      const rawCr = localStorage.getItem('trono_cronicas_v1');
+      if (rawCr) {
+        const pCr = JSON.parse(rawCr);
+        if (pCr && pCr.dragon && typeof pCr.dragon === 'object') {
+          pCr.dragon.name = clean;
+          if (origSetItem) origSetItem.call(localStorage, 'trono_cronicas_v1', JSON.stringify(pCr));
+          else localStorage.setItem('trono_cronicas_v1', JSON.stringify(pCr));
+        }
+      }
+    } catch (_) {}
     lastDrSig = '';
     refreshDragonCard();
     return true;
@@ -728,10 +753,16 @@
       : null;
     if (!origBody || origBody.style.display === 'none') return;
 
+    const activeEl = document.activeElement;
+    if (activeEl && activeEl.id === 'ts-trio-dr-ren-in') return;
     const info = getDragonInfo();
     const save = readGameSave();
-    const resSnap = save ? (save.resources.food + ',' + save.resources.wood + ',' + save.resources.stone + ',' + save.resources.iron) : '0';
-    const sig = info.xp + '|' + info.scales + '|' + info.name + '|' + resSnap;
+    const affordSig = FEED_RECIPES.map((r) => (
+      r.costType === 'scale'
+        ? (info.scales >= r.qty ? '1' : '0')
+        : ((save && safeInt(save.resources[r.res], 0, 0) >= r.qty) ? '1' : '0')
+    )).join('');
+    const sig = info.xp + '|' + info.scales + '|' + info.name + '|' + affordSig;
     let card = origBody.querySelector('#' + DRAGON_CARD_ID);
     if (card && sig === lastDrSig) return;
     lastDrSig = sig;
@@ -776,15 +807,34 @@
         '<div class="ts-trio-bar"><div class="ts-trio-fill" style="width:' + info.pct + '%"></div></div>' +
         '<div style="display:flex;justify-content:space-between;font-size:9.8px;color:#cbd5e1;">' +
           '<span>' + esc(xpLabel) + '</span>' +
-          '<span>' + (info.fliesOnMap ? '✈️ Voando no Mapa' : '🥚 Eclode em Filhote') + '</span>' +
+          '<span>' + (info.fliesOnMap ? '✈️ Voando no Mapa' : '🥚 No Ovo (oculto até eclodir)') + '</span>' +
         '</div>' +
         '<div class="ts-trio-buffs">' + buffs + '</div>' +
         '<div class="ts-trio-feed">' + feedBtns + '</div>' +
+        '<div style="display:flex;gap:5px;align-items:center;margin-top:2px;">' +
+          '<input id="ts-trio-dr-ren-in" type="text" maxlength="20" value="' + esc(info.name) + '" style="flex:1;min-width:0;padding:4px 7px;border-radius:7px;border:1px solid rgba(251,146,60,0.45);background:rgba(2,6,23,0.65);color:#fef3c7;font:700 10.5px/1.2 system-ui,sans-serif;" aria-label="Nome do dragão"/>' +
+          '<button type="button" class="ts-trio-fbtn" id="ts-trio-dr-ren-btn" style="padding:5px 9px;white-space:nowrap;">✏️ Renomear</button>' +
+        '</div>' +
         '<div style="font-size:9.1px;color:#94a3b8;">Escamas dropam ao atacar o Dragão Nv.6, concluir Rallies, abrir Baús ou coletar Veios Ricos.</div>';
 
       card.querySelectorAll('[data-trio-feed]').forEach((btn) => {
-        btn.addEventListener('click', () => feedDragon(btn.getAttribute('data-trio-feed')));
+        btn.addEventListener('click', () => {
+          const r = feedDragon(btn.getAttribute('data-trio-feed'));
+          if (r && r.ok) {
+            try { window.dispatchEvent(new CustomEvent('tds-dragon-updated')); } catch (_) {}
+          }
+        });
       });
+      const rBtn = card.querySelector('#ts-trio-dr-ren-btn');
+      const rIn = card.querySelector('#ts-trio-dr-ren-in');
+      if (rBtn && rIn) {
+        rBtn.addEventListener('click', () => {
+          if (renameDragon(rIn.value)) {
+            notify('✨ Companheiro renomeado para ' + state.dragon.name + '!', 'win');
+            try { window.dispatchEvent(new CustomEvent('tds-dragon-updated')); } catch (_) {}
+          }
+        });
+      }
     } finally {
       updatingDr = false;
     }

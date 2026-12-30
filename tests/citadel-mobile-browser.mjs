@@ -123,7 +123,8 @@ try {
     const queue=box(document.querySelector('#tab-citadel .build-progress-card'));
     const ready=box(document.querySelector('#tab-citadel #progress-time'));
     const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
-    const visibleActions=actions.map(a=>({left:Math.max(a.left,row.left),right:Math.min(a.right,row.right),top:Math.max(a.top,row.top),bottom:Math.min(a.bottom,row.bottom)})).filter(a=>a.left<a.right&&a.top<a.bottom);\n    return {row,toggle,nav,actions,visibleActions,queue,ready,rowBottom:row.bottom,navTop:nav.top,visibleActionOverlapsToggle:visibleActions.some(a=>overlaps(a,toggle)),rowOverlapsToggle:overlaps(row,toggle),rowOverlapsQueue:overlaps(row,queue),dockOverlapsReady:overlaps(box(document.querySelector('#ts-citadel-quickdock')),ready)};
+    const visibleActions=actions.map(a=>({left:Math.max(a.left,row.left),right:Math.min(a.right,row.right),top:Math.max(a.top,row.top),bottom:Math.min(a.bottom,row.bottom)})).filter(a=>a.left<a.right&&a.top<a.bottom);
+    return {row,toggle,nav,actions,visibleActions,queue,ready,rowBottom:row.bottom,navTop:nav.top,visibleActionOverlapsToggle:visibleActions.some(a=>overlaps(a,toggle)),rowOverlapsToggle:overlaps(row,toggle),rowOverlapsQueue:overlaps(row,queue),dockOverlapsReady:overlaps(box(document.querySelector('#ts-citadel-quickdock')),ready)};
   });
   log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedDockBounds));
   assert(expandedDockBounds.rowBottom<=expandedDockBounds.navTop,'expanded quick dock row must remain above bottom navigation');

@@ -9,6 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_PATH = path.join(__dirname, 'server.js');
 const DB_BACKUP_DIR = path.join(__dirname, 'data');
 const DB_FILE = path.join(DB_BACKUP_DIR, 'db.json');
+const ONLINE_CLIENT_PATH = path.join(__dirname, '..', 'online-client.js');
 
 const TREASURY = '0x1111111111111111111111111111111111111111';
 const BUYER = '0x2222222222222222222222222222222222222222';
@@ -94,6 +95,12 @@ async function api(baseUrl, method, p, token, body) {
 }
 
 async function main() {
+  const onlineClient = fs.readFileSync(ONLINE_CLIENT_PATH, 'utf8');
+  const roninMountGuard = onlineClient.split('function ensureRoninShopMount() {')[1]?.split('function setRoninNotice')[0] || '';
+  assert.match(roninMountGuard, /if \(isNativeApp\(\)\)/, 'Ronin shop mount must retain native consumption-only guard');
+  assert.match(roninMountGuard, /never renderiza botão, carteira, texto ou link de compra externa/i);
+  console.log('PASS: APK Ronin checkout remains strictly web-only');
+
   const hadDb = fs.existsSync(DB_FILE);
   const prevDb = hadDb ? fs.readFileSync(DB_FILE) : null;
   if (hadDb) fs.rmSync(DB_FILE);
@@ -233,7 +240,7 @@ async function main() {
       itemId: 'ron_1000', walletAddress: BUYER, channel: 'web'
     });
     assert.equal(autoOrder.status, 200);
-    const goldBeforeAuto = (await api(baseUrl, 'GET', '/api/auth/me', token)).data.user?.gold ?? paid2.data.user.gold;
+    const goldBeforeAuto = (await api(baseUrl, 'GET', '/api/state', token)).data.user?.gold ?? paid2.data.user.gold;
     const simultaneous = await Promise.all([
       api(baseUrl, 'GET', '/api/payments/ronin/status/' + encodeURIComponent(autoOrder.data.refId), token),
       api(baseUrl, 'GET', '/api/payments/ronin/status/' + encodeURIComponent(autoOrder.data.refId), token)

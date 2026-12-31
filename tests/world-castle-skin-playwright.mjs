@@ -5,6 +5,12 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 
 const root = process.cwd();
+const worldSource = fs.readFileSync(path.join(root,'world-expeditions.js'),'utf8');
+assert.match(worldSource, /const critical = \/CRÍTICO\//, 'dano crítico deve receber estado visual próprio');
+assert.match(worldSource, /critical \? -66 : -46/, 'dano crítico deve subir mais rapidamente');
+assert.match(worldSource, /critical \? 22 \* f\.scale/, 'números críticos devem usar fonte maior');
+assert.match(worldSource, /Pulso de conquista dedicado a Bandidos e à Caravana Dourada/, 'vitórias devem destacar Bandidos e Caravana');
+assert.match(worldSource, /Indicador próprio de marcha\/combate/, 'marcha deve ter indicador visual dedicado');
 const EQUIPPABLE_CASTLE_SKINS = {
   'fortaleza-real': { key:'castle_skin_fortaleza_real', src:'./assets/castle-classic.png' },
   'bastilha-glacial': { key:'castle_skin_bastilha_glacial', src:'./assets/castle-glacial.png?v=46' },
@@ -59,6 +65,13 @@ try {
   await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getCastleSkinRenderInfo && document.readyState==='complete', null, {timeout:20000});
   await page.locator('.nav-btn[data-tab="world"]').click();
   await page.waitForFunction(() => document.getElementById('tab-world')?.classList.contains('active'), null, {timeout:10000});
+  const worldOverflowAudit = await page.evaluate(() => {
+    const frame = document.getElementById('world-frame');
+    return { viewport: innerWidth, document: document.documentElement.scrollWidth, frame: frame?.getBoundingClientRect().width || 0, frameScroll: frame?.scrollWidth || 0 };
+  });
+  assert.equal(worldOverflowAudit.viewport, 390, 'Playwright deve validar viewport 390x844');
+  assert.equal(worldOverflowAudit.document, 390, 'aba Mundo não pode causar overflow horizontal em 390x844');
+  assert(worldOverflowAudit.frameScroll <= worldOverflowAudit.frame + 1, 'conteúdo do mapa Mundo não pode transbordar horizontalmente');
   // Aciona o mesmo ciclo de abertura usado pela UI, após confirmar a aba visível.
   await page.evaluate(() => window.TDS_WORLD_EXP.open());
   try {

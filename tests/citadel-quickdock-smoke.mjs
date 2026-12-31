@@ -51,7 +51,7 @@ assert.match(css, /prefers-reduced-motion:\s*reduce/);
 assert.match(extras, /function adoptDockButtons\(\)[\s\S]*?if \(document\.body && document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\) return;/);
 assert.match(game, /function cloneDefaultState\(\)[\s\S]*?JSON\.parse\(JSON\.stringify\(DEFAULT_STATE\)\)/);
 assert.ok(game.includes('...cloneDefaultState(),'));
-assert.match(game, /Math\.max\(18, Math\.min\(26, Math\.round\(fx\.h \* 0\.05\)\)\)/);
+assert.match(game, /Math\.max\(18, Math\.min\(25, Math\.round\(fx\.h \* 0\.047\)\)\)/);
 assert.match(game, /Patrulhas percorrem waypoints no centro dos corredores do pátio/);
 assert.doesNotMatch(game, /drawCitadelGuard2D\s*\(/);
 assert.match(game, /drawHeroEntity\(ctx, guard\.heroId \|\| 'aldric', 'walk'/);
@@ -60,7 +60,7 @@ assert.match(game, /const flip = \(dir < 0 \? -1 : 1\)/);
 assert.match(game, /ctx\.scale\(-1, 1\)/);
 assert.match(game, /guards:\s*\[/);
 assert.match(game, /TDS_CITADEL_PATROL_DEBUG/);
-assert.match(game, /if \(document\.hidden\)/);
+assert.match(game, /if \(document\.visibilityState === 'hidden'\)/);
 assert.match(game, /prefers-reduced-motion/);
 assert.match(game, /p\.dir = dx >= 0 \? 1 : -1/);
 

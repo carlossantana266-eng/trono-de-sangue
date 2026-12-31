@@ -89,21 +89,45 @@ try {
     } catch (debugErr) { log.push('DEBUGGER_PAUSE_FAILED: '+debugErr.message); }
     throw err;
   }
+  const alphaReport = await page.evaluate(async () => {
+    const ids = ['bastilha-glacial','santuario-elfico','cidadela-solar','bastiao-obsidiana','palacio-celestial'];
+    return await Promise.all(ids.map(id => window.TDS_CASTLE_SKINS.inspectAlpha(id)));
+  });
+  assert.equal(alphaReport.length, 5, 'as cinco skins alternativas devem ser auditadas');
+  assert(alphaReport.every(item => typeof item.opaque === 'boolean'), 'cada PNG alternativo deve ter resultado alfa verificável');
+  log.push('CASTLE_SKIN_ALPHA_AUDIT: '+JSON.stringify(alphaReport));
+
   const skinChecks = await page.evaluate(() => {
     const image = document.getElementById('citadel-castle-skin');
+    const layer = document.getElementById('citadel-castle-skin-layer');
     const initial = image && image.dataset.skinId;
-    const zIndex = image && getComputedStyle(image).zIndex;
+    const zIndex = layer && getComputedStyle(layer).zIndex;
+    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: 'fortaleza-real' } }));
+    const fortressHasAmbience = !!layer?.querySelector('.citadel-skin-ambience') && getComputedStyle(layer.querySelector('.citadel-skin-ambience')).display !== 'none';
     window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: 'palacio-celestial' } }));
     const switched = image && image.dataset.skinId;
     const switchedSrc = image && image.getAttribute('src');
-    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: 'bastilha-glacial' } }));
-    return { initial, switched, switchedSrc, restored: image && image.dataset.skinId, zIndex };
+    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: 'santuario-elfico' } }));
+    const map = document.getElementById('citadel-map').getBoundingClientRect();
+    const layerRect = layer.getBoundingClientRect();
+    const protectedPins = [...document.querySelectorAll('#citadel-map .map-pin[data-building]:not([data-building="fortaleza"])')].map(pin => {
+      const r = pin.getBoundingClientRect();
+      return { building: pin.dataset.building, overlaps: layerRect.left < r.right && layerRect.right > r.left && layerRect.top < r.bottom && layerRect.bottom > r.top };
+    });
+    return {
+      initial, switched, switchedSrc, restored: image && image.dataset.skinId, zIndex, fortressHasAmbience,
+      layerInsideMap: layerRect.left >= map.left && layerRect.right <= map.right && layerRect.top >= map.top && layerRect.bottom <= map.bottom,
+      protectedPins
+    };
   });
   assert.equal(skinChecks.initial, 'bastilha-glacial', 'Cidadela deve iniciar com a Bastilha Glacial equipada');
   assert.equal(skinChecks.switched, 'palacio-celestial', 'skin deve mudar imediatamente sem reload');
   assert.match(skinChecks.switchedSrc || '', /castle-celestial\.png/, 'Palácio Celestial deve usar seu PNG individual');
-  assert.equal(skinChecks.restored, 'bastilha-glacial', 'captura deve permanecer com Bastilha Glacial');
-  assert.equal(skinChecks.zIndex, '8', 'skin deve ficar abaixo dos selos/bolhas');
+  assert.equal(skinChecks.restored, 'santuario-elfico', 'captura 390x844 deve permanecer com Santuário Élfico');
+  assert.equal(skinChecks.zIndex, '8', 'camada de skin deve ficar abaixo dos selos/bolhas');
+  assert.equal(skinChecks.fortressHasAmbience, false, 'Fortaleza Real deve permanecer sem overlay ambiente');
+  assert.equal(skinChecks.layerInsideMap, true, 'camada de skin deve permanecer dentro do mapa');
+  assert(skinChecks.protectedPins.every(pin => !pin.overlaps), 'skin não pode invadir pinos de Fazenda, Pedreira, Ciência ou Academia');
   log.push('CASTLE_SKIN_MOBILE: '+JSON.stringify(skinChecks));
   log.push('COLLECT_RELOAD_GUARD: seeded ready Citadel gold to exercise in-place dock collection');
   await page.waitForTimeout(2600);

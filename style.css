@@ -173,20 +173,94 @@ body {
   background: radial-gradient(circle at 60% 30%, #445339 0%, #24332a 55%, #132128 100%);
 }
 
-.citadel-castle-skin {
+.citadel-castle-skin-layer {
+  --castle-aura: #f6d77a;
   position: absolute;
   z-index: 8;
-  top: 12%;
+  top: 5%;
   left: 50%;
-  width: min(58%, 250px);
-  height: 34%;
-  object-fit: contain;
-  object-position: center;
+  width: min(40%, 160px);
+  height: 28%;
   transform: translateX(-50%);
   pointer-events: none;
   user-select: none;
+  isolation: isolate;
+}
+
+.citadel-castle-skin-layer[data-skin-id="bastilha-glacial"] { --castle-aura: #9cecff; }
+.citadel-castle-skin-layer[data-skin-id="santuario-elfico"] { --castle-aura: #a9efb0; }
+.citadel-castle-skin-layer[data-skin-id="cidadela-solar"] { --castle-aura: #ffd18a; }
+.citadel-castle-skin-layer[data-skin-id="bastiao-obsidiana"] { --castle-aura: #c6a4ff; }
+.citadel-castle-skin-layer[data-skin-id="palacio-celestial"] { --castle-aura: #d5e5ff; }
+
+.citadel-castle-skin {
+  position: absolute;
+  z-index: 8;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center;
+  transform: translateZ(0);
+  pointer-events: none;
+  user-select: none;
   -webkit-user-drag: none;
-  filter: drop-shadow(0 7px 9px rgba(0, 0, 0, 0.48));
+  filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.42));
+}
+
+.citadel-castle-skin-layer.is-opaque-alt .citadel-castle-skin {
+  -webkit-mask-image: radial-gradient(ellipse 49% 48% at 50% 52%, #000 59%, rgba(0,0,0,.94) 72%, transparent 100%);
+  mask-image: radial-gradient(ellipse 49% 48% at 50% 52%, #000 59%, rgba(0,0,0,.94) 72%, transparent 100%);
+}
+
+.citadel-skin-ambience {
+  position: absolute;
+  z-index: 7;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  color: var(--castle-aura);
+  pointer-events: none;
+}
+
+.citadel-skin-ambience .castle-aura {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: castleAuraPulse 5.8s ease-in-out infinite;
+}
+
+.citadel-skin-ambience .castle-particle {
+  fill: currentColor;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: castleParticleDrift 6.4s ease-in-out infinite;
+}
+
+.citadel-skin-ambience .particle-b { animation-delay: -1.2s; }
+.citadel-skin-ambience .particle-c { animation-delay: -2.7s; }
+.citadel-skin-ambience .particle-d { animation-delay: -3.8s; }
+.citadel-skin-ambience .particle-e { animation-delay: -4.9s; }
+
+@keyframes castleAuraPulse {
+  0%, 100% { opacity: .22; transform: scale(.94); }
+  50% { opacity: .48; transform: scale(1.035); }
+}
+
+@keyframes castleParticleDrift {
+  0% { opacity: 0; transform: translate3d(0, 8px, 0) scale(.72); }
+  24%, 72% { opacity: .62; }
+  100% { opacity: 0; transform: translate3d(4px, -22px, 0) scale(1.08); }
+}
+
+.citadel-castle-skin-layer.is-fortaleza-real .citadel-skin-ambience { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .citadel-skin-ambience .castle-aura,
+  .citadel-skin-ambience .castle-particle { animation: none !important; }
+  .citadel-skin-ambience .castle-aura { opacity: .22; transform: none; }
+  .citadel-skin-ambience .castle-particle { opacity: .18; transform: none; }
 }
 
 .map-bg {

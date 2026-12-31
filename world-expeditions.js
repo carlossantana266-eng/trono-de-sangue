@@ -3195,7 +3195,7 @@
       spritesStatus.ready.chariot = !!marchSprites.chariot;
     });
 
-    // 1b) Caravana Dourada (caravana_dourada.png com fallback 1798594708975.png)
+    // 1b) Caravana Dourada (caravana_dourada.png; fallback vetorial se o PNG falhar)
     loadSingleSheet('caravan', (img, iw, ih) => {
       const workScale = Math.min(1, 512 / Math.max(iw, ih));
       const sw = Math.max(1, Math.round(iw * workScale));
@@ -3279,11 +3279,11 @@
         pImg.decoding = 'async';
         pImg.onload = () => {
           if ((pImg.naturalWidth || pImg.width) > 0) {
-            marchSprites.portraits[hid] = pImg;
-            spritesStatus.ready.portraits[hid] = true;
+            marchSprites.portraits[hid] = pImg; spritesStatus.ready.portraits[hid] = true;
             if (isWorldTabActive()) renderCanvas();
-          }
+          } else reportSpriteError(pImg.src || ('assets/heroes/' + hid + '.png'));
         };
+        pImg.onerror = () => reportSpriteError(pImg.src || ('assets/heroes/' + hid + '.png'));
         pImg.src = 'assets/heroes/' + hid + '.png';
       } catch (_) {}
     });
@@ -3748,12 +3748,14 @@
     const sx = o.scaleX !== undefined ? o.scaleX : 1;
     const sy = o.scaleY !== undefined ? o.scaleY : 1;
     const rot = o.rot || 0;
+    const skewX = o.skewX || 0;
     const hitF = o.hitF || 0;
     const dy = o.anchorBottom ? -dh : -dh * 0.5;
 
     c.save();
     c.translate(cx, cy);
     if (rot) c.rotate(rot);
+    if (skewX) c.transform(1, 0, skewX, 1, 0, 0);
     if (sx !== 1 || sy !== 1) c.scale(sx, sy);
     c.drawImage(img, -dw * 0.5, dy, dw, dh);
     if (hitF > 0.02) {
@@ -3765,6 +3767,21 @@
     }
     c.restore();
     return { w: dw, h: dh };
+  }
+
+  function drawCircularSprite(c, img, x, y, r) {
+    if (!img || !(img.naturalWidth || img.width) || !(img.naturalHeight || img.height)) return false;
+    const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+    const side = Math.min(iw, ih);
+    c.save(); c.beginPath(); c.arc(x, y, r * 0.88, 0, Math.PI * 2); c.clip();
+    c.drawImage(img, (iw - side) * 0.5, (ih - side) * 0.5, side, side, x - r * 0.88, y - r * 0.88, r * 1.76, r * 1.76);
+    c.restore(); return true;
+  }
+
+  function spritePhase(seed) {
+    const s = String(seed == null ? '' : seed); let h = 2166136261;
+    for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+    return ((h >>> 0) % 6283) / 1000;
   }
 
   function drawActivePulseRing(c, x, y, rx, ry, col) {
@@ -3810,9 +3827,14 @@
       c.strokeStyle = border;
       c.lineWidth = Math.max(1.5, 2 / z);
       c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.font = Math.round(13.5 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(isAlly ? '🛡️' : '🏴', x, y + 0.5 / z);
+      if (!drawCircularSprite(c, sp, x, y, r)) {
+        c.font = Math.round(13.5 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle';
+        c.fillText(isAlly ? '🛡️' : '🏴', x, y + 0.5 / z);
+      } else {
+        c.strokeStyle = border; c.lineWidth = Math.max(1.2, 1.8 / z);
+        c.beginPath(); c.arc(x, y, r * (1.02 + Math.sin(simTime * 3.2 + spritePhase(bot.id)) * 0.018), 0, Math.PI * 2); c.stroke();
+      }
       c.restore();
       queueOrDrawLabel(c, x, y + 16 / z, '[' + bot.tag + '] Nv.' + lv, border, bg, txt, true);
       return;
@@ -4072,7 +4094,9 @@
 
   function drawCastle(c, lod) {
     const x = CASTLE_POS.x, y = CASTLE_POS.y, pending = totalPendingLoot();
-    const sp = getWorldSprite('castle_player');
+    const worldSp = getWorldSprite('castle_player');
+    const equippedSkinImg = (window.TDS_CASTLE_SKINS && typeof window.TDS_CASTLE_SKINS.getElement === 'function') ? window.TDS_CASTLE_SKINS.getElement() : null;
+    const sp = (equippedSkinImg && equippedSkinImg.complete && equippedSkinImg.naturalWidth > 0) ? equippedSkinImg : worldSp;
     const activeLod = lod || getZoomLod();
     const idn = WD ? WD.getPlayerIdentity() : { name: 'Cavaleiro', label: 'Cavaleiro', fortLv: 1, power: 0, avatarSrc: 'assets/heroes/alaric.png' };
     refreshPlayerAvatarImg(idn.avatarSrc);
@@ -4090,9 +4114,14 @@
       c.strokeStyle = '#facc15';
       c.lineWidth = Math.max(1.8, 2.4 / z);
       c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.font = Math.round(15 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText('🏰', x, y + 0.5 / z);
+      if (!drawCircularSprite(c, sp, x, y, r)) {
+        c.font = Math.round(15 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('🏰', x, y + 0.5 / z);
+      } else {
+        c.strokeStyle = pending > 0 ? '#4ade80' : '#fde047';
+        c.globalAlpha = 0.58 + Math.sin(simTime * 4.2) * 0.18;
+        c.lineWidth = Math.max(1.2, 1.7 / z); c.beginPath(); c.arc(x, y, r * 1.045, 0, Math.PI * 2); c.stroke();
+      }
       c.restore();
       queueOrDrawLabel(c, x, y + 17 / z, castleTitle, '#facc15', 'rgba(12,18,32,0.95)', '#fef3c7', true, false, { avatarImg: avImg });
       if (pending > 0) {
@@ -4109,12 +4138,24 @@
       c.lineWidth = 5; c.beginPath(); c.arc(x, y - 6 * uScale, 39 * uScale + (1 - explorePulse) * 260, 0, Math.PI * 2); c.stroke();
     }
     castShadow(c, x + 3 * uScale, y + 13 * uScale, (sp ? 40 : 41) * uScale, (sp ? 16 : 17) * uScale, 0.38);
-    glow(c, x, y + 2 * uScale, 48 * uScale, pending > 0 ? 'rgba(74,222,128,0.22)' : 'rgba(250,204,21,0.16)', 'rgba(0,0,0,0)');
+    const castlePhase = spritePhase('player-castle');
+    const castlePulse = 0.5 + Math.sin(simTime * 2.8 + castlePhase) * 0.18;
+    glow(c, x, y + 2 * uScale, 48 * uScale, pending > 0 ? 'rgba(74,222,128,' + (castlePulse * 0.52).toFixed(2) + ')' : 'rgba(250,204,21,' + (castlePulse * 0.38).toFixed(2) + ')', 'rgba(0,0,0,0)');
+    c.save(); c.strokeStyle = pending > 0 ? 'rgba(74,222,128,0.72)' : 'rgba(250,204,21,0.62)';
+    c.lineWidth = 1.8 * uScale; c.setLineDash([9 * uScale, 7 * uScale]); c.lineDashOffset = -simTime * 12;
+    c.beginPath(); c.ellipse(x, y + 13 * uScale, 36 * uScale, 12 * uScale, 0, 0, Math.PI * 2); c.stroke(); c.restore();
 
     if (sp) {
       drawSpriteFitted(c, sp, x, y + 24 * uScale, drawH, { targetH: drawH, anchorBottom: true });
-      const tg = 0.45 + Math.sin(simTime * 8.5) * 0.14;
+      const tg = 0.45 + Math.sin(simTime * 8.5 + castlePhase) * 0.14;
       glow(c, x + 11 * uScale, y - 4 * uScale, 11 * uScale, 'rgba(251,191,36,' + tg.toFixed(2) + ')', 'rgba(251,146,60,0)');
+      glow(c, x - 17 * uScale, y - 18 * uScale, 8 * uScale, 'rgba(251,146,60,' + (tg * 0.8).toFixed(2) + ')', 'rgba(251,146,60,0)');
+      for (let ember = 0; ember < 3; ember++) {
+        const ep = (simTime * (0.42 + ember * 0.07) + castlePhase + ember * 0.31) % 1;
+        const ex = x + (ember % 2 ? 11 : -17) * uScale + Math.sin(ep * 6 + ember) * 2.5 * uScale;
+        const ey = y - (8 + ep * 22) * uScale;
+        c.save(); c.globalAlpha = (1 - ep) * 0.68; circ(c, ex, ey, (1.2 + (1 - ep)) * uScale, '#fb923c'); c.restore();
+      }
     } else {
       // Fallback vetorial caso PNG falhe
       c.fillStyle = '#475569'; c.strokeStyle = '#0f172a'; c.lineWidth = 2.5;
@@ -4220,6 +4261,7 @@
     const lod = getZoomLod();
     const z = Math.max(0.16, cam.zoom || 0.50);
     const gathering = isGatheringInside(march, info);
+    const animTime = simTime + spritePhase(spot.id);
     const rv = !onCd ? getTrioRichVein(spot.id, now) : null;
 
     if (lod === 'mid') {
@@ -4234,9 +4276,13 @@
       c.strokeStyle = bdr;
       c.lineWidth = Math.max(1.2, 1.8 / z);
       c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.font = Math.round(11.5 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(spot.icon || '🌲', x, y + 0.5 / z);
+      if (!drawCircularSprite(c, sp, x, y, r)) {
+        c.font = Math.round(11.5 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(spot.icon || '🌲', x, y + 0.5 / z);
+      } else {
+        c.strokeStyle = bdr; c.globalAlpha = 0.58 + Math.sin(simTime * 3.5 + spritePhase(spot.id)) * 0.16;
+        c.lineWidth = Math.max(1, 1.4 / z); c.beginPath(); c.arc(x, y, r * 1.04, 0, Math.PI * 2); c.stroke();
+      }
       c.restore();
       if (rv || march) {
         queueOrDrawLabel(c, x, y + 14 / z, (rv ? '✨×' + rv.mult + ' ' : '') + spot.icon + ' Nv.' + lv, bdr, bg, '#fef3c7', true);
@@ -4281,8 +4327,9 @@
     castShadow(c, x + 2.5 * uScale, y + 9 * uScale, (sp ? 28 : 24) * uScale, (sp ? 11 : 10) * uScale, 0.30);
 
     if (sp) {
-      const treeSway = (gathering && resKind === 'wood') ? Math.sin(simTime * 7.8) * 0.026 : 0;
-      drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: treeSway });
+      const swayStrength = gathering ? 0.042 : 0.018;
+      const baseSway = (resKind === 'wood' || resKind === 'food') ? Math.sin(animTime * (gathering ? 6.2 : 2.1)) * swayStrength : 0;
+      drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: baseSway });
       if (resKind === 'iron' && !onCd) {
         const lg = gathering ? (0.72 + Math.sin(simTime * 11.5) * 0.2) : (0.52 + Math.sin(simTime * 7.2) * 0.16);
         glow(c, x - 11 * uScale, y - 5 * uScale, (gathering ? 16 : 10) * uScale, 'rgba(250,204,21,' + lg.toFixed(2) + ')', 'rgba(250,204,21,0)');
@@ -4456,6 +4503,7 @@
     const sp = getWorldSprite(spKey);
     const lod = getZoomLod();
     const z = Math.max(0.16, cam.zoom || 0.50);
+    const animTime = simTime + spritePhase(spot.id);
 
     if (lod === 'mid') {
       const bossSt = getRpgBossState(spot.id);
@@ -4475,9 +4523,13 @@
       c.strokeStyle = bdr;
       c.lineWidth = Math.max(1.4, 2 / z);
       c.beginPath(); c.arc(spot.x, spot.y, r, 0, Math.PI * 2); c.fill(); c.stroke();
-      c.font = Math.round(13 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.fillText(spot.icon || '⚔️', spot.x, spot.y + 0.5 / z);
+      if (!drawCircularSprite(c, sp, spot.x, spot.y, r)) {
+        c.font = Math.round(13 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+        c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(spot.icon || '⚔️', spot.x, spot.y + 0.5 / z);
+      } else {
+        c.strokeStyle = bdr; c.globalAlpha = 0.58 + Math.sin(simTime * 3.2 + spritePhase(spot.id)) * 0.16;
+        c.lineWidth = Math.max(1, 1.4 / z); c.beginPath(); c.arc(spot.x, spot.y, r * 1.04, 0, Math.PI * 2); c.stroke();
+      }
       c.restore();
       queueOrDrawLabel(c, spot.x, spot.y + 15.5 / z, spot.icon + ' ' + spot.short + ' Nv.' + lv, bdr, bg, spot.isBeast && !spot.isBoss ? '#fef3c7' : '#fee2e2', true);
       return;
@@ -4521,13 +4573,16 @@
       } else if (spKey === 'beast_grifo' || spKey === 'beast_aguia') {
         const aura = 0.18 + Math.sin(simTime * 3.4) * 0.08;
         glow(c, spot.x, spot.y + 2 * uScale, 32 * uScale, (spKey === 'beast_grifo' ? 'rgba(250,204,21,' : 'rgba(56,189,248,') + aura.toFixed(2) + ')', 'rgba(0,0,0,0)');
-        const hover = onCd ? 0 : (-3.5 * uScale + Math.sin(simTime * (spKey === 'beast_aguia' ? 4.2 : 3.4)) * 3.0 * uScale);
-        const tilt = onCd ? 0 : Math.sin(simTime * 2.5) * 0.028;
-        drawSpriteFitted(c, sp, x, y + 15 * uScale + hover, drawH, { targetH: drawH, anchorBottom: true, rot: tilt, hitF });
+        const hover = onCd ? 0 : (-3.5 * uScale + Math.sin(animTime * (spKey === 'beast_aguia' ? 4.2 : 3.4)) * 3.0 * uScale);
+        const wingBeat = onCd ? 0 : Math.sin(animTime * (spKey === 'beast_aguia' ? 7.2 : 5.8));
+        const tilt = onCd ? 0 : Math.sin(animTime * 2.5) * 0.028;
+        const lift = onCd ? 1 : 1 + wingBeat * 0.025;
+        drawSpriteFitted(c, sp, x, y + 15 * uScale + hover, drawH, { targetH: drawH, anchorBottom: true, rot: tilt, scaleX: 1 + Math.abs(wingBeat) * 0.018, scaleY: lift, hitF });
       } else if (spKey === 'beast_serpente') {
-        const tilt = onCd ? 0 : Math.sin(simTime * 2.7) * 0.026;
-        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.2) * 0.028);
-        drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: tilt, scaleX: breath, scaleY: breath, hitF });
+        const tilt = onCd ? 0 : Math.sin(animTime * 2.7) * 0.026;
+        const breath = onCd ? 1 : (1 + Math.sin(animTime * 3.2) * 0.028);
+        const snakeWave = onCd ? 0 : Math.sin(animTime * 2.8) * 0.035;
+        drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: tilt, scaleX: breath, scaleY: breath, skewX: snakeWave, hitF });
       } else if (spKey === 'beast_urso' || spKey === 'beast_javali') {
         const bob = onCd ? 0 : Math.sin(simTime * (spKey === 'beast_javali' ? 3.8 : 2.6)) * 1.8 * uScale;
         const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.1) * 0.028);
@@ -5035,7 +5090,8 @@
     const x = info.x + lungeX, y = info.y;
     const dist = walking ? (squadDist[m.id] || 0) : (fighting ? simTime * 48 : 0);
     const wheelAngle = dist * 0.14;
-    const gallopCycle = walking ? dist * 0.22 : (fighting ? simTime * 11 : simTime * 2.2);
+    const marchPhase = spritePhase(m.id);
+    const gallopCycle = (walking ? dist * 0.22 : (fighting ? simTime * 11 : simTime * 2.2)) + marchPhase;
     const roadTilt = walking ? clamp((info.ty || 0) * 0.16, -0.14, 0.14) : 0;
     const cabBounce = walking ? Math.sin(gallopCycle * 2) * 1.4 : (fighting ? Math.sin(simTime * 12) * 1.5 : Math.sin(simTime * 3) * 0.5);
     const sheen = (Math.sin(simTime * 5.2) + 1) * 0.5;

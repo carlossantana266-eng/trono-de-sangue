@@ -29,6 +29,9 @@ jobs:
           node --check game.js
           node --check world-expeditions.js
           node --check castle-skins.js
+          node --check citadel-quick-dock.js
+          node --check tests/citadel-mobile-browser.mjs
+          node --check tests/citadel-quickdock-smoke.mjs
           node --check tests/world-castle-skin-playwright.mjs
       - name: Static quick-dock smoke checks
         run: node tests/citadel-quickdock-smoke.mjs

@@ -109,6 +109,30 @@ try {
   log.push('CASTLE_SKIN_MOBILE: '+JSON.stringify(skinChecks));
   log.push('COLLECT_RELOAD_GUARD: seeded ready Citadel gold to exercise in-place dock collection');
   await page.waitForTimeout(2600);
+  const collectActionAudit = await page.evaluate(() => {
+    const button = document.getElementById('ts-collect-all');
+    const badge = document.getElementById('ts-collect-all-badge');
+    const status = document.getElementById('ts-collect-all-status');
+    const rect = el => { const r = el.getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}; };
+    const overlap = (a,b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const bar = document.querySelector('.citadel-collect-bar');
+    const map = document.getElementById('citadel-map');
+    const avatar = document.querySelector('.ts-prof-av-wrap');
+    const sound = document.getElementById('btn-sound');
+    const dock = document.getElementById('ts-citadel-quickdock');
+    return {
+      exists:!!button, disabled:button?.disabled, badgeHidden:badge?.hidden,
+      badgeText:badge?.textContent, status:status?.textContent,
+      width:document.documentElement.scrollWidth,
+      overlaps:{avatar:overlap(rect(button),rect(avatar)),sound:overlap(rect(button),rect(sound)),
+        map:overlap(rect(bar),rect(map)),dock:dock?overlap(rect(bar),rect(dock)):false}
+    };
+  });
+  assert(collectActionAudit.exists,'Citadel collect-all button must mount');
+  assert.equal(collectActionAudit.width,390,'collect-all action must not cause horizontal overflow');
+  assert(Object.values(collectActionAudit.overlaps).every(v=>!v),'collect-all action must not cover avatar, sound, map labels or quick dock');
+  assert(collectActionAudit.disabled ? collectActionAudit.badgeHidden : !collectActionAudit.badgeHidden,'collect-all button state and availability badge must stay synchronized');
+  log.push('COLLECT_ALL_BUTTON_390x844: '+JSON.stringify(collectActionAudit));
   fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
 
   const values = await page.evaluate(() => ({

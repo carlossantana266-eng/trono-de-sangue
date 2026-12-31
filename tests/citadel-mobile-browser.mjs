@@ -247,6 +247,21 @@ try {
   assert(spriteAudit.heroSpriteSrc&&spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.')&&spriteAudit.heroSpriteSrc.includes('?v=42'),'runtime hero is drawn from the hero sprite sheet');
   assert.equal(spriteAudit.heroSpriteLoaded,true,'hero sprite sheet must be decoded and ready');
   assert.equal(spriteAudit.fxPointerEvents,'none','2D animation canvas must not block map pointer input');
+  const subtleFxAudit=await page.evaluate(()=>window.TDS_CITADEL_LIVE?.getFxState?.());
+  assert(subtleFxAudit?.canvas,'subtle Citadel FX canvas must be mounted');
+  assert.equal(subtleFxAudit.pointerEvents,'none','subtle FX canvas must remain non-interactive');
+  assert(subtleFxAudit.readyGold>=0,'mint readiness must be derived from pending gold production');
+  const visibilityPause=await page.evaluate(()=>{
+    const original=Object.getOwnPropertyDescriptor(Document.prototype,'visibilityState');
+    Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});
+    document.dispatchEvent(new Event('visibilitychange'));
+    const paused=!window.TDS_CITADEL_LIVE.isRunning();
+    if(original) Object.defineProperty(Document.prototype,'visibilityState',original);
+    delete document.visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+    return paused;
+  });
+  assert.equal(visibilityPause,true,'Citadel canvas animation must pause while document.visibilityState is hidden');
   assert.equal(spriteAudit.threeScript,false,'mobile default HTML must not load citadel-3d.js');
 
   const hospitalGeometry=await page.evaluate(()=>{

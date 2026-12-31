@@ -590,7 +590,7 @@
         { x: 0.42, y: 0.11, vx: 0.022, wing: 4.0, sc: 0.7 }
       ],
       patrol: { x: 46, y: 58, targetX: 48, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },
-      wagonSlot: { enabled: true, sprite: 'assets/world/caravana_dourada.png', x: 50, y: 77, segment: 0, speed: 20, dir: 1, wallSafetyMarginY: 3, route: [{x:50,y:77},{x:50,y:73},{x:50,y:69},{x:50,y:65},{x:50,y:61},{x:50,y:57},{x:50,y:54},{x:50,y:57},{x:50,y:61},{x:50,y:65},{x:50,y:69},{x:50,y:73}] },
+      wagonSlot: { enabled: true, sprite: 'assets/world/caravana_dourada.png', x: 32, y: 22, segment: 0, dir: 1, layer: 'behind-castle', phase: 'travel', phaseTime: 0, visible: true, travelDurationSec: 12, waitDurationSec: 22, route: [{x:32,y:22},{x:50,y:19},{x:68,y:22}] },
       guards: [
         { x: 50, y: 76, dir: -1, speed: 31, phase: 0.2, heroId: 'aldric', surface: 'dirt-road', segment: 0, route: [{x:50,y:76},{x:50,y:72},{x:50,y:68},{x:50,y:64},{x:48,y:61},{x:46,y:59},{x:48,y:61},{x:50,y:64},{x:50,y:68},{x:50,y:72}] },
         { x: 50, y: 68, dir: 1, speed: 28, phase: 1.4, heroId: 'kaelen', surface: 'dirt-road', segment: 0, route: [{x:50,y:68},{x:53,y:65},{x:56,y:62},{x:59,y:59},{x:61,y:57},{x:59,y:59},{x:56,y:62},{x:53,y:65}] }
@@ -972,7 +972,25 @@
 
   const citadelWagonImage = new Image(); citadelWagonImage.src = 'assets/world/caravana_dourada.png?v=42';
   function advanceRoadActor(actor, dt, fx) { if (!actor || !Array.isArray(actor.route) || actor.route.length < 2) return; const target=actor.route[(actor.segment+1)%actor.route.length]; const dx=(target.x-actor.x)*fx.w/100,dy=(target.y-actor.y)*fx.h/100,distance=Math.hypot(dx,dy),step=Math.max(0,(Number(actor.speed)||24)*dt); if(distance<=step+0.05){actor.x=target.x;actor.y=target.y;actor.segment=(actor.segment+1)%actor.route.length;}else if(distance>0.01){actor.x+=(dx/distance)*step*100/fx.w;actor.y+=(dy/distance)*step*100/fx.h;} actor.dir=dx>=0?1:-1; }
-  function drawCitadelWagon(ctx,fx,timeSec){const wagon=fx.wagonSlot;if(!wagon||!wagon.enabled||fx.w<1||fx.h<1)return;const x=wagon.x*fx.w/100,y=wagon.y*fx.h/100,w=Math.min(34,Math.max(27,fx.w*0.085)),h=w*0.68,bob=Math.sin(timeSec*7.5)*1.1;drawShadow(ctx,x,y+1,w*0.48,h*0.17,0.34);ctx.save();ctx.translate(x,y+bob);ctx.scale(wagon.dir<0?-1:1,1);if(citadelWagonImage.complete&&citadelWagonImage.naturalWidth>0)ctx.drawImage(citadelWagonImage,-w*0.5,-h,w,h);else{ctx.fillStyle='#8b5a2b';ctx.strokeStyle='#3b2413';ctx.lineWidth=1.5;ctx.fillRect(-w*0.42,-h*0.78,w*0.72,h*0.42);ctx.strokeRect(-w*0.42,-h*0.78,w*0.72,h*0.42);ctx.fillStyle='#d6a45f';ctx.fillRect(-w*0.34,-h*0.92,w*0.52,h*0.16);ctx.fillStyle='#30251b';for(const wx of [-w*0.28,w*0.22]){ctx.beginPath();ctx.arc(wx,-h*0.12,h*0.16,0,Math.PI*2);ctx.fill();}}ctx.restore();}
+  function advanceCitadelWagon(wagon,dt){
+    if(!wagon||!wagon.enabled)return;
+    const start=wagon.route[0],end=wagon.route[wagon.route.length-1];
+    wagon.phaseTime+=dt;
+    if(wagon.phase==='travel'){
+      const progress=Math.min(1,wagon.phaseTime/wagon.travelDurationSec);
+      const curve=wagon.route[1];
+      const inv=1-progress;
+      wagon.x=inv*inv*start.x+2*inv*progress*curve.x+progress*progress*end.x;
+      wagon.y=inv*inv*start.y+2*inv*progress*curve.y+progress*progress*end.y;
+      wagon.dir=end.x>=start.x?1:-1;
+      wagon.visible=true;
+      if(progress>=1){wagon.x=end.x;wagon.y=end.y;wagon.phase='wait';wagon.phaseTime=0;wagon.visible=false;}
+    }else{
+      wagon.visible=false;
+      if(wagon.phaseTime>=wagon.waitDurationSec){wagon.phase='travel';wagon.phaseTime=0;wagon.x=start.x;wagon.y=start.y;wagon.visible=true;}
+    }
+  }
+  function drawCitadelWagon(ctx,fx,timeSec){const wagon=fx.wagonSlot;if(!wagon||!wagon.enabled||!wagon.visible||fx.w<1||fx.h<1)return;const x=wagon.x*fx.w/100,y=wagon.y*fx.h/100,w=Math.min(34,Math.max(27,fx.w*0.085)),h=w*0.68,bob=Math.sin(timeSec*7.5)*1.1;drawShadow(ctx,x,y+1,w*0.48,h*0.17,0.34);ctx.save();ctx.translate(x,y+bob);ctx.scale(wagon.dir<0?-1:1,1);if(citadelWagonImage.complete&&citadelWagonImage.naturalWidth>0)ctx.drawImage(citadelWagonImage,-w*0.5,-h,w,h);else{ctx.fillStyle='#8b5a2b';ctx.strokeStyle='#3b2413';ctx.lineWidth=1.5;ctx.fillRect(-w*0.42,-h*0.78,w*0.72,h*0.42);ctx.strokeRect(-w*0.42,-h*0.78,w*0.72,h*0.42);ctx.fillStyle='#d6a45f';ctx.fillRect(-w*0.34,-h*0.92,w*0.52,h*0.16);ctx.fillStyle='#30251b';for(const wx of [-w*0.28,w*0.22]){ctx.beginPath();ctx.arc(wx,-h*0.12,h*0.16,0,Math.PI*2);ctx.fill();}}ctx.restore();}
   function citadelPatrolSpriteHeight(fx) {
     // Altura em CSS px; DPR escala o contexto separadamente, sem inflar o sprite.
     return Math.max(18, Math.min(25, Math.round(fx.h * 0.047)));
@@ -1197,14 +1215,14 @@
         }
         // Patrulhas percorrem waypoints no centro dos corredores do pátio, em distância de tela.
         fx.guards.forEach((guard) => advanceRoadActor(guard, dt, fx));
-        advanceRoadActor(fx.wagonSlot, dt, fx);
+        advanceCitadelWagon(fx.wagonSlot, dt);
+        drawCitadelWagon(ctx, fx, timeSec);
         fx.guards.forEach((guard) => {
           const gx = (guard.x / 100) * fx.w;
           const gy = (guard.y / 100) * fx.h;
           const gFrame = Math.floor((timeSec + (guard.phase || 0)) * 9) % HERO_ANIM.walk.frames;
           drawHeroEntity(ctx, guard.heroId || 'aldric', 'walk', gFrame, gx, gy, citadelPatrolSpriteHeight(fx), guard.dir, timeSec, false, null, null, false);
         });
-        drawCitadelWagon(ctx, fx, timeSec);
         drawFxCommon(ctx, fx, fx.w, fx.h);
       }
     }

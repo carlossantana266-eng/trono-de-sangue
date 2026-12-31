@@ -852,6 +852,8 @@ body.ts-citadel-quickdock-active main.game-main {
 }
 @media (max-width: 480px) {
   #ts-citadel-quickdock { flex-direction: column; align-items: stretch; gap: 4px; }
+  /* Keep the expanded dock's full height above the fixed bottom navigation on 390x844 phones. */
+  #ts-cqd-row { padding-top: 2px; padding-bottom: 2px; }
   #ts-citadel-quickdock.is-expanded #ts-cqd-panel {
     flex: 0 0 auto;
     width: 100%;

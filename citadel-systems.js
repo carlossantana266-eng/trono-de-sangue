@@ -823,10 +823,11 @@
       .ts-cs-pin.archers  { border-color: #4ade80; color: #dcfce7; }
       .ts-cs-pin.cavalry  { border-color: #fde047; color: #fef9c3; }
       .ts-cs-pin.hospital { border-color: #f87171; color: #fee2e2; }
-      .ts-cs-pin.hospital:not(.ready) { gap: 0; padding: 0 1px; border-width: 1px; font-size: 5.5px; line-height: 1; letter-spacing: -0.15px; }
+      .ts-cs-pin.hospital:not(.ready) { flex-direction: column; justify-content: center; align-items: center; gap: 2px; width: 60px; min-width: 44px; max-width: 60px; min-height: 24px; padding: 2px 0; border-width: 1px; font-size: 8px; line-height: 1; letter-spacing: 0; border-radius: 7px; }
       .ts-cs-pin.hospital:not(.ready)::after { display: none; }
-      .ts-cs-pin.hospital:not(.ready) svg { width: 6px; height: 6px; }
-      .ts-cs-pin.hospital:not(.ready) .ts-cs-badge { padding: 0 1px; font-size: 5.5px; line-height: 1; border-width: 1px; }
+      .ts-cs-pin.hospital:not(.ready) .ts-cs-hospital-meta { display: flex; align-items: center; justify-content: center; gap: 2px; height: 9px; font-size: 8px; line-height: 1; }
+      .ts-cs-pin.hospital:not(.ready) svg { width: 9px; height: 9px; }
+      .ts-cs-pin.hospital:not(.ready) .ts-cs-badge { padding: 0 1px; font-size: 7px; line-height: 1.1; border-width: 1px; }
       .ts-cs-pin.hospital.alert {
         background: linear-gradient(180deg, rgba(153,27,27,0.96), rgba(69,10,10,0.98));
         border-color: #fde047; animation: tsCsPulse 1.15s ease-in-out infinite alternate;
@@ -1133,7 +1134,8 @@
           lastSig.hospital = sig;
           hAnc.innerHTML =
             '<button type="button" class="ts-cs-pin hospital' + (woundedCnt > 0 ? ' alert' : '') + '" id="ts-cs-hosp-btn" aria-label="Abrir Hospital">' +
-              SVGS.hospital + '<span>Hospital</span>' + (woundedCnt > 0 ? '<span class="ts-cs-badge">' + woundedCnt + '</span>' : '<span class="ts-cs-lv">' + state.hospital.level + '</span>') +
+              '<span class="ts-cs-hospital-meta">' + SVGS.hospital + '<span>+' + (woundedCnt > 0 ? '<span class="ts-cs-badge">' + woundedCnt + '</span>' : '<span class="ts-cs-lv">Nv.' + state.hospital.level + '</span>') + '</span>' +
+              '<span>Hospital</span>' +
             '</button>';
           hAnc.querySelector('button').addEventListener('click', (e) => { if (e && e.stopPropagation) e.stopPropagation(); openHospital(); });
         }

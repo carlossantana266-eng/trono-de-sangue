@@ -41,7 +41,7 @@ try {
       techs:{engineering:1,economy:2,tactics:1},
       troops:{infantry:77,archers:33,cavalry:12},
       unlockedHeroes:['aldric'],activeHero:'aldric',inventory:{speedup15:7,finishNow:2},
-      attackBuffUntil:0,unlockedCastles:['fortaleza-real'],equippedCastle:'fortaleza-real',
+      attackBuffUntil:0,unlockedCastles:['fortaleza-real','bastilha-glacial'],equippedCastle:'bastilha-glacial',
       clanId:null,claimedMissions:[],stats:{collects:0,battlesWon:0,bossKills:0,territoriesCaptured:0},
       territories:{bridge:{owner:'neutral',control:0,garrison:0,cooldownUntil:0},bandits:{owner:'enemy',control:0,garrison:0,cooldownUntil:0},outpost:{owner:'enemy',control:0,garrison:0,cooldownUntil:0},bloodfort:{owner:'enemy',control:0,garrison:0,cooldownUntil:0}},
       boss:{level:1,hp:1500,maxHp:1500,cooldownUntil:0},buildQueue:null,soundOn:true,scoutCooldown:0
@@ -89,6 +89,22 @@ try {
     } catch (debugErr) { log.push('DEBUGGER_PAUSE_FAILED: '+debugErr.message); }
     throw err;
   }
+  const skinChecks = await page.evaluate(() => {
+    const image = document.getElementById('citadel-castle-skin');
+    const initial = image && image.dataset.skinId;
+    const zIndex = image && getComputedStyle(image).zIndex;
+    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: 'palacio-celestial' } }));
+    const switched = image && image.dataset.skinId;
+    const switchedSrc = image && image.getAttribute('src');
+    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: 'bastilha-glacial' } }));
+    return { initial, switched, switchedSrc, restored: image && image.dataset.skinId, zIndex };
+  });
+  assert.equal(skinChecks.initial, 'bastilha-glacial', 'Cidadela deve iniciar com a Bastilha Glacial equipada');
+  assert.equal(skinChecks.switched, 'palacio-celestial', 'skin deve mudar imediatamente sem reload');
+  assert.match(skinChecks.switchedSrc || '', /castle-celestial\.png/, 'Palácio Celestial deve usar seu PNG individual');
+  assert.equal(skinChecks.restored, 'bastilha-glacial', 'captura deve permanecer com Bastilha Glacial');
+  assert.equal(skinChecks.zIndex, '8', 'skin deve ficar abaixo dos selos/bolhas');
+  log.push('CASTLE_SKIN_MOBILE: '+JSON.stringify(skinChecks));
   log.push('COLLECT_RELOAD_GUARD: seeded ready Citadel gold to exercise in-place dock collection');
   await page.waitForTimeout(2600);
   fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});

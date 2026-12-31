@@ -2565,6 +2565,7 @@
     saveState();
     renderHUD();
     renderCastles();
+    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: state.equippedCastle } }));
   }
 
   function dispatchHeroMarch(containerSelector, fromPos, toPos, actionLabel, onArrive, isAttack = false, extraOpts = {}) {

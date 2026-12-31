@@ -111,9 +111,9 @@ try {
   const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src)).sort();
   const loadedSkinPngs = [...new Set(imageResponses.filter(r => r.status===200).map(r => path.basename(new URL(r.url).pathname)))].sort();
   assert.deepEqual(loadedSkinPngs, expectedSkinPngs, 'os seis PNGs das skins equipáveis devem responder HTTP 200');
-  assert.equal(report.build, 'build 40', 'marcador de build deve estar visível');
+  assert.equal(report.build, 'build 41', 'marcador de build deve estar visível');
   const markerRects = await page.evaluate(() => { const a=document.querySelector('#ts-build-marker').getBoundingClientRect(); const b=document.querySelector('#btn-sound').getBoundingClientRect(); return {a:{left:a.left,right:a.right,top:a.top,bottom:a.bottom},b:{left:b.left,right:b.right,top:b.top,bottom:b.bottom}}; });
-  assert(markerRects.a.right < markerRects.b.left || markerRects.a.left > markerRects.b.right || markerRects.a.bottom < markerRects.b.top || markerRects.a.top > markerRects.b.bottom, 'build 40 não pode cobrir o ícone de som');
+  assert(markerRects.a.right < markerRects.b.left || markerRects.a.left > markerRects.b.right || markerRects.a.bottom < markerRects.b.top || markerRects.a.top > markerRects.b.bottom, 'build 41 não pode cobrir o ícone de som');
   const alphaAudit = await page.evaluate(async (skins) => { const out={}; for(const [id,src] of Object.entries(skins)){const img=new Image();img.src=src+'?dimension-audit=40';await img.decode();out[id]={width:img.naturalWidth,height:img.naturalHeight};}return out;}, Object.fromEntries(Object.entries(EQUIPPABLE_CASTLE_SKINS).map(([id,s])=>[id,s.src])));
   for(const [id,a] of Object.entries(alphaAudit)){assert(a.width>0&&a.height>0,id+': PNG deve ter dimensões válidas');}
   console.log('CASTLE_SKIN_IMAGE_DIMENSIONS '+JSON.stringify(alphaAudit));

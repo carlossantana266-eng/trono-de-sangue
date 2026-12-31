@@ -1381,7 +1381,17 @@
         if (this === localStorage && k === SAVE_KEY) return;
         return origSetItem.call(this, k, v);
       };
-      setTimeout(() => { location.reload(); }, 1050);
+      setTimeout(() => {
+        try {
+          if (window.TDS_GAME && typeof window.TDS_GAME.syncFromSave === 'function') window.TDS_GAME.syncFromSave();
+          if (hudEl) syncHud(true);
+          if (window.TDS_CITADEL_SYS && typeof window.TDS_CITADEL_SYS.syncBubbles === 'function') window.TDS_CITADEL_SYS.syncBubbles();
+          sessionStorage.removeItem(REOPEN_FLAG);
+          window.dispatchEvent(new CustomEvent('tds-citadel-state-updated'));
+        } finally {
+          Storage.prototype.setItem = origSetItem;
+        }
+      }, 1050);
       return { ok: true };
     } catch (_) { return { ok: false, reason: 'error' }; }
   }

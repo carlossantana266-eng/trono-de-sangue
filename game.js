@@ -589,10 +589,10 @@
         { x: 0.65, y: 0.19, vx: -0.025, wing: 2.1, sc: 0.8 },
         { x: 0.42, y: 0.11, vx: 0.022, wing: 4.0, sc: 0.7 }
       ],
-      patrol: { x: 46, y: 58, targetX: 50, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },
+      patrol: { x: 46, y: 58, targetX: 48, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },
       wagonSlot: { enabled: false, sprite: 'assets/world/caravana_dourada.png', route: [{ x: 88, y: 63 }, { x: 86, y: 70 }, { x: 82, y: 78 }, { x: 78, y: 87 }] },
       guards: [
-        { x: 50, y: 70, minX: 46, maxX: 54, dir: 1, speed: 4.2, phase: 0.2, heroId: 'aldric', surface: 'dirt-road' },
+        { x: 50, y: 66, minX: 46, maxX: 54, dir: 1, speed: 4.2, phase: 0.2, heroId: 'aldric', surface: 'dirt-road' },
         { x: 16, y: 74, minX: 12, maxX: 20, dir: -1, speed: 3.7, phase: 1.4, heroId: 'kaelen', surface: 'dirt-road' }
       ]
     },
@@ -1152,7 +1152,7 @@
             p.state = 'walk';
             p.dir = dx >= 0 ? 1 : -1;
             const pace = Number(p.speed) || 9.4;
-            p.x = Math.max(42, Math.min(58, p.x + (dx / dist) * pace * dt));
+            p.x = Math.max(46, Math.min(48, p.x + (dx / dist) * pace * dt));
             p.y = Math.max(51, Math.min(63, p.y + (dy / dist) * pace * dt));
             if (Math.hypot(p.targetX - p.x, p.targetY - p.y) <= 1.2) {
               p.x = p.targetX;
@@ -1164,10 +1164,10 @@
             p.state = 'idle';
             p.wait -= dt;
             if (p.wait <= 0) {
-              // Rota curta no corredor central livre entre Fortaleza, Quartel, Academia e prédios de produção.
+              // Rota curta pelo corredor livre à esquerda do Hospital.
               const spots = [
-                { x: 43, y: 54 }, { x: 50, y: 51 }, { x: 57, y: 54 },
-                { x: 56, y: 59 }, { x: 50, y: 63 }, { x: 44, y: 60 }
+                { x: 46, y: 51 }, { x: 48, y: 54 }, { x: 48, y: 59 },
+                { x: 46, y: 63 }
               ];
               let pick = spots[Math.floor(Math.random() * spots.length)];
               for (let tries = 0; tries < 4 && Math.hypot(pick.x - p.x, pick.y - p.y) < 2.5; tries++) {
@@ -2859,6 +2859,15 @@
     getKingdomPowerBreakdown: () => getKingdomPowerBreakdown(),
     getArmyAttackPower: () => getArmyAttackPower(),
     getFortressLevel: () => Math.max(1, Math.floor((state.levels && state.levels.fortaleza) || 1)),
+    syncFromSave: () => {
+      state = loadState();
+      renderHUD();
+      renderShop();
+      if (selectedBuilding) renderSheet();
+      if (window.TDS_SPEEDUPS && typeof window.TDS_SPEEDUPS.syncShopGold === 'function') window.TDS_SPEEDUPS.syncShopGold();
+      if (window.TDS_LOJA_EXTRA && typeof window.TDS_LOJA_EXTRA.syncGold === 'function') window.TDS_LOJA_EXTRA.syncGold();
+      return true;
+    },
     refreshUI: () => {
       renderHUD();
       renderShop();

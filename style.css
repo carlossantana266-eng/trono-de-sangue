@@ -639,11 +639,6 @@ body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !importan
   box-sizing: border-box;
 }
 #ts-cqd-panel { flex: 0 1 0; width: 0; min-width: 0; max-width: 0; }
-#ts-citadel-quickdock.is-expanded #ts-cqd-panel {
-  flex: 0 1 calc(100% - 115px);
-  width: calc(100% - 115px);
-  max-width: calc(100% - 115px);
-}
 #ts-cqd-toggle { flex: 0 0 auto; order: 2; position: relative; z-index: 1; }
 #ts-cqd-panel {
   max-height: 0;
@@ -655,8 +650,6 @@ body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !importan
 }
 #ts-citadel-quickdock.is-expanded #ts-cqd-panel {
   max-height: 62px;
-  /* Reserve the dock's toggle width in the panel flex-basis. The later zero-basis
-     override made the expanded panel's clipped viewport collapse to 0px in Chromium. */
   flex: 0 1 calc(100% - 115px);
   width: calc(100% - 115px);
   min-width: 0;
@@ -771,6 +764,16 @@ body.ts-citadel-quickdock-active main.game-main {
 @media (max-width: 360px) {
   #ts-cqd-row { gap: 4px; padding-inline: 3px; }
   #ts-cqd-row > .ts-cqd-action { padding: 7px 8px; font-size: 10px; }
+}
+@media (max-width: 480px) {
+  #ts-citadel-quickdock { flex-direction: column; align-items: stretch; gap: 4px; }
+  #ts-citadel-quickdock.is-expanded #ts-cqd-panel {
+    flex: 0 0 auto;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+  #ts-cqd-toggle { align-self: flex-end; }
 }
 @media (prefers-reduced-motion: reduce) {
   #ts-cqd-panel { transition: none !important; transform: none !important; }

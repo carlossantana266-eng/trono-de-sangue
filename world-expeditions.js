@@ -4280,7 +4280,7 @@
         c.font = Math.round(11.5 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
         c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(spot.icon || '🌲', x, y + 0.5 / z);
       } else {
-        c.strokeStyle = bdr; c.globalAlpha = 0.58 + Math.sin(simTime * 3.5 + spritePhase(spot.id)) * 0.16;
+        c.strokeStyle = bdr; c.globalAlpha = 0.58 + Math.sin(animTime * 3.5 + spritePhase(spot.id)) * 0.16;
         c.lineWidth = Math.max(1, 1.4 / z); c.beginPath(); c.arc(x, y, r * 1.04, 0, Math.PI * 2); c.stroke();
       }
       c.restore();
@@ -4298,25 +4298,25 @@
 
     c.save(); if (onCd) c.globalAlpha = 0.56;
     if (rv) {
-      const vp = 0.52 + Math.sin(simTime * 4.4) * 0.22;
+      const vp = 0.52 + Math.sin(animTime * 4.4) * 0.22;
       glow(c, x, y + 2 * uScale, 36 * uScale, 'rgba(250,204,21,' + (vp * 0.42).toFixed(2) + ')', 'rgba(250,204,21,0)');
       c.save();
       c.strokeStyle = 'rgba(253,224,71,' + vp.toFixed(2) + ')';
       c.lineWidth = 1.9;
       c.setLineDash([5, 5]);
-      c.lineDashOffset = -simTime * 18;
+      c.lineDashOffset = -animTime * 18;
       c.beginPath();
       c.ellipse(x, y + 10 * uScale, 28 * uScale, 11.5 * uScale, 0, 0, Math.PI * 2);
       c.stroke();
       c.restore();
     }
     if (onCd) {
-      const rp = 0.45 + Math.sin(simTime * 3.2) * 0.2;
+      const rp = 0.45 + Math.sin(animTime * 3.2) * 0.2;
       c.save();
       c.strokeStyle = (resKind === 'food' || resKind === 'wood') ? ('rgba(74,222,128,' + rp.toFixed(2) + ')') : ('rgba(148,163,184,' + rp.toFixed(2) + ')');
       c.lineWidth = 2;
       c.setLineDash([5, 5]);
-      c.lineDashOffset = -simTime * 14;
+      c.lineDashOffset = -animTime * 14;
       c.beginPath();
       c.ellipse(x, y + 10 * uScale, 25 * uScale, 10.5 * uScale, 0, 0, Math.PI * 2);
       c.stroke();
@@ -4331,10 +4331,10 @@
       const baseSway = (resKind === 'wood' || resKind === 'food') ? Math.sin(animTime * (gathering ? 6.2 : 2.1)) * swayStrength : 0;
       drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: baseSway });
       if (resKind === 'iron' && !onCd) {
-        const lg = gathering ? (0.72 + Math.sin(simTime * 11.5) * 0.2) : (0.52 + Math.sin(simTime * 7.2) * 0.16);
+        const lg = gathering ? (0.72 + Math.sin(animTime * 11.5) * 0.2) : (0.52 + Math.sin(animTime * 7.2) * 0.16);
         glow(c, x - 11 * uScale, y - 5 * uScale, (gathering ? 16 : 10) * uScale, 'rgba(250,204,21,' + lg.toFixed(2) + ')', 'rgba(250,204,21,0)');
       } else if (resKind === 'food' && !onCd) {
-        const wg = gathering ? (0.28 + Math.sin(simTime * 6.5) * 0.08) : (0.14 + Math.sin(simTime * 2.5) * 0.05);
+        const wg = gathering ? (0.28 + Math.sin(animTime * 6.5) * 0.08) : (0.14 + Math.sin(animTime * 2.5) * 0.05);
         glow(c, x + 8 * uScale, y + 2 * uScale, (gathering ? 28 : 22) * uScale, 'rgba(250,204,21,' + wg.toFixed(2) + ')', 'rgba(250,204,21,0)');
       }
       // Efeitos leves de trabalho enquanto as tropas coletam dentro do recurso
@@ -4343,7 +4343,7 @@
           // Pás do moinho girando acelerado + brisa dourada varrendo o trigal
           c.save();
           c.translate(x + 2 * uScale, y - 19 * uScale);
-          c.rotate(simTime * 5.8);
+          c.rotate(animTime * 5.8);
           for (let b = 0; b < 4; b++) {
             c.rotate(Math.PI / 2);
             c.strokeStyle = 'rgba(254,243,199,0.85)';
@@ -4358,7 +4358,7 @@
           c.lineWidth = Math.max(1.3, 1.4 * uScale);
           c.lineCap = 'round';
           for (let w = 0; w < 2; w++) {
-            const ph = (simTime * 1.9 + w * 0.5) % 1;
+            const ph = (animTime * 1.9 + w * 0.5) % 1;
             const bx = x + (-20 + ph * 34) * uScale;
             const by = y + (4 + w * 7) * uScale;
             c.globalAlpha = Math.sin(ph * Math.PI) * 0.7;
@@ -4373,7 +4373,7 @@
           c.save();
           c.strokeStyle = 'rgba(134,239,172,0.55)';
           c.lineWidth = Math.max(1.2, 1.2 * uScale);
-          const rustle = Math.sin(simTime * 8.2) * 3.5 * uScale;
+          const rustle = Math.sin(animTime * 8.2) * 3.5 * uScale;
           c.beginPath();
           c.arc(x - 10 * uScale + rustle, y - 16 * uScale, 8 * uScale, -1.2, -0.1);
           c.stroke();
@@ -4383,10 +4383,10 @@
           c.restore();
         } else if (resKind === 'stone') {
           // Pequenas faíscas rápidas de picareta batendo na pedreira
-          const beat = (simTime * 4.4) % 1;
+          const beat = (animTime * 4.4) % 1;
           if (beat < 0.38) {
             const a = 1 - beat / 0.38;
-            const px = x + (Math.floor(simTime * 2.2) % 2 === 0 ? -8 : 7) * uScale;
+            const px = x + (Math.floor(animTime * 2.2) % 2 === 0 ? -8 : 7) * uScale;
             const py = y - 5 * uScale;
             c.save();
             c.globalAlpha = a * 0.92;
@@ -4419,7 +4419,7 @@
     } else if (resKind === 'food') {
       c.fillStyle = '#ca8a04'; c.strokeStyle = '#713f12'; c.lineWidth = 2;
       rr(c, x - 46, y - 15, 92, 36, 9); c.fill(); c.stroke();
-      const windShift = Math.sin(simTime * (gathering ? 6.2 : 2.4)) * (gathering ? 5 : 3);
+      const windShift = Math.sin(animTime * (gathering ? 6.2 : 2.4)) * (gathering ? 5 : 3);
       c.strokeStyle = '#fde047'; c.lineWidth = 2.4;
       for (let row = 0; row < 4; row++) {
         c.beginPath(); c.moveTo(x - 38 + windShift, y - 7 + row * 8); c.lineTo(x + 38 + windShift, y - 7 + row * 8); c.stroke();
@@ -4428,7 +4428,7 @@
       polyPath(c, [[x - 13, y - 5], [x - 8, y - 36], [x, y - 36], [x, y - 5]], '#f5f5f4', '#44403c', 1.8);
       polyPath(c, [[x, y - 36], [x + 8, y - 36], [x + 13, y - 5], [x, y - 5]], '#d6d3d1', '#44403c', 1.8);
       circ(c, x, y - 36, 6, '#92400e', '#451a03', 1.5);
-      c.save(); c.translate(x, y - 29); c.rotate(simTime * (gathering ? 5.2 : 1.15));
+      c.save(); c.translate(x, y - 29); c.rotate(animTime * (gathering ? 5.2 : 1.15));
       c.strokeStyle = '#fef3c7'; c.lineWidth = 3;
       for (let k = 0; k < 4; k++) {
         c.rotate(Math.PI / 2); c.beginPath(); c.moveTo(0, 0); c.lineTo(0, -26); c.stroke();
@@ -4450,7 +4450,7 @@
       c.fillStyle = '#090d16'; rr(c, x - 18, y - 18, 36, 32, 10); c.fill();
       c.strokeStyle = '#92400e'; c.lineWidth = 4;
       c.beginPath(); c.moveTo(x - 19, y + 14); c.lineTo(x - 19, y - 19); c.lineTo(x + 19, y - 19); c.lineTo(x + 19, y + 14); c.stroke();
-      glow(c, x + 20, y - 12, 18, 'rgba(250,204,21,' + (0.78 + Math.sin(simTime * 7) * 0.16).toFixed(2) + ')', 'rgba(250,204,21,0)');
+      glow(c, x + 20, y - 12, 18, 'rgba(250,204,21,' + (0.78 + Math.sin(animTime * 7) * 0.16).toFixed(2) + ')', 'rgba(250,204,21,0)');
       c.strokeStyle = '#94a3b8'; c.lineWidth = 2;
       c.beginPath(); c.moveTo(x - 6, y + 12); c.lineTo(x - 12, y + 26); c.moveTo(x + 6, y + 12); c.lineTo(x + 12, y + 26); c.stroke();
       c.fillStyle = '#475569'; c.fillRect(x - 12, y + 13, 14, 9); c.strokeRect(x - 12, y + 13, 14, 9);
@@ -4552,7 +4552,9 @@
     if (march && info && info.phase !== 'ready') {
       drawActivePulseRing(c, spot.x, spot.y + 10 * uScale, (spot.isBoss ? 34 : 27) * uScale, (spot.isBoss ? 14 : 11) * uScale, spot.isBoss ? '#ef4444' : '#f59e0b');
     }
-    castShadow(c, spot.x + 2.5 * uScale, spot.y + 11 * uScale, (spot.isBoss ? 33 : 24) * uScale, (spot.isBoss ? 13 : 10) * uScale, 0.36);
+    const isFlyingBeast = spKey === 'beast_aguia' || spKey === 'beast_grifo' || spKey === 'beast_dragon';
+    const flightShadow = isFlyingBeast ? (0.72 + (Math.sin(animTime * 3.1) + 1) * 0.08) : 1;
+    castShadow(c, spot.x + 2.5 * uScale, spot.y + 11 * uScale, (spot.isBoss ? 33 : 24) * uScale * flightShadow, (spot.isBoss ? 13 : 10) * uScale * flightShadow, 0.36);
 
     if (sp) {
       if (spot.isBoss) {
@@ -4565,8 +4567,9 @@
         } else {
           glow(c, spot.x, spot.y + 2 * uScale, 58 * uScale, 'rgba(249,115,22,' + lavaPulse.toFixed(2) + ')', 'rgba(239,68,68,0)');
           const bob = onCd ? 0 : Math.sin(simTime * (rt ? 5.6 : 2.9)) * (rt ? 5 : 3.2);
-          const breath = onCd ? 1 : (1 + Math.sin(simTime * (rt ? 6.0 : 2.6)) * 0.035);
-          drawSpriteFitted(c, sp, x, y + 18 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 + (breath - 1) * 0.9, hitF });
+          const breath = onCd ? 1 : (1 + Math.sin(animTime * (rt ? 6.0 : 2.6)) * 0.035);
+          const wingBeat = onCd ? 0 : Math.sin(animTime * 5.6);
+          drawSpriteFitted(c, sp, x, y + 18 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, rot: onCd ? 0 : Math.sin(animTime * 1.9) * 0.018, scaleX: breath + Math.abs(wingBeat) * 0.018, scaleY: 1 + (breath - 1) * 0.9 + wingBeat * 0.018, hitF });
           const fireJaw = rt ? rt.fireAnim : 0;
           if (fireJaw > 0.1 && !onCd) glow(c, x - 18 * uScale, y - 16 * uScale + bob, 14 * uScale, 'rgba(254,240,138,' + (fireJaw * 0.9).toFixed(2) + ')', 'rgba(249,115,22,0)');
         }
@@ -5168,7 +5171,8 @@
       } else if (sl.kind === 'chariot') {
         const chImg = marchSprites.chariot;
         if (chImg) {
-          drawSpriteFitted(c, chImg, sx, sy + 14 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt, hitF });
+          const wheelSway = walking ? Math.sin(gallopCycle * 2) * 0.014 : 0;
+          drawSpriteFitted(c, chImg, sx, sy + 14 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt + wheelSway, hitF });
         } else {
           c.save(); c.translate(sx, sy + 2); c.rotate(tilt); c.scale(1.26, 1.26);
           drawVectorChariotFallback(c, m, info, gallopCycle, wheelAngle, cabBounce, sheen, walking, fighting, hitF > 0.25);
@@ -5516,7 +5520,8 @@
     const z = Math.max(0.18, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
     const cavSp = marchSprites.caravan;
-    const bob = Math.sin(simTime * 5.8) * (cavSp ? 0.9 : 1.4);
+    const caravanPhase = spritePhase('golden-caravan');
+    const bob = Math.sin(simTime * 5.8 + caravanPhase) * (cavSp ? 0.9 : 1.4);
     const dir = cv.dir >= 0 ? 1 : -1;
 
     c.save();
@@ -5525,6 +5530,7 @@
 
     if (cavSp) {
       c.translate(cv.x, cv.y + bob);
+      c.rotate(Math.sin(simTime * 5.8 + caravanPhase) * 0.012);
       c.scale((dir >= 0 ? -1 : 1) * uScale, uScale);
       const iw = cavSp.naturalWidth || cavSp.width || 512;
       const ih = cavSp.naturalHeight || cavSp.height || 384;

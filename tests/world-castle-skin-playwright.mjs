@@ -65,6 +65,17 @@ try {
       const d = window.TDS_WORLD_EXP.getCastleSkinRenderInfo();
       return d.spriteReady || d.spriteFailed;
     }, null, {timeout:15000});
+    await page.waitForFunction(() => {
+      const info = window.TDS_WORLD_EXP.getWorldSpritesInfo();
+      return [
+        'castle_skin_fortaleza_real',
+        'castle_skin_bastilha_glacial',
+        'castle_skin_santuario_elfico',
+        'castle_skin_cidadela_solar',
+        'castle_skin_bastiao_obsidiana',
+        'castle_skin_palacio_celestial'
+      ].every(key => info.ready.includes(key) || info.failed.includes(key));
+    }, null, {timeout:15000});
   } catch (error) {
     const diagnostics = await page.evaluate(() => ({
       skin: window.TDS_WORLD_EXP?.getCastleSkinRenderInfo?.(),
@@ -88,12 +99,13 @@ try {
   assert(report.render.naturalWidth > 0, 'PNG da Bastilha Glacial deve ter naturalWidth positivo');
   assert.equal(report.render.usesDefaultFallback, false, 'skin equipada não pode cair em castle_player');
   assert.equal(report.render.lastDraw?.spriteKey, 'castle_skin_bastilha_glacial', 'drawCastle deve desenhar efetivamente o PNG da Bastilha Glacial, nunca castle_player');
-  assert.equal(report.render.lastDraw?.spriteSrc, './assets/castle-glacial.png', 'drawCastle deve usar a origem canônica da skin');
+  assert.equal(new URL(report.render.lastDraw?.spriteSrc).pathname, '/assets/castle-glacial.png', 'drawCastle deve desenhar o PNG glacial canônico (URL resolvida pelo browser)');
 
   for (const [skinId, expected] of Object.entries(EQUIPPABLE_CASTLE_SKINS)) {
     const actualSrc = report.sprites.files[expected.key];
     assert.equal(actualSrc, expected.src, skinId + ': entrada/chave e caminho devem existir em sprites.files');
     assert(fs.existsSync(path.resolve(root, actualSrc)), skinId + ': PNG referenciado deve existir no repositório');
+    assert(report.sprites.ready.includes(expected.key), skinId + ': sprite deve carregar e ficar pronto');
   }
   const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src)).sort();
   const loadedSkinPngs = imageResponses.filter(r => r.status===200).map(r => path.basename(new URL(r.url).pathname)).sort();

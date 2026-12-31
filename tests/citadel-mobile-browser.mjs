@@ -90,11 +90,12 @@ try {
     throw err;
   }
   const alphaReport = await page.evaluate(async () => {
-    const ids = ['bastilha-glacial','santuario-elfico','cidadela-solar','bastiao-obsidiana','palacio-celestial'];
+    const ids = ['fortaleza-real','bastilha-glacial','santuario-elfico','cidadela-solar','bastiao-obsidiana','palacio-celestial'];
     return await Promise.all(ids.map(id => window.TDS_CASTLE_SKINS.inspectAlpha(id)));
   });
-  assert.equal(alphaReport.length, 5, 'as cinco skins alternativas devem ser auditadas');
-  assert(alphaReport.every(item => typeof item.opaque === 'boolean'), 'cada PNG alternativo deve ter resultado alfa verificável');
+  assert.equal(alphaReport.length, 6, 'as seis skins devem ser auditadas');
+  assert(alphaReport.every(item => typeof item.opaque === 'boolean' && item.transparentPixels > 0 && item.opaquePixels > 0), 'cada PNG deve conter transparência real e corpo opaco');
+  assert(alphaReport.every(item => item.cornerAlpha.every(a => a <= 1)), 'os quatro cantos das seis skins devem ser transparentes (alpha máximo 1)');
   log.push('CASTLE_SKIN_ALPHA_AUDIT: '+JSON.stringify(alphaReport));
 
   const skinChecks = await page.evaluate(() => {

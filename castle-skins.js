@@ -31,7 +31,7 @@
   }
 
   async function inspectAlpha(id) {
-    if (!SKINS[id] || id === 'fortaleza-real') return { id, opaque: false, transparentPixels: 0, semiTransparentPixels: 0, totalPixels: 0, skipped: true };
+    if (!SKINS[id]) return { id, opaque: false, transparentPixels: 0, semiTransparentPixels: 0, opaquePixels: 0, totalPixels: 0, skipped: true };
     if (ALPHA_CACHE[id]) return ALPHA_CACHE[id];
     const probe = await loadProbe(SKINS[id].src + '?alpha-audit=1');
     const canvas = document.createElement('canvas');
@@ -42,12 +42,15 @@
     const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
     let transparentPixels = 0;
     let semiTransparentPixels = 0;
+    let opaquePixels = 0;
     for (let i = 3; i < pixels.length; i += 4) {
       if (pixels[i] === 0) transparentPixels++;
       else if (pixels[i] < 255) semiTransparentPixels++;
+      else opaquePixels++;
     }
     const totalPixels = canvas.width * canvas.height;
-    const report = { id, width: canvas.width, height: canvas.height, opaque: transparentPixels === 0 && semiTransparentPixels === 0, transparentPixels, semiTransparentPixels, totalPixels };
+    const cornerAlpha = [pixels[3], pixels[(canvas.width - 1) * 4 + 3], pixels[((canvas.height - 1) * canvas.width) * 4 + 3], pixels[(totalPixels - 1) * 4 + 3]];
+    const report = { id, width: canvas.width, height: canvas.height, opaque: transparentPixels === 0 && semiTransparentPixels === 0, transparentPixels, semiTransparentPixels, opaquePixels, cornerAlpha, totalPixels };
     ALPHA_CACHE[id] = report;
     if (layer && layer.dataset.skinId === id) applyAlpha(report);
     return report;

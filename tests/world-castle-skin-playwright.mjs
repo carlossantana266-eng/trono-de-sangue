@@ -5,6 +5,14 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 
 const root = process.cwd();
+const EQUIPPABLE_CASTLE_SKINS = {
+  'fortaleza-real': { key:'castle_skin_fortaleza_real', src:'./assets/castle-classic.png' },
+  'bastilha-glacial': { key:'castle_skin_bastilha_glacial', src:'./assets/castle-glacial.png' },
+  'santuario-elfico': { key:'castle_skin_santuario_elfico', src:'./assets/castle-elf.png' },
+  'cidadela-solar': { key:'castle_skin_cidadela_solar', src:'./assets/castle-desert.png' },
+  'bastiao-obsidiana': { key:'castle_skin_bastiao_obsidiana', src:'./assets/castle-obsidian.png' },
+  'palacio-celestial': { key:'castle_skin_palacio_celestial', src:'./assets/castle-celestial.png' }
+};
 const server = http.createServer((req, res) => {
   const pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
   const target = pathname === '/' ? path.join(root, 'index.html') : path.resolve(root, '.' + pathname);
@@ -37,7 +45,13 @@ try {
   const page = await context.newPage();
   const failed = [], imageResponses = [], consoleErrors = [], pageErrors = [];
   page.on('requestfailed', req => { if (new URL(req.url()).origin===origin) failed.push({url:req.url(),failure:req.failure()?.errorText||'requestfailed'}); });
-  page.on('response', res => { if (new URL(res.url()).origin===origin) { if (res.status()>=400) failed.push({url:res.url(),status:res.status()}); if (/castle-glacial\\.png/.test(res.url())) imageResponses.push({url:res.url(),status:res.status()}); } });
+  page.on('response', res => {
+    if (new URL(res.url()).origin!==origin) return;
+    if (res.status()>=400) failed.push({url:res.url(),status:res.status()});
+    if (/\\/assets\\/castle-(classic|glacial|elf|desert|obsidian|celestial)\\.png(?:$|\\?)/.test(new URL(res.url()).pathname)) {
+      imageResponses.push({url:res.url(),status:res.status()});
+    }
+  });
   page.on('console', msg => { if (msg.type()==='error') consoleErrors.push(msg.text()); });
   page.on('pageerror', err => pageErrors.push(err.stack||err.message));
   await page.goto(origin+'/', {waitUntil:'domcontentloaded', timeout:20000});
@@ -67,13 +81,24 @@ try {
     build: document.getElementById('ts-build-marker')?.textContent.trim()
   }));
   assert.equal(report.render.equippedSkinId, 'bastilha-glacial', 'save deve manter slug canônico bastilha-glacial');
-  assert.equal(report.render.spriteKey, 'castle_skin_bastilha-glacial', 'drawCastle deve selecionar a chave da Bastilha Glacial');
+  assert.equal(report.render.spriteKey, 'castle_skin_bastilha_glacial', 'slug com hífen deve mapear à chave underscore registrada em sprites.files');
+  assert.equal(report.render.spriteExists, true, 'a chave da skin equipada deve existir em sprites.files');
   assert.equal(report.render.spriteSrc, './assets/castle-glacial.png', 'skin deve usar URL canônica sem ../');
   assert.equal(report.render.spriteReady, true, 'PNG da Bastilha Glacial deve carregar sem 404');
+  assert(report.render.naturalWidth > 0, 'PNG da Bastilha Glacial deve ter naturalWidth positivo');
   assert.equal(report.render.usesDefaultFallback, false, 'skin equipada não pode cair em castle_player');
-  assert.equal(report.render.lastDraw?.spriteKey, 'castle_skin_bastilha-glacial', 'drawCastle deve desenhar efetivamente o PNG da Bastilha Glacial');
+  assert.equal(report.render.lastDraw?.spriteKey, 'castle_skin_bastilha_glacial', 'drawCastle deve desenhar efetivamente o PNG da Bastilha Glacial, nunca castle_player');
   assert.equal(report.render.lastDraw?.spriteSrc, './assets/castle-glacial.png', 'drawCastle deve usar a origem canônica da skin');
-  assert.equal(report.build, 'build 38', 'marcador de build deve estar visível');
+
+  for (const [skinId, expected] of Object.entries(EQUIPPABLE_CASTLE_SKINS)) {
+    const actualSrc = report.sprites.files[expected.key];
+    assert.equal(actualSrc, expected.src, skinId + ': entrada/chave e caminho devem existir em sprites.files');
+    assert(fs.existsSync(path.resolve(root, actualSrc)), skinId + ': PNG referenciado deve existir no repositório');
+  }
+  const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src)).sort();
+  const loadedSkinPngs = imageResponses.filter(r => r.status===200).map(r => path.basename(new URL(r.url).pathname)).sort();
+  assert.deepEqual(loadedSkinPngs, expectedSkinPngs, 'os seis PNGs das skins equipáveis devem responder HTTP 200');
+  assert.equal(report.build, 'build 39', 'marcador de build deve estar visível');
   await page.emulateMedia({ reducedMotion:'reduce' });
   await page.locator('.nav-btn[data-tab="citadel"]').click();
   await page.waitForFunction(() => typeof window.TDS_CITADEL_PATROL_DEBUG === 'function');
@@ -84,7 +109,8 @@ try {
   assert.equal(guardsAfter.length, 2);
   assert(guardsAfter.every((x, i) => Math.abs(x - guardsBefore[i]) > 0.1), 'os dois guardas devem continuar a patrulhar mesmo com reduced-motion ativo');
   assert.deepEqual(failed, [], 'não deve haver falha HTTP/rede para assets locais');
-  assert.deepEqual(imageResponses.map(x=>x.status), [200], 'PNG castle-glacial deve responder HTTP 200');
+  assert.equal(imageResponses.length, 6, 'os seis PNGs das skins equipáveis devem ser requisitados');
+  assert(imageResponses.every(x=>x.status===200), 'todos os PNGs das skins equipáveis devem responder HTTP 200');
   assert.deepEqual(consoleErrors, [], 'não deve haver erros de consola');
   assert.deepEqual(pageErrors, [], 'não deve haver exceções de runtime');
   console.log('WORLD_CASTLE_SKIN_PLAYWRIGHT_OK '+JSON.stringify(report));

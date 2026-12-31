@@ -52,7 +52,7 @@ assert.match(extras, /function adoptDockButtons\(\)[\s\S]*?if \(document\.body &
 assert.match(game, /function cloneDefaultState\(\)[\s\S]*?JSON\.parse\(JSON\.stringify\(DEFAULT_STATE\)\)/);
 assert.ok(game.includes('...cloneDefaultState(),'));
 assert.match(game, /Math\.max\(18, Math\.min\(26, Math\.round\(fx\.h \* 0\.05\)\)\)/);
-assert.match(game, /Rota curta pelo corredor livre à esquerda do Hospital/);
+assert.match(game, /Patrulhas percorrem waypoints no centro dos corredores do pátio/);
 assert.doesNotMatch(game, /drawCitadelGuard2D\s*\(/);
 assert.match(game, /drawHeroEntity\(ctx, guard\.heroId \|\| 'aldric', 'walk'/);
 assert.match(game, /surface: 'dirt-road'/);
@@ -78,7 +78,7 @@ assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 
 assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
-assert.match(sw, /trono-de-sangue-v40/);
+assert.match(sw, /trono-de-sangue-v41/);
 assert.ok(sw.includes("'./castle-skins.js'"));
 assert.ok(sw.includes("'./citadel-quick-dock.js'"));
 assert.ok(sw.includes("'./citadel-3d.js'"));

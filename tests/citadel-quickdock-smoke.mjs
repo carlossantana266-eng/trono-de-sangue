@@ -17,7 +17,7 @@ assert.match(html, /style\.css\?v=27/);
 assert.match(html, /game\.js\?v=28/);
 assert.match(html, /citadel-systems\.js\?v=7/);
 assert.match(html, /heroes-gacha\.js\?v=5/);
-assert.match(html, /world-expeditions\.js\?v=29/);
+assert.match(html, /world-expeditions\.js\?v=30/);
 assert.match(html, /castle-skins\.js\?v=3/);
 assert.doesNotMatch(html, /class="quick-actions"[\s\S]*?data-collect="(?:food|wood|stone|iron)"/);
 assert.match(dock, /🌾 Colher tudo[\s\S]*?Fila ativa|🌾 Colher tudo/);

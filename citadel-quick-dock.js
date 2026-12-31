@@ -78,6 +78,8 @@
     const toggle = dock.querySelector('#ts-cqd-toggle');
     toggle.addEventListener('click', () => setExpanded(!expanded));
     dock.querySelector('#ts-cqd-collect').addEventListener('click', collectAllReady);
+    const collectAllButton = document.getElementById('ts-collect-all');
+    if (collectAllButton) collectAllButton.addEventListener('click', collectAllReady);
     dock.querySelector('#ts-cqd-queue').addEventListener('click', openQueueSummary);
     dock.querySelector('#ts-cqd-speed').addEventListener('click', openBuildSpeedups);
     dock.querySelector('#ts-cqd-recruit').addEventListener('click', openRecruitment);
@@ -188,6 +190,24 @@
           (node.matches('button') || node.querySelector('button'))) readyKeys.add(key);
     });
     const readyResources = readyKeys.size;
+    const collectButton = document.getElementById('ts-collect-all');
+    const collectBadge = document.getElementById('ts-collect-all-badge');
+    const collectStatus = document.getElementById('ts-collect-all-status');
+    if (collectButton) {
+      const hasReady = readyResources > 0;
+      collectButton.disabled = !hasReady;
+      collectButton.classList.toggle('has-ready', hasReady);
+      if (collectBadge) {
+        collectBadge.hidden = !hasReady;
+        collectBadge.textContent = String(readyResources);
+      }
+      if (collectStatus) collectStatus.textContent = hasReady
+        ? readyResources + (readyResources === 1 ? ' recurso pronto' : ' recursos prontos')
+        : 'Nenhum recurso pronto';
+      collectButton.setAttribute('aria-label', hasReady
+        ? 'Recolher todos os recursos prontos: ' + readyResources
+        : 'Nenhum recurso pronto para recolher');
+    }
     const activeBuild = window.TDS_GAME && typeof window.TDS_GAME.getBuildTask === 'function'
       ? !!window.TDS_GAME.getBuildTask() : false;
     const extrasBadge = document.getElementById('ts-extras-badge');

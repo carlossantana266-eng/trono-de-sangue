@@ -337,7 +337,7 @@
     imgEl.onerror = () => {
       idx += 1;
       if (idx < exts.length) {
-        imgEl.src = `${base}${exts[idx]}?v=40`;
+        imgEl.src = `${base}${exts[idx]}?v=41`;
       } else {
         imgEl.style.opacity = '0';
       }
@@ -498,7 +498,7 @@
         if (extIdx < TRY_EXTS.length) tryLoad();
         else entry.failed = true;
       };
-      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=40`;
+      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=41`;
     }
     tryLoad();
   });
@@ -576,7 +576,7 @@
   window.TDS_CITADEL_PATROL_DEBUG = () => {
     const fx = mapFx.citadel;
     return { map: { width: fx.w, height: fx.h }, spriteHeightCssPx: citadelPatrolSpriteHeight(fx), hero: { x: fx.patrol.x, y: fx.patrol.y, targetX: fx.patrol.targetX, targetY: fx.patrol.targetY },
-      guards: fx.guards.map(({x,y,dir,heroId,surface}) => ({x,y,dir,heroId,surface,spriteHeightCssPx:citadelPatrolSpriteHeight(fx)})), wagonSlot: fx.wagonSlot, heroSpriteSrc: sheets.aldric && sheets.aldric.img ? sheets.aldric.img.src : null, heroSpriteLoaded: !!(sheets.aldric && sheets.aldric.loaded), reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
+      guards: fx.guards.map(({x,y,dir,heroId,surface}) => ({x,y,dir,heroId,surface,spriteHeightCssPx:citadelPatrolSpriteHeight(fx)})), wagonSlot: { ...fx.wagonSlot, x: fx.wagonSlot.x, y: fx.wagonSlot.y, pointerEvents: getComputedStyle(document.getElementById(fx.canvasId)).pointerEvents }, heroSpriteSrc: sheets.aldric && sheets.aldric.img ? sheets.aldric.img.src : null, heroSpriteLoaded: !!(sheets.aldric && sheets.aldric.loaded), reducedMotion: window.matchMedia('(prefers-reduced-motion: reduce)').matches };
   };
   const mapFx = {
     citadel: {
@@ -590,10 +590,10 @@
         { x: 0.42, y: 0.11, vx: 0.022, wing: 4.0, sc: 0.7 }
       ],
       patrol: { x: 46, y: 58, targetX: 48, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },
-      wagonSlot: { enabled: false, sprite: 'assets/world/caravana_dourada.png', route: [{ x: 88, y: 63 }, { x: 86, y: 70 }, { x: 82, y: 78 }, { x: 78, y: 87 }] },
+      wagonSlot: { enabled: true, sprite: 'assets/world/caravana_dourada.png', x: 50, y: 82, segment: 0, speed: 25, dir: 1, route: [{x:50,y:82},{x:50,y:77},{x:50,y:72},{x:50,y:67},{x:46,y:63},{x:41,y:59},{x:35,y:55},{x:29,y:51},{x:23,y:47},{x:29,y:51},{x:35,y:55},{x:41,y:59},{x:46,y:63},{x:50,y:67},{x:50,y:72},{x:50,y:77}] },
       guards: [
-        { x: 50, y: 66, minX: 46, maxX: 54, dir: 1, speed: 4.2, phase: 0.2, heroId: 'aldric', surface: 'dirt-road' },
-        { x: 16, y: 74, minX: 12, maxX: 20, dir: -1, speed: 3.7, phase: 1.4, heroId: 'kaelen', surface: 'dirt-road' }
+        { x: 50, y: 76, dir: -1, speed: 31, phase: 0.2, heroId: 'aldric', surface: 'dirt-road', segment: 0, route: [{x:50,y:76},{x:50,y:72},{x:50,y:68},{x:50,y:64},{x:48,y:61},{x:46,y:59},{x:48,y:61},{x:50,y:64},{x:50,y:68},{x:50,y:72}] },
+        { x: 50, y: 68, dir: 1, speed: 28, phase: 1.4, heroId: 'kaelen', surface: 'dirt-road', segment: 0, route: [{x:50,y:68},{x:53,y:65},{x:56,y:62},{x:59,y:59},{x:61,y:57},{x:59,y:59},{x:56,y:62},{x:53,y:65}] }
       ]
     },
     world: {
@@ -970,9 +970,12 @@
     return { row: cfg.row, frame: entity.frame || 0 };
   }
 
+  const citadelWagonImage = new Image(); citadelWagonImage.src = 'assets/world/caravana_dourada.png?v=41';
+  function advanceRoadActor(actor, dt, fx) { if (!actor || !Array.isArray(actor.route) || actor.route.length < 2) return; const target=actor.route[(actor.segment+1)%actor.route.length]; const dx=(target.x-actor.x)*fx.w/100,dy=(target.y-actor.y)*fx.h/100,distance=Math.hypot(dx,dy),step=Math.max(0,(Number(actor.speed)||24)*dt); if(distance<=step+0.05){actor.x=target.x;actor.y=target.y;actor.segment=(actor.segment+1)%actor.route.length;}else if(distance>0.01){actor.x+=(dx/distance)*step*100/fx.w;actor.y+=(dy/distance)*step*100/fx.h;} actor.dir=dx>=0?1:-1; }
+  function drawCitadelWagon(ctx,fx,timeSec){const wagon=fx.wagonSlot;if(!wagon||!wagon.enabled||fx.w<1||fx.h<1)return;const x=wagon.x*fx.w/100,y=wagon.y*fx.h/100,w=Math.min(34,Math.max(27,fx.w*0.085)),h=w*0.68,bob=Math.sin(timeSec*7.5)*1.1;drawShadow(ctx,x,y+1,w*0.48,h*0.17,0.34);ctx.save();ctx.translate(x,y+bob);ctx.scale(wagon.dir<0?-1:1,1);if(citadelWagonImage.complete&&citadelWagonImage.naturalWidth>0)ctx.drawImage(citadelWagonImage,-w*0.5,-h,w,h);else{ctx.fillStyle='#8b5a2b';ctx.strokeStyle='#3b2413';ctx.lineWidth=1.5;ctx.fillRect(-w*0.42,-h*0.78,w*0.72,h*0.42);ctx.strokeRect(-w*0.42,-h*0.78,w*0.72,h*0.42);ctx.fillStyle='#d6a45f';ctx.fillRect(-w*0.34,-h*0.92,w*0.52,h*0.16);ctx.fillStyle='#30251b';for(const wx of [-w*0.28,w*0.22]){ctx.beginPath();ctx.arc(wx,-h*0.12,h*0.16,0,Math.PI*2);ctx.fill();}}ctx.restore();}
   function citadelPatrolSpriteHeight(fx) {
     // Altura em CSS px; DPR escala o contexto separadamente, sem inflar o sprite.
-    return Math.max(18, Math.min(26, Math.round(fx.h * 0.05)));
+    return Math.max(18, Math.min(25, Math.round(fx.h * 0.047)));
   }
 
   function drawHeroEntity(ctx, heroId, animKey, frameIdx, x, y, targetH, dir, timeSec, showAura, auraRgb, labelText, isAttack) {
@@ -1010,13 +1013,12 @@
 
   let lastRafTs = performance.now();
   function tickAnimations(ts) {
-    if (document.hidden) {
+    if (document.visibilityState === 'hidden') {
       lastRafTs = ts;
       requestAnimationFrame(tickAnimations);
       return;
     }
-    const reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-    const dt = Math.min(0.05, Math.max(0.001, (ts - lastRafTs) / 1000)) * (reduceMotion ? 0.45 : 1);
+    const dt = Math.min(0.05, Math.max(0.001, (ts - lastRafTs) / 1000));
     lastRafTs = ts;
     const timeSec = ts / 1000;
 
@@ -1193,18 +1195,16 @@
             drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, citadelPatrolSpriteHeight(fx), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
           }
         }
-        // Movimento permanece contínuo também com reduzir movimento: dt já é atenuado em tickAnimations().
-        fx.guards.forEach((guard) => {
-          guard.x += guard.dir * guard.speed * dt;
-          if (guard.x <= guard.minX || guard.x >= guard.maxX) guard.dir *= -1;
-          guard.x = Math.max(guard.minX, Math.min(guard.maxX, guard.x));
-        });
+        // Patrulhas percorrem waypoints no centro dos corredores do pátio, em distância de tela.
+        fx.guards.forEach((guard) => advanceRoadActor(guard, dt, fx));
+        advanceRoadActor(fx.wagonSlot, dt, fx);
         fx.guards.forEach((guard) => {
           const gx = (guard.x / 100) * fx.w;
           const gy = (guard.y / 100) * fx.h;
           const gFrame = Math.floor((timeSec + (guard.phase || 0)) * 9) % HERO_ANIM.walk.frames;
           drawHeroEntity(ctx, guard.heroId || 'aldric', 'walk', gFrame, gx, gy, citadelPatrolSpriteHeight(fx), guard.dir, timeSec, false, null, null, false);
         });
+        drawCitadelWagon(ctx, fx, timeSec);
         drawFxCommon(ctx, fx, fx.w, fx.h);
       }
     }
@@ -2523,7 +2523,7 @@
       const card = document.createElement('div');
       card.className = `castle-card${equipped ? ' equipped' : ''}`;
       card.innerHTML = `
-        <div class="castle-thumb" style="background-image: url('${c.img}?v=40');"></div>
+        <div class="castle-thumb" style="background-image: url('${c.img}?v=41');"></div>
         <div>
           <div class="card-row">
             <strong class="card-title">${c.name}</strong>

@@ -48,7 +48,7 @@ try {
   page.on('response', res => {
     if (new URL(res.url()).origin!==origin) return;
     if (res.status()>=400) failed.push({url:res.url(),status:res.status()});
-    if (/\\/assets\\/castle-(classic|glacial|elf|desert|obsidian|celestial)\\.png(?:$|\\?)/.test(new URL(res.url()).pathname)) {
+    if (/\/assets\/castle-(classic|glacial|elf|desert|obsidian|celestial)\.png$/.test(new URL(res.url()).pathname)) {
       imageResponses.push({url:res.url(),status:res.status()});
     }
   });

@@ -236,7 +236,7 @@ try {
     return {anchor:{left:anchor.style.left,top:anchor.style.top},button:h,badge,insideMap:!!(h&&h.left>=map.left+4&&h.right<=map.right-6&&h.top>=map.top&&h.bottom<=map.bottom),badgeInsideButton:!!(h&&badge&&badge.left>=h.left&&badge.right<=h.right&&badge.top>=h.top&&badge.bottom<=h.bottom),rightClearance:h?map.right-h.right:null,badgeRightClearance:badge?map.right-badge.right:null,bubbleFound:!!mineBubble,mineBubbleText:mineBubble?.textContent.trim()||null,mineBubbleRect:rect(mineBubble),minePinRect:rect(minePin),mineBubbleDistanceToPin,injuredBadge:button?.querySelector('.ts-cs-badge')?.textContent||null,redAlert:button?.classList.contains('alert'),referencePositions:{quarry:position(quarry),science:position(scienceAnchor),academy:position(academy),mine:position(minePin)},overlaps:Object.fromEntries(Object.entries(blockers).map(([name,r])=>[name,overlaps(h,r)])),badgeOverlaps};
   });
   log.push('HOSPITAL_PIN_GEOMETRY: '+JSON.stringify(hospitalGeometry));
-  assert.deepEqual(hospitalGeometry.anchor,{left:'86%',top:'44.5%'});
+  assert.deepEqual(hospitalGeometry.anchor,{left:'90%',top:'43%'});
   assert(Math.abs(parseFloat(hospitalGeometry.anchor.top)-parseFloat(hospitalGeometry.referencePositions.science.top))<=1,'Hospital must stay on the same horizontal row as Science');
   assert.equal(hospitalGeometry.insideMap,true,'Hospital marker must stay fully inside the right map edge');
   assert(hospitalGeometry.rightClearance>=6,'Hospital marker must retain visible clearance from the right edge');

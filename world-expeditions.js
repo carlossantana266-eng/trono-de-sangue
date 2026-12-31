@@ -3057,24 +3057,46 @@
     const d = imgData.data;
     const xStart = Math.floor(w * 0.40), xEnd = Math.floor(w * 0.60);
     const yStart = Math.floor(h * 0.40), yEnd = Math.floor(h * 0.60);
-    let bestX = Math.floor(w * 0.5), minXH = Infinity;
-    for (let x = xStart; x <= xEnd; x += 2) {
+    const pickGutterCenter = (start, end, axisSize, countAt) => {
+      const samples = [];
+      let minHits = Infinity;
+      for (let pos = start; pos <= end; pos += 2) {
+        const hits = countAt(pos);
+        if (hits < minHits) { minHits = hits; samples.length = 0; }
+        if (hits === minHits) samples.push(pos);
+      }
+      // Se o vão tiver vários pixels igualmente limpos, usa o centro do trecho contínuo,
+      // não sua primeira borda (que cortava um lado do sprite adjacente).
+      let bestCenter = Math.floor(axisSize * 0.5), bestRun = -1, bestDistance = Infinity;
+      for (let i = 0; i < samples.length;) {
+        let j = i;
+        while (j + 1 < samples.length && samples[j + 1] - samples[j] <= 2) j++;
+        const run = j - i + 1;
+        const center = (samples[i] + samples[j]) * 0.5;
+        const distance = Math.abs(center - axisSize * 0.5);
+        if (run > bestRun || (run === bestRun && distance < bestDistance)) {
+          bestRun = run; bestDistance = distance; bestCenter = Math.round(center);
+        }
+        i = j + 1;
+      }
+      return bestCenter;
+    };
+    const bestX = pickGutterCenter(xStart, xEnd, w, (x) => {
       let hits = 0;
       for (let y = 0; y < h; y += 2) {
         const off = (y * w + x) * 4;
         if (d[off + 3] > 16 && !isNearWhiteSolid(d, off)) hits++;
       }
-      if (hits < minXH) { minXH = hits; bestX = x; }
-    }
-    let bestY = Math.floor(h * 0.5), minYH = Infinity;
-    for (let y = yStart; y <= yEnd; y += 2) {
+      return hits;
+    });
+    const bestY = pickGutterCenter(yStart, yEnd, h, (y) => {
       let hits = 0;
       for (let x = 0; x < w; x += 2) {
         const off = (y * w + x) * 4;
         if (d[off + 3] > 16 && !isNearWhiteSolid(d, off)) hits++;
       }
-      if (hits < minYH) { minYH = hits; bestY = y; }
-    }
+      return hits;
+    });
     return { gx: bestX, gy: bestY };
   }
 

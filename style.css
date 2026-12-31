@@ -877,8 +877,8 @@ body.ts-citadel-quickdock-active main.game-main {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  min-height: 38px;
-  margin: 4px 0 7px;
+  min-height: 32px;
+  margin: 0;
   padding: 0 2px;
 }
 .citadel-collect-all {
@@ -886,8 +886,8 @@ body.ts-citadel-quickdock-active main.game-main {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  min-height: 34px;
-  padding: 6px 11px;
+  min-height: 32px;
+  padding: 5px 11px;
   border: 1px solid rgba(245, 198, 87, .7);
   border-radius: 9px;
   background: linear-gradient(180deg, #72531b, #3d2c12);
@@ -929,7 +929,7 @@ body.ts-citadel-quickdock-active main.game-main {
   text-align: right;
 }
 @media (max-width: 390px) {
-  .citadel-collect-bar { min-height: 35px; margin-top: 2px; }
+  .citadel-collect-bar { min-height: 32px; margin: 0; }
   .citadel-collect-all { min-height: 32px; padding: 5px 9px; }
   .citadel-collect-status { max-width: 112px; }
 }

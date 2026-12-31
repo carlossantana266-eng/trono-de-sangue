@@ -337,7 +337,7 @@
     imgEl.onerror = () => {
       idx += 1;
       if (idx < exts.length) {
-        imgEl.src = `${base}${exts[idx]}?v=41`;
+        imgEl.src = `${base}${exts[idx]}?v=42`;
       } else {
         imgEl.style.opacity = '0';
       }
@@ -498,7 +498,7 @@
         if (extIdx < TRY_EXTS.length) tryLoad();
         else entry.failed = true;
       };
-      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=41`;
+      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=42`;
     }
     tryLoad();
   });

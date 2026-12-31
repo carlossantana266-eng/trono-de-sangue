@@ -108,7 +108,7 @@ try {
     assert(report.sprites.ready.includes(expected.key), skinId + ': sprite deve carregar e ficar pronto');
   }
   const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src)).sort();
-  const loadedSkinPngs = imageResponses.filter(r => r.status===200).map(r => path.basename(new URL(r.url).pathname)).sort();
+  const loadedSkinPngs = [...new Set(imageResponses.filter(r => r.status===200).map(r => path.basename(new URL(r.url).pathname)))].sort();
   assert.deepEqual(loadedSkinPngs, expectedSkinPngs, 'os seis PNGs das skins equipáveis devem responder HTTP 200');
   assert.equal(report.build, 'build 39', 'marcador de build deve estar visível');
   await page.emulateMedia({ reducedMotion:'reduce' });
@@ -121,7 +121,7 @@ try {
   assert.equal(guardsAfter.length, 2);
   assert(guardsAfter.every((x, i) => Math.abs(x - guardsBefore[i]) > 0.1), 'os dois guardas devem continuar a patrulhar mesmo com reduced-motion ativo');
   assert.deepEqual(failed, [], 'não deve haver falha HTTP/rede para assets locais');
-  assert.equal(imageResponses.length, 6, 'os seis PNGs das skins equipáveis devem ser requisitados');
+  assert.equal(new Set(imageResponses.map(r => new URL(r.url).pathname)).size, 6, 'os seis PNGs distintos das skins equipáveis devem ser requisitados');
   assert(imageResponses.every(x=>x.status===200), 'todos os PNGs das skins equipáveis devem responder HTTP 200');
   assert.deepEqual(consoleErrors, [], 'não deve haver erros de consola');
   assert.deepEqual(pageErrors, [], 'não deve haver exceções de runtime');

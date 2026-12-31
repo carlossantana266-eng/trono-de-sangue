@@ -4024,7 +4024,7 @@
   function drawLabelPill(c, x, y, text, border, bg, textColor, small, noClamp, opts) {
     c.save();
     const rawZoom = cam.zoom || 0.50;
-    const isFar = !!(noClamp && rawZoom < 0.25);
+    const isFar = rawZoom < 0.25;
     const z = isFar ? Math.max(0.032, rawZoom) : Math.max(0.16, rawZoom);
     const inv = isFar
       ? clamp(0.88 / z, 1.0, 28)

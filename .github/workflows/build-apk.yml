@@ -134,7 +134,7 @@ jobs:
           from pathlib import Path
           gradle = Path('android/app/build.gradle')
           source = gradle.read_text()
-          source, count = re.subn(r'(?m)^(\s*versionCode\s*(?:=\s*)?)\d+\s*, lambda m: m.group(1) + os.environ['VERSION_CODE'], source, count=1)
+          source, count = re.subn(r'(?m)^(\s*versionCode\s*(?:=\s*)?)\d+\s*$', lambda m: m.group(1) + os.environ['VERSION_CODE'], source, count=1)
           if count != 1:
               raise SystemExit('Não foi possível localizar versionCode no android/app/build.gradle gerado.')
           gradle.write_text(source)

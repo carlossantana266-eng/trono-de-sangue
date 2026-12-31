@@ -498,7 +498,7 @@
         if (extIdx < TRY_EXTS.length) tryLoad();
         else entry.failed = true;
       };
-      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=46`;
+      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=47`;
     }
     tryLoad();
   });

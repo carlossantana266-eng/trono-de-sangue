@@ -3758,6 +3758,7 @@
   }
 
   function drawSpriteFitted(c, img, cx, cy, targetW, opts) {
+    if (!img || img.complete === false || !((img.naturalWidth || img.width || 0) > 0) || !((img.naturalHeight || img.height || 0) > 0)) return null;
     const iw = img.naturalWidth || img.width || targetW;
     const ih = img.naturalHeight || img.height || targetW;
     const o = opts || {};
@@ -3783,7 +3784,7 @@
     if (hitF > 0.02) {
       c.save();
       c.globalCompositeOperation = 'lighter';
-      c.globalAlpha = Math.min(0.68, hitF * 0.68);
+      c.globalAlpha *= Math.min(0.68, hitF * 0.68);
       c.drawImage(img, -dw * 0.5, dy, dw, dh);
       c.restore();
     }
@@ -3872,8 +3873,9 @@
       drawActivePulseRing(c, x, y + 10 * uScale, 32 * uScale, 14 * uScale, isAlly ? '#60a5fa' : '#fb7185');
     }
     castShadow(c, x + 3 * uScale, y + 12 * uScale, (sp ? 33 : 30) * uScale, (sp ? 13 : 12) * uScale, 0.36);
-    if (isAlly) glow(c, x, y + 2 * uScale, 38 * uScale, 'rgba(56,189,248,0.18)', 'rgba(56,189,248,0)');
-    else glow(c, x, y + 2 * uScale, 38 * uScale, 'rgba(190,24,93,0.17)', 'rgba(190,24,93,0)');
+    const botPulse = 0.14 + (Math.sin(simTime * 2.7 + spritePhase(bot.id)) + 1) * 0.055;
+    if (isAlly) glow(c, x, y + 2 * uScale, 38 * uScale, 'rgba(56,189,248,' + botPulse.toFixed(2) + ')', 'rgba(56,189,248,0)');
+    else glow(c, x, y + 2 * uScale, 38 * uScale, 'rgba(190,24,93,' + botPulse.toFixed(2) + ')', 'rgba(190,24,93,0)');
 
     if (sp) {
       drawSpriteFitted(c, sp, x + lungeX, y + 19 * uScale, drawH, { targetH: drawH, anchorBottom: true, hitF });
@@ -4117,8 +4119,8 @@
   function drawCastle(c, lod) {
     const x = CASTLE_POS.x, y = CASTLE_POS.y, pending = totalPendingLoot();
     const worldSp = getWorldSprite('castle_player');
-    const equippedSkinImg = (window.TDS_CASTLE_SKINS && typeof window.TDS_CASTLE_SKINS.getElement === 'function') ? window.TDS_CASTLE_SKINS.getElement() : null;
-    const sp = (equippedSkinImg && equippedSkinImg.complete && equippedSkinImg.naturalWidth > 0) ? equippedSkinImg : worldSp;
+    // As chaves de castle-skins.js não correspondem a WORLD_SPRITE_FILES; manter o sprite do mapa.
+    const sp = worldSp;
     const activeLod = lod || getZoomLod();
     const idn = WD ? WD.getPlayerIdentity() : { name: 'Cavaleiro', label: 'Cavaleiro', fortLv: 1, power: 0, avatarSrc: 'assets/heroes/alaric.png' };
     refreshPlayerAvatarImg(idn.avatarSrc);
@@ -4359,8 +4361,40 @@
         const wg = gathering ? (0.28 + Math.sin(animTime * 6.5) * 0.08) : (0.14 + Math.sin(animTime * 2.5) * 0.05);
         glow(c, x + 8 * uScale, y + 2 * uScale, (gathering ? 28 : 22) * uScale, 'rgba(250,204,21,' + wg.toFixed(2) + ')', 'rgba(250,204,21,0)');
       }
+      // Brisa ociosa: folhagem e espigas continuam vivas mesmo sem marcha.
+      if (!gathering && !onCd && (resKind === 'wood' || resKind === 'food')) {
+        const breeze = Math.sin(animTime * 1.7) * 2.2 * uScale;
+        c.save(); c.globalAlpha = 0.34 + Math.sin(animTime * 2.3) * 0.08;
+        c.strokeStyle = resKind === 'wood' ? '#86efac' : '#fde68a'; c.lineWidth = 1.15 * uScale;
+        for (let leaf = 0; leaf < 2; leaf++) {
+          const lx = x + (leaf ? 12 : -12) * uScale + breeze * (leaf ? -1 : 1);
+          const ly = y - (13 + leaf * 5) * uScale + Math.cos(animTime * 1.4 + leaf) * uScale;
+          c.beginPath(); c.ellipse(lx, ly, 4.2 * uScale, 1.8 * uScale, breeze * 0.025, 0, Math.PI * 2); c.stroke();
+        }
+        c.restore();
+      }
+      if (!onCd && (resKind === 'stone' || resKind === 'iron')) {
+        const metalSweep = Math.max(0, Math.sin(animTime * 1.35 + 0.8));
+        if (metalSweep > 0.82) {
+          c.save(); c.globalAlpha = (metalSweep - 0.82) * 4.5;
+          glow(c, x + Math.sin(animTime * 1.1) * 10 * uScale, y - 7 * uScale, 15 * uScale, 'rgba(255,255,255,0.72)', 'rgba(148,163,184,0)');
+          c.restore();
+        }
+      }
       // Efeitos leves de trabalho enquanto as tropas coletam dentro do recurso
       if (gathering) {
+        if (resKind === 'stone' || resKind === 'iron') {
+          const sparkPulse = (animTime * 3.8) % 1;
+          if (sparkPulse < 0.24 || rv) {
+            c.save(); c.globalAlpha = rv ? 0.78 : (1 - sparkPulse / 0.24) * 0.65;
+            c.strokeStyle = '#fef08a'; c.lineWidth = 1.4 * uScale;
+            for (let k = 0; k < 3; k++) {
+              const sx = x + (k - 1) * 5 * uScale, sy = y - (7 + (k % 2) * 3) * uScale;
+              c.beginPath(); c.moveTo(sx - 2 * uScale, sy); c.lineTo(sx + 2 * uScale, sy - 4 * uScale); c.stroke();
+            }
+            c.restore();
+          }
+        }
         if (resKind === 'food') {
           // Pás do moinho girando acelerado + brisa dourada varrendo o trigal
           c.save();
@@ -4525,7 +4559,7 @@
     const sp = getWorldSprite(spKey);
     const lod = getZoomLod();
     const z = Math.max(0.16, cam.zoom || 0.50);
-    const animTime = simTime + spritePhase(spot.id);
+    const animTime = animTime + spritePhase(spot.id);
 
     if (lod === 'mid') {
       const bossSt = getRpgBossState(spot.id);
@@ -4549,7 +4583,7 @@
         c.font = Math.round(13 / z) + 'px "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
         c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(spot.icon || '⚔️', spot.x, spot.y + 0.5 / z);
       } else {
-        c.strokeStyle = bdr; c.globalAlpha = 0.58 + Math.sin(simTime * 3.2 + spritePhase(spot.id)) * 0.16;
+        c.strokeStyle = bdr; c.globalAlpha = 0.58 + Math.sin(animTime * 3.2 + spritePhase(spot.id)) * 0.16;
         c.lineWidth = Math.max(1, 1.4 / z); c.beginPath(); c.arc(spot.x, spot.y, r * 1.04, 0, Math.PI * 2); c.stroke();
       }
       c.restore();
@@ -4566,7 +4600,7 @@
       : (spot.archetype === 'beast_lion' ? 49
       : (spKey === 'beast_serpente' ? 48
       : (spot.archetype === 'beast_scorpion' ? 46
-      : (spKey === 'beast_javali' || spot.archetype === 'beast_wolf' ? 44
+      : (spKey === 'beast_javali' || spKey === 'beast_wolf' || spot.archetype === 'beast_wolf' ? 44
       : (spot.archetype === 'raider_horde' ? 58 : 56))))))))));
     const drawH = targetH * uScale;
 
@@ -4580,15 +4614,15 @@
 
     if (sp) {
       if (spot.isBoss) {
-        const lavaPulse = 0.28 + Math.sin(simTime * 3.1) * 0.14;
+        const lavaPulse = 0.28 + Math.sin(animTime * 3.1) * 0.14;
         if (spKey === 'beast_hidra') {
           glow(c, spot.x, spot.y + 2 * uScale, 56 * uScale, 'rgba(16,185,129,' + lavaPulse.toFixed(2) + ')', 'rgba(6,95,70,0)');
-          const bob = onCd ? 0 : Math.sin(simTime * (rt ? 5.2 : 2.7)) * (rt ? 4.5 : 2.8);
-          const breath = onCd ? 1 : (1 + Math.sin(simTime * 2.4) * 0.032);
-          drawSpriteFitted(c, sp, x, y + 18 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 + (breath - 1) * 0.85, hitF });
+          const bob = onCd ? 0 : Math.sin(animTime * (rt ? 5.2 : 2.7)) * (rt ? 4.5 : 2.8);
+          const breath = onCd ? 1 : (1 + Math.sin(animTime * 2.4) * 0.032);
+          drawSpriteFitted(c, sp, x, y + 18 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 + (breath - 1) * 0.85, skewX: onCd ? 0 : Math.sin(animTime * 2.1) * 0.012, hitF });
         } else {
           glow(c, spot.x, spot.y + 2 * uScale, 58 * uScale, 'rgba(249,115,22,' + lavaPulse.toFixed(2) + ')', 'rgba(239,68,68,0)');
-          const bob = onCd ? 0 : Math.sin(simTime * (rt ? 5.6 : 2.9)) * (rt ? 5 : 3.2);
+          const bob = onCd ? 0 : Math.sin(animTime * (rt ? 5.6 : 2.9)) * (rt ? 5 : 3.2);
           const breath = onCd ? 1 : (1 + Math.sin(animTime * (rt ? 6.0 : 2.6)) * 0.035);
           const wingBeat = onCd ? 0 : Math.sin(animTime * 5.6);
           drawSpriteFitted(c, sp, x, y + 18 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, rot: onCd ? 0 : Math.sin(animTime * 1.9) * 0.018, scaleX: breath + Math.abs(wingBeat) * 0.018, scaleY: 1 + (breath - 1) * 0.9 + wingBeat * 0.018, hitF });
@@ -4596,7 +4630,7 @@
           if (fireJaw > 0.1 && !onCd) glow(c, x - 18 * uScale, y - 16 * uScale + bob, 14 * uScale, 'rgba(254,240,138,' + (fireJaw * 0.9).toFixed(2) + ')', 'rgba(249,115,22,0)');
         }
       } else if (spKey === 'beast_grifo' || spKey === 'beast_aguia') {
-        const aura = 0.18 + Math.sin(simTime * 3.4) * 0.08;
+        const aura = 0.18 + Math.sin(animTime * 3.4) * 0.08;
         glow(c, spot.x, spot.y + 2 * uScale, 32 * uScale, (spKey === 'beast_grifo' ? 'rgba(250,204,21,' : 'rgba(56,189,248,') + aura.toFixed(2) + ')', 'rgba(0,0,0,0)');
         const hover = onCd ? 0 : (-3.5 * uScale + Math.sin(animTime * (spKey === 'beast_aguia' ? 4.2 : 3.4)) * 3.0 * uScale);
         const wingBeat = onCd ? 0 : Math.sin(animTime * (spKey === 'beast_aguia' ? 7.2 : 5.8));
@@ -4609,31 +4643,37 @@
         const snakeWave = onCd ? 0 : Math.sin(animTime * 2.8) * 0.035;
         drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: tilt, scaleX: breath, scaleY: breath, skewX: snakeWave, hitF });
       } else if (spKey === 'beast_urso' || spKey === 'beast_javali') {
-        const bob = onCd ? 0 : Math.sin(simTime * (spKey === 'beast_javali' ? 3.8 : 2.6)) * 1.8 * uScale;
-        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.1) * 0.028);
+        const bob = onCd ? 0 : Math.sin(animTime * (spKey === 'beast_javali' ? 3.8 : 2.6)) * 1.8 * uScale;
+        const breath = onCd ? 1 : (1 + Math.sin(animTime * 3.1) * 0.028);
         drawSpriteFitted(c, sp, x, y + 16 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 / Math.max(0.96, breath * 0.99), hitF });
-      } else if (spot.archetype === 'beast_lion') {
-        const aura = 0.22 + Math.sin(simTime * 3.6) * 0.1;
+      } else if (spKey === 'beast_lion' || spot.archetype === 'beast_lion') {
+        const aura = 0.22 + Math.sin(animTime * 3.6) * 0.1;
         glow(c, spot.x, spot.y + 4, 34 * uScale, 'rgba(220,38,38,' + aura.toFixed(2) + ')', 'rgba(220,38,38,0)');
-        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.1) * 0.03);
-        const bob = onCd ? 0 : Math.sin(simTime * 3.1) * 2;
+        const breath = onCd ? 1 : (1 + Math.sin(animTime * 3.1) * 0.03);
+        const bob = onCd ? 0 : Math.sin(animTime * 3.1) * 2;
         drawSpriteFitted(c, sp, x, y + 16 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: 1 / Math.max(0.96, breath * 0.99), hitF });
-      } else if (spot.archetype === 'beast_scorpion') {
-        const tilt = onCd ? 0 : Math.sin(simTime * 2.8) * 0.024;
-        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.4) * 0.025);
+      } else if (spKey === 'beast_scorpion' || spot.archetype === 'beast_scorpion') {
+        const tilt = onCd ? 0 : Math.sin(animTime * 2.8) * 0.024;
+        const breath = onCd ? 1 : (1 + Math.sin(animTime * 3.4) * 0.025);
         drawSpriteFitted(c, sp, x, y + 16 * uScale, drawH, { targetH: drawH, anchorBottom: true, rot: tilt, scaleX: breath, scaleY: breath, hitF });
-      } else if (spot.archetype === 'beast_wolf') {
-        const bob = onCd ? 0 : Math.sin(simTime * 3.6) * 1.8;
-        const breath = onCd ? 1 : (1 + Math.sin(simTime * 3.6) * 0.026);
+      } else if (spKey === 'beast_wolf' || spot.archetype === 'beast_wolf') {
+        const bob = onCd ? 0 : Math.sin(animTime * 3.6) * 1.8;
+        const breath = onCd ? 1 : (1 + Math.sin(animTime * 3.6) * 0.026);
         drawSpriteFitted(c, sp, x, y + 15 * uScale + bob, drawH, { targetH: drawH, anchorBottom: true, scaleX: breath, scaleY: breath, hitF });
       } else {
         // Acampamentos hostis (Bandidos, Saqueadores, Renegados, Horda)
         drawSpriteFitted(c, sp, x, y + 17 * uScale, drawH, { targetH: drawH, anchorBottom: true, hitF });
         if (!onCd) {
-          const flk = 0.42 + Math.sin(simTime * 11.5 + spot.x * 0.03) * 0.16;
-          glow(c, x - 2, y - 4, 15 * uScale, 'rgba(251,146,60,' + flk.toFixed(2) + ')', 'rgba(239,68,68,0)');
+          const flk = 0.42 + Math.sin(animTime * 11.5 + spot.x * 0.03) * 0.16;
+          glow(c, x - 2 * uScale, y - 4 * uScale, 15 * uScale, 'rgba(251,146,60,' + flk.toFixed(2) + ')', 'rgba(239,68,68,0)');
           if (spot.id === 'mob_east' || spot.archetype === 'raider_horde') {
             glow(c, x + 14 * uScale, y - 10 * uScale, 10 * uScale, 'rgba(249,115,22,' + (flk * 0.85).toFixed(2) + ')', 'rgba(239,68,68,0)');
+          }
+          for (let ember = 0; ember < 2; ember++) {
+            const ep = (animTime * (0.48 + ember * 0.13) + spritePhase(spot.id) + ember * 0.47) % 1;
+            const ex = x + (-3 + ember * 8) * uScale + Math.sin(ep * 5 + ember) * 2 * uScale;
+            const ey = y + (10 - ep * 22) * uScale;
+            c.save(); c.globalAlpha = (1 - ep) * 0.72; circ(c, ex, ey, (1.1 + (1 - ep) * 0.7) * uScale, '#fb923c'); c.restore();
           }
         }
       }
@@ -4645,11 +4685,11 @@
       polyPath(c, [[x + 6, y + 10], [x + 25, y - 18], [x + 27, y + 10]], hitF > 0 ? '#fff7ed' : '#c2410c', '#291010', 1.8);
       polyPath(c, [[x + 25, y - 18], [x + 44, y + 10], [x + 27, y + 10]], hitF > 0 ? '#fde68a' : '#7c2d12', '#291010', 1.8);
       if (!onCd) {
-        const flk = Math.sin(simTime * 13) * 3;
+        const flk = Math.sin(animTime * 13) * 3;
         glow(c, x + 2, y + 12, 34, 'rgba(251,146,60,0.58)', 'rgba(239,68,68,0)');
         polyPath(c, [[x - 5, y + 16], [x + 2, y + 1 + flk * 0.6], [x + 9, y + 16]], '#f97316');
         circ(c, x + 2, y + 12, 3.6, '#fef08a');
-        const bBob = Math.sin(simTime * 4) * 1.6;
+        const bBob = Math.sin(animTime * 4) * 1.6;
         circ(c, x - 24, y + 11 + bBob, 4.2, '#451a03', '#0f172a', 1);
         circ(c, x + 24, y + 12 - bBob, 4.2, '#451a03', '#0f172a', 1);
       }
@@ -4664,18 +4704,18 @@
       });
       drawBanner(c, x, y - 28, 21, 24, '#991b1b', '#f87171', 1.6);
     } else if (spot.isBoss) {
-      const lavaPulse = 0.28 + Math.sin(simTime * 3.1) * 0.14;
+      const lavaPulse = 0.28 + Math.sin(animTime * 3.1) * 0.14;
       glow(c, spot.x, spot.y + 4, 118, 'rgba(249,115,22,' + lavaPulse.toFixed(2) + ')', 'rgba(239,68,68,0)');
       if (!onCd) {
-        const wingFlap = Math.sin(simTime * (rt ? 10 : 4.2));
-        const breath = 1 + Math.sin(simTime * 2.8) * 0.045;
-        const bob = Math.sin(simTime * 3.2) * 4;
+        const wingFlap = Math.sin(animTime * (rt ? 10 : 4.2));
+        const breath = 1 + Math.sin(animTime * 2.8) * 0.045;
+        const bob = Math.sin(animTime * 3.2) * 4;
         const fireJaw = rt ? rt.fireAnim : 0;
         ell(c, x + 12, y + 28, 48 + Math.abs(wingFlap) * 14, 16, 'rgba(0,0,0,0.40)');
         c.save(); c.translate(x, y - 10 + bob); c.scale(breath, breath);
         c.fillStyle = hitF > 0 ? '#fef08a' : '#7f1d1d'; c.strokeStyle = '#1c0707'; c.lineWidth = 2;
         c.beginPath(); c.moveTo(4, -6); c.quadraticCurveTo(38, -58 + wingFlap * 20, 68, -28 + wingFlap * 26); c.quadraticCurveTo(40, -10 + wingFlap * 8, 12, 4); c.closePath(); c.fill(); c.stroke();
-        const tw = Math.sin(simTime * 4) * 9;
+        const tw = Math.sin(animTime * 4) * 9;
         c.strokeStyle = hitF > 0 ? '#fef08a' : '#991b1b'; c.lineWidth = 9.5; c.lineCap = 'round';
         c.beginPath(); c.moveTo(14, 12); c.quadraticCurveTo(46, 22 + tw, 64, 8 + tw); c.stroke();
         ell(c, 0, 2, 28, 18, hitF > 0 ? '#fde047' : '#b91c1c', -0.15);
@@ -4713,7 +4753,7 @@
           drawBanner(c, x - 34, y - 14, 17, 22, '#111827', '#ef4444', 0.8);
           drawBanner(c, x + 2, y - 26, 20, 26, '#dc2626', '#fde047', 2.2);
         } else {
-          const flk = Math.sin(simTime * 13) * 2.5;
+          const flk = Math.sin(animTime * 13) * 2.5;
           glow(c, x + 1, y + 14, 30, 'rgba(251,146,60,0.58)', 'rgba(239,68,68,0)');
           polyPath(c, [[x - 5, y + 17], [x + 1, y + 3 + flk * 0.6], [x + 7, y + 17]], '#f97316');
           circ(c, x + 1, y + 13, 3.2, '#fef08a');
@@ -4724,7 +4764,7 @@
       polyPath(c, [[spot.x - 36, spot.y + 8], [spot.x - 16, spot.y - 24], [spot.x + 22, spot.y - 22], [spot.x + 38, spot.y + 8]], '#334155', '#0f172a', 2);
       ell(c, spot.x - 4, spot.y - 2, 16, 11, '#090d16');
       if (!onCd) {
-        const breath = 1 + Math.sin(simTime * 3.8) * 0.05;
+        const breath = 1 + Math.sin(animTime * 3.8) * 0.05;
         c.save(); c.translate(x, y + 6); c.scale(breath, breath);
         ell(c, 0, 1, 18, 10, hitF > 0 ? '#fef08a' : '#64748b', -0.06);
         circ(c, -22, -6, 2.2, '#facc15');
@@ -5146,14 +5186,17 @@
       const sl = sorted[i];
       const sx = sl.ox * spreadX;
       const sy = sl.oy * spreadY;
-      const phase = gallopCycle * (sl.bobSpd || 1) + (sl.phase || 0);
-      const bob = walking ? Math.abs(Math.sin(phase)) * -(sl.bobAmp || 1.4) : (fighting ? Math.sin(simTime * 10 + (sl.phase || 0)) * 1.2 : Math.sin(simTime * 2.6 + (sl.phase || 0)) * 0.45);
+      const unitSeed = marchPhase + (sl.phase || 0);
+      const phase = gallopCycle * (sl.bobSpd || 1) + unitSeed;
+      const bob = walking ? Math.abs(Math.sin(phase)) * -(sl.bobAmp || 1.4) : (fighting ? Math.sin(simTime * 10 + unitSeed) * 1.2 : Math.sin(simTime * 2.6 + unitSeed) * 0.45);
       const tilt = sl.kind === 'chariot' ? roadTilt : (walking ? roadTilt * 0.45 : 0);
+      const wagonTilt = sl.kind === 'supply_wagon' ? (tilt + (info.phase === 'returning' && info.carrying ? Math.sin(wheelAngle * 0.5) * 0.045 : Math.sin(gallopCycle * 1.7) * 0.018)) : tilt;
+      const lift = clamp(-bob / 6, 0, 0.72);
 
       // Sombra oval suave no chão sob cada unidade da coluna
       const shRx = sl.kind === 'chariot' ? 30 : (sl.kind === 'supply_wagon' ? 22 : (sl.kind === 'hero' ? 18 : 19));
       const shRy = sl.kind === 'chariot' ? 8.5 : 6.2;
-      castShadow(c, sx + 1, sy + 12, shRx, shRy, 0.36);
+      castShadow(c, sx + 1, sy + 12, shRx * (1 - lift * 0.28), shRy * (1 - lift * 0.24), 0.36 * (1 - lift * 0.52));
 
       if (sl.kind === 'hero') {
         const hObj = sl.heroObj || spec.heroObj;
@@ -5170,7 +5213,7 @@
         c.restore();
 
         const hImg = marchSprites.heroes[sl.heroId];
-        if (hImg) {
+        if (hImg && hImg.complete !== false && (hImg.naturalWidth || hImg.width || 0) > 0 && (hImg.naturalHeight || hImg.height || 0) > 0) {
           drawSpriteFitted(c, hImg, sx, sy + 13 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt, hitF });
         } else {
           const svgCrest = (window.TDS_HEROES && typeof window.TDS_HEROES.getHeroCanvasImage === 'function')
@@ -5192,9 +5235,10 @@
         }
       } else if (sl.kind === 'chariot') {
         const chImg = marchSprites.chariot;
-        if (chImg) {
+        if (chImg && chImg.complete !== false && (chImg.naturalWidth || chImg.width || 0) > 0 && (chImg.naturalHeight || chImg.height || 0) > 0) {
           const wheelSway = walking ? Math.sin(gallopCycle * 2) * 0.014 : 0;
-          drawSpriteFitted(c, chImg, sx, sy + 14 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt + wheelSway, hitF });
+          const squash = walking ? 1 + Math.sin(phase) * 0.018 : 1 + Math.sin(unitSeed + simTime * 2) * 0.008;
+          drawSpriteFitted(c, chImg, sx, sy + 14 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt + wheelSway, scaleX: squash, scaleY: 1 / squash, hitF });
         } else {
           c.save(); c.translate(sx, sy + 2); c.rotate(tilt); c.scale(1.26, 1.26);
           drawVectorChariotFallback(c, m, info, gallopCycle, wheelAngle, cabBounce, sheen, walking, fighting, hitF > 0.25);
@@ -5202,8 +5246,9 @@
         }
       } else {
         const tImg = marchSprites.troops[sl.kind];
-        if (tImg) {
-          drawSpriteFitted(c, tImg, sx, sy + 12 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: tilt, hitF });
+        if (tImg && tImg.complete !== false && (tImg.naturalWidth || tImg.width || 0) > 0 && (tImg.naturalHeight || tImg.height || 0) > 0) {
+          const troopSquash = walking ? 1 + Math.sin(phase) * (sl.kind === 'cavalry' ? 0.035 : 0.018) : 1 + Math.sin(unitSeed + simTime * 2.2) * 0.007;
+          drawSpriteFitted(c, tImg, sx, sy + 12 + bob, sl.h, { targetH: sl.h, anchorBottom: true, rot: wagonTilt, scaleX: troopSquash, scaleY: 1 / troopSquash, hitF });
         } else {
           const fallbackCol = sl.kind === 'cavalry' ? '#facc15' : (sl.kind === 'archers' ? '#4ade80' : (sl.kind === 'supply_wagon' ? '#d97706' : '#60a5fa'));
           circ(c, sx, sy - 6 + bob, 11, fallbackCol, '#0f172a', 1.5);
@@ -5213,7 +5258,7 @@
           const cRes = m.type === 'gather' ? m.res : 'gold';
           c.save();
           c.translate(sx - 2, sy - 8 + bob);
-          c.rotate(tilt);
+          c.rotate(wagonTilt);
           if (cRes === 'food') {
             // Sacas douradas de trigo
             [[-5.5, 0, '#d97706'], [1.5, -1, '#eab308'], [-2, -4.5, '#facc15']].forEach(([ox, oy, col]) => {
@@ -5249,6 +5294,14 @@
             c.fillRect(-4.5, -4, 3.6, 2.2); c.fillRect(0.8, -4.5, 3.6, 2.4);
             glow(c, 0, -3.5, 9, 'rgba(253,224,71,0.55)', 'rgba(253,224,71,0)');
           }
+          c.restore();
+        }
+      }
+      if (walking && (sl.kind === 'chariot' || sl.kind === 'supply_wagon' || sl.kind === 'cavalry')) {
+        for (let dust = 0; dust < 2; dust++) {
+          const dp = (simTime * 1.8 + unitSeed + dust * 0.48) % 1;
+          c.save(); c.globalAlpha = (1 - dp) * 0.28;
+          circ(c, sx - 17 - dp * 9, sy + 10 + dust * 2 - dp * 5, (1.1 + dp) * (sl.kind === 'cavalry' ? 1.1 : 1.5), '#d6c3a1');
           c.restore();
         }
       }
@@ -5541,7 +5594,8 @@
     }
     const z = Math.max(0.18, cam.zoom || 0.50);
     const uScale = getWorldEntityScale(z) / z;
-    const cavSp = marchSprites.caravan;
+    const rawCavSp = marchSprites.caravan;
+    const cavSp = rawCavSp && rawCavSp.complete !== false && (rawCavSp.naturalWidth || rawCavSp.width || 0) > 0 && (rawCavSp.naturalHeight || rawCavSp.height || 0) > 0 ? rawCavSp : null;
     const caravanPhase = spritePhase('golden-caravan');
     const bob = Math.sin(simTime * 5.8 + caravanPhase) * (cavSp ? 0.9 : 1.4);
     const dir = cv.dir >= 0 ? 1 : -1;
@@ -5569,6 +5623,13 @@
       circ(c, -10, -24 + Math.sin(simTime * 8) * 2, 2.6, '#fef08a');
     }
     c.restore();
+    if (cv.phase === 'outbound' || cv.phase === 'returning') {
+      for (let dust = 0; dust < 2; dust++) {
+        const dp = (simTime * 1.35 + caravanPhase + dust * 0.5) % 1;
+        c.save(); c.globalAlpha = (1 - dp) * 0.25;
+        circ(c, cv.x - dir * (16 + dp * 10) * uScale, cv.y + (8 + dust * 2 - dp * 4) * uScale, (1.2 + dp) * uScale, '#d6c3a1'); c.restore();
+      }
+    }
 
     const lblY = cv.y + 21 * uScale;
     const lblText = lod === 'mid' ? ('💰 ' + formatDuration(cv.remSec)) : ('💰 Caravana • ' + formatDuration(cv.remSec));

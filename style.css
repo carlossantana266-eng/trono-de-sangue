@@ -177,10 +177,10 @@ body {
   --castle-aura: #f6d77a;
   position: absolute;
   z-index: 8;
-  top: 5%;
+  top: 9%;
   left: 50%;
-  width: min(40%, 160px);
-  height: 28%;
+  width: min(48%, 190px);
+  height: 34%;
   transform: translateX(-50%);
   pointer-events: none;
   user-select: none;
@@ -206,11 +206,6 @@ body {
   user-select: none;
   -webkit-user-drag: none;
   filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.42));
-}
-
-.citadel-castle-skin-layer.is-opaque-alt .citadel-castle-skin {
-  -webkit-mask-image: radial-gradient(ellipse 49% 48% at 50% 52%, #000 59%, rgba(0,0,0,.94) 72%, transparent 100%);
-  mask-image: radial-gradient(ellipse 49% 48% at 50% 52%, #000 59%, rgba(0,0,0,.94) 72%, transparent 100%);
 }
 
 .citadel-skin-ambience {

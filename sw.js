@@ -1,6 +1,12 @@
-const CACHE_NAME = 'trono-de-sangue-v35';
-const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './salvage-system.js', './speedups.js', './world-rpg-systems.js', './daily-missions.js', './addictive-trio.js', './heroes-gacha.js', './world-map-data.js', './world-expeditions.js', './salvage-combat.js', './online-client.js', './ui-hud-layout.js', './player-profile.js', './citadel-live.js', './citadel-systems.js', './citadel-quick-dock.js', './citadel-3d.js', './manifest.json'];
+const CACHE_NAME = 'trono-de-sangue-v36';
+const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './salvage-system.js', './speedups.js', './world-rpg-systems.js', './daily-missions.js', './addictive-trio.js', './heroes-gacha.js', './world-map-data.js', './world-expeditions.js', './salvage-combat.js', './online-client.js', './ui-hud-layout.js', './player-profile.js', './citadel-live.js', './citadel-systems.js', './castle-skins.js', './citadel-quick-dock.js', './citadel-3d.js', './manifest.json'];
 const OPTIONAL = [
+  './assets/castle-classic.png',
+  './assets/castle-glacial.png',
+  './assets/castle-elf.png',
+  './assets/castle-desert.png',
+  './assets/castle-obsidian.png',
+  './assets/castle-celestial.png',
   './assets/world/1798574600033.png',
   './assets/world/caravana_dourada.png',
   './assets/world/javali-selvagem.png',

@@ -2,9 +2,22 @@ name: Build Android APK
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/build-apk.yml
+      - capacitor.config.json
+      - package.json
+      - scripts/**
+      - assets/**
+      - resources/**
+      - index.html
+      - style.css
+      - sw.js
+      - game.js
+      - world-expeditions.js
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - capacitor.config.json
       - package.json
@@ -26,7 +39,6 @@ on:
       - liveops-events.js
       - realtime-alliance.js
       - ranking-global.js
-      - visual-juice.js
       - world-rpg-systems.js
       - daily-missions.js
       - addictive-trio.js
@@ -108,7 +120,64 @@ jobs:
             --splashBackgroundColor '#0d111c' \
             --splashBackgroundColorDark '#0d111c'
 
-      - name: Gerar APK debug
+      - name: Configurar versionCode e assinatura Android
+        id: apk-signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          gradle = Path('android/app/build.gradle')
+          source = gradle.read_text()
+          source, count = re.subn(r'(?m)^(\\s*versionCode\\s*(?:=\\s*)?)\\d+\\s*$', lambda m: m.group(1) + os.environ['VERSION_CODE'], source, count=1)
+          if count != 1:
+              raise SystemExit('Não foi possível localizar versionCode no android/app/build.gradle gerado.')
+          gradle.write_text(source)
+          PY
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            mkdir -p android/app/keystore
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > android/app/keystore/release.jks
+            test -s android/app/keystore/release.jks
+            cat >> android/app/build.gradle <<'GRADLE'
+
+          android {
+              signingConfigs {
+                  release {
+                      storeFile file("keystore/release.jks")
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  release {
+                      signingConfig signingConfigs.release
+                  }
+              }
+          }
+          GRADLE
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "Keystore fixa configurada; APK release assinado."
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secrets de assinatura incompletos/ausentes. Gerando APK debug com assinatura debug temporária; esses APKs não garantem atualização por cima."
+          fi
+
+      - name: Gerar APK release assinado com keystore fixa
+        if: steps.apk-signing.outputs.configured == 'true'
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Gerar APK debug (fallback sem secrets)
+        if: steps.apk-signing.outputs.configured != 'true'
         working-directory: android
         run: |
           chmod +x gradlew
@@ -117,7 +186,9 @@ jobs:
       - name: Publicar APK como artifact
         uses: actions/upload-artifact@v6
         with:
-          name: trono-de-sangue-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: trono-de-sangue-apk
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30

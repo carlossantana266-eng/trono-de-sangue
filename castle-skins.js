@@ -86,9 +86,6 @@
     return !!SKINS[skinId || readEquippedSkin()];
   }
 
-  window.addEventListener('tds-castle-skin-changed',()=>{selectedSkin=readEquippedSkin();renderShowcase()});
-  window.addEventListener('storage',()=>{selectedSkin=readEquippedSkin();renderShowcase()});
-  document.addEventListener('DOMContentLoaded',ensureShowcase); ensureShowcase();
   const SHOWCASE=[
     {id:'fortaleza-real',name:'Fortaleza Real',bonus:'+5% Produção global',cost:0,src:'assets/castle-classic.png'},
     {id:'bastilha-glacial',name:'Bastilha Glacial',bonus:'+12% DEF • +6% Cura',cost:110,src:'assets/castle-glacial.png'},

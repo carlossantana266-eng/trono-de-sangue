@@ -4559,7 +4559,7 @@
     const sp = getWorldSprite(spKey);
     const lod = getZoomLod();
     const z = Math.max(0.16, cam.zoom || 0.50);
-    const animTime = animTime + spritePhase(spot.id);
+    const animTime = simTime + spritePhase(spot.id);
 
     if (lod === 'mid') {
       const bossSt = getRpgBossState(spot.id);

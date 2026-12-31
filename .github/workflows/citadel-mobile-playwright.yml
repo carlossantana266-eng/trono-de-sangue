@@ -3,7 +3,7 @@ name: Citadel mobile Playwright validation
 on:
   pull_request:
     branches: [main]
-    types: [opened, reopened]
+    types: [opened, reopened, synchronize]
   push:
     branches: [fix/citadel-patrol-dock-shop-mobile]
   workflow_dispatch:

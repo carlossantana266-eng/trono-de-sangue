@@ -592,8 +592,8 @@
       patrol: { x: 46, y: 58, targetX: 48, targetY: 55, dir: 1, state: 'idle', wait: 0.7, speed: 9.4, frame: 0, animTime: 0 },
       wagonSlot: { enabled: true, sprite: 'assets/world/caravana_dourada.png', x: 50, y: 82, segment: 0, speed: 25, dir: 1, route: [{x:50,y:82},{x:50,y:77},{x:50,y:72},{x:50,y:67},{x:46,y:63},{x:41,y:59},{x:35,y:55},{x:29,y:51},{x:23,y:47},{x:29,y:51},{x:35,y:55},{x:41,y:59},{x:46,y:63},{x:50,y:67},{x:50,y:72},{x:50,y:77}] },
       guards: [
-        { x: 50, y: 76, dir: -1, speed: 31, phase: 0.2, heroId: 'aldric', surface: 'dirt-road', segment: 0, route: [{x:50,y:76},{x:50,y:73},{x:50,y:70},{x:50,y:66},{x:46,y:62},{x:42,y:59},{x:38,y:56},{x:42,y:59},{x:46,y:62},{x:50,y:66},{x:50,y:70},{x:50,y:73}] },
-        { x: 50, y: 68, dir: 1, speed: 28, phase: 1.4, heroId: 'kaelen', surface: 'dirt-road', segment: 0, route: [{x:50,y:68},{x:54,y:65},{x:58,y:62},{x:62,y:59},{x:66,y:56},{x:70,y:53},{x:66,y:56},{x:62,y:59},{x:58,y:62},{x:54,y:65}] }
+        { x: 50, y: 76, dir: -1, speed: 31, phase: 0.2, heroId: 'aldric', surface: 'dirt-road', segment: 0, route: [{x:50,y:76},{x:50,y:72},{x:50,y:68},{x:50,y:64},{x:48,y:61},{x:46,y:59},{x:48,y:61},{x:50,y:64},{x:50,y:68},{x:50,y:72}] },
+        { x: 50, y: 68, dir: 1, speed: 28, phase: 1.4, heroId: 'kaelen', surface: 'dirt-road', segment: 0, route: [{x:50,y:68},{x:53,y:65},{x:56,y:62},{x:59,y:59},{x:61,y:57},{x:59,y:59},{x:56,y:62},{x:53,y:65}] }
       ]
     },
     world: {

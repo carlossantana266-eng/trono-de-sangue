@@ -39,6 +39,7 @@ try {
   page.on('requestfailed', req => { if (new URL(req.url()).origin===origin) failed.push(req.url()); });
   page.on('response', res => { if (new URL(res.url()).origin===origin && res.status()>=400) failed.push(res.status()+' '+res.url()); });
   await page.goto(origin+'/', {waitUntil:'domcontentloaded', timeout:20000});
+  await page.locator('.nav-btn[data-tab="world"]').click();
   await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getCastleSkinRenderInfo, null, {timeout:20000});
   await page.waitForFunction(() => {
     const d = window.TDS_WORLD_EXP.getCastleSkinRenderInfo();
@@ -54,6 +55,8 @@ try {
   assert.equal(report.render.spriteSrc, './assets/castle-glacial.png', 'skin deve usar URL canônica sem ../');
   assert.equal(report.render.spriteReady, true, 'PNG da Bastilha Glacial deve carregar sem 404');
   assert.equal(report.render.usesDefaultFallback, false, 'skin equipada não pode cair em castle_player');
+  assert.equal(report.render.lastDraw?.spriteKey, 'castle_skin_bastilha-glacial', 'drawCastle deve desenhar efetivamente o PNG da Bastilha Glacial');
+  assert.equal(report.render.lastDraw?.spriteSrc, './assets/castle-glacial.png', 'drawCastle deve usar a origem canônica da skin');
   assert.equal(report.build, 'build 37', 'marcador de build deve estar visível');
   assert.deepEqual(failed, [], 'não deve haver falha HTTP/rede para assets locais');
   console.log('WORLD_CASTLE_SKIN_PLAYWRIGHT_OK '+JSON.stringify(report));

@@ -2027,6 +2027,7 @@
     version: '1.0.0',
     getStatus: () => status,
     isRunning: () => running,
+    getGuardStatus: () => ({ count: animated.guards.length, running, visible: isCitadelVisible(), guards: animated.guards.map(g => ({ x: g.mesh.position.x, z: g.mesh.position.z, targetX: g.targetX, pause: g.pause })) }),
     centerCamera,
     zoomIn: () => zoomBy(-4.5),
     zoomOut: () => zoomBy(4.5),

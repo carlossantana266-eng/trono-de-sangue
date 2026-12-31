@@ -26,7 +26,7 @@ assert.match(html, /id="ts-collect-all-badge"/);
 assert.match(dock, /collectAllButton\.addEventListener\('click', collectAllReady\)/);
 assert.match(dock, /collectButton\.disabled = !hasReady/);
 assert.match(dock, /collectButton\.classList\.toggle\('has-ready', hasReady\)/);
-assert.match(dock, /ready\.forEach\(\(button\) => button\.click\(\)\)/);
+assert.match(dock, /ready\.forEach\(\(button\) => button\.click\(\)\)/);\nassert.match(dock, /data-cl-building=\\\"fazenda\\\" button, #ts-cl-bubbles \\[data-cl-building=\\\"pedreira\\\"\\] button, #ts-cl-bubbles \\[data-cl-building=\\\"serraria\\\"\\] button, #ts-cl-bubbles \\[data-cl-building=\\\"mina\\\"\\] button, #ts-cl-bubbles \\[data-cl-building=\\\"moeda\\\"\\] button/);
 assert.match(css, /\.citadel-collect-all:disabled\s*\{[\s\S]*?opacity:/);
 assert.match(css, /\.citadel-collect-all\.has-ready\s*\{/);
 assert.match(dock, /ts-cqd-queue/);

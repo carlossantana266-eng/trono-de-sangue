@@ -4597,9 +4597,9 @@
       : (spKey === 'beast_grifo' ? 56
       : (spKey === 'beast_aguia' ? 52
       : (spKey === 'beast_urso' ? 52
-      : (spot.archetype === 'beast_lion' ? 49
+      : (spKey === 'beast_lion' || spot.archetype === 'beast_lion' ? 49
       : (spKey === 'beast_serpente' ? 48
-      : (spot.archetype === 'beast_scorpion' ? 46
+      : (spKey === 'beast_scorpion' || spot.archetype === 'beast_scorpion' ? 46
       : (spKey === 'beast_javali' || spKey === 'beast_wolf' || spot.archetype === 'beast_wolf' ? 44
       : (spot.archetype === 'raider_horde' ? 58 : 56))))))))));
     const drawH = targetH * uScale;

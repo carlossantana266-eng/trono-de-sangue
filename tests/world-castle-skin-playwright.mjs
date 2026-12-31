@@ -33,6 +33,7 @@ try {
   const context = await browser.newContext({ viewport:{width:390,height:844}, reducedMotion:'no-preference' });
   await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, route => route.fulfill({status:200, contentType:'text/css', body:''}));
   await context.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({status:200, contentType:'text/javascript', body:''}));
+  await context.route('https://trono-de-sangue.onrender.com/**', route => route.fulfill({status:200, contentType:'application/json', body:'{"ok":true}'}));
   await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
   await context.addInitScript(() => {
     localStorage.setItem('trono_de_sangue_v2', JSON.stringify({

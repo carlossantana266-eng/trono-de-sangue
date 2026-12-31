@@ -3781,7 +3781,7 @@
   function getEquippedCastleSkinId() {
     try {
       const save = JSON.parse(localStorage.getItem('trono_de_sangue_v2') || '{}');
-      const id = String(save.equippedCastle || 'fortaleza-real');
+      const id = String(save.equippedCastle || 'fortaleza-real').replace(/_/g, '-');
       return ['fortaleza-real', 'bastilha-glacial', 'santuario-elfico', 'cidadela-solar', 'bastiao-obsidiana', 'palacio-celestial'].includes(id) ? id : 'fortaleza-real';
     } catch (_) {
       return 'fortaleza-real';
@@ -4161,6 +4161,18 @@
     c.strokeStyle = trimCol; c.lineWidth = 1.1; c.stroke();
   }
 
+  function drawCastleFx(c, x, y, scale, skinId) {
+    if (document.visibilityState === 'hidden') return;
+    const palette = {'fortaleza-real':'#f6d77a','bastilha-glacial':'#9cecff','santuario-elfico':'#a9efb0','cidadela-solar':'#ffd18a','bastiao-obsidiana':'#c6a4ff','palacio-celestial':'#d5e5ff'};
+    const color = palette[skinId] || palette['fortaleza-real'];
+    const phase = spritePhase('castle-fx-' + skinId);
+    const pulse = 0.5 + Math.sin(simTime * 2.1 + phase) * 0.18;
+    c.save(); c.globalAlpha = 0.20 + pulse * 0.22; c.strokeStyle = color; c.lineWidth = Math.max(1,1.5*scale);
+    c.beginPath(); c.ellipse(x,y+11*scale,34*scale,(8+pulse*3)*scale,0,0,Math.PI*2); c.stroke();
+    for(let i=0;i<4;i++){const t=(simTime*0.22+phase+i*0.25)%1;const px=x+Math.cos(t*Math.PI*2+i)*(24+i*2)*scale;const py=y-(8+t*30)*scale;c.globalAlpha=(1-t)*0.62;circ(c,px,py,(1+(1-t))*scale,color);}
+    c.restore();
+  }
+
   function drawCastle(c, lod) {
     const x = CASTLE_POS.x, y = CASTLE_POS.y, pending = totalPendingLoot();
     const equippedSkinId = getEquippedCastleSkinId();
@@ -4209,7 +4221,7 @@
       c.strokeStyle = 'rgba(250,204,21,' + (explorePulse * 0.78).toFixed(2) + ')';
       c.lineWidth = 5; c.beginPath(); c.arc(x, y - 6 * uScale, 39 * uScale + (1 - explorePulse) * 260, 0, Math.PI * 2); c.stroke();
     }
-    castShadow(c, x + 3 * uScale, y + 13 * uScale, (sp ? 40 : 41) * uScale, (sp ? 16 : 17) * uScale, 0.38);
+    c.save(); const baseShadow = c.createRadialGradient(x,y+26*uScale,2*uScale,x,y+26*uScale,49*uScale); baseShadow.addColorStop(0,'rgba(0,0,0,0.42)'); baseShadow.addColorStop(0.72,'rgba(0,0,0,0.20)'); baseShadow.addColorStop(1,'rgba(0,0,0,0)'); c.fillStyle=baseShadow; c.beginPath(); c.ellipse(x,y+26*uScale,49*uScale,17*uScale,0,0,Math.PI*2); c.fill(); c.restore(); drawCastleFx(c,x,y,uScale,equippedSkinId);
     const castlePhase = spritePhase('player-castle');
     const castlePulse = 0.5 + Math.sin(simTime * 2.8 + castlePhase) * 0.18;
     glow(c, x, y + 2 * uScale, 48 * uScale, pending > 0 ? 'rgba(74,222,128,' + (castlePulse * 0.52).toFixed(2) + ')' : 'rgba(250,204,21,' + (castlePulse * 0.38).toFixed(2) + ')', 'rgba(0,0,0,0)');

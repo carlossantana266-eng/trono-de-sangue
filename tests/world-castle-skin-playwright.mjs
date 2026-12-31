@@ -110,7 +110,23 @@ try {
   const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src)).sort();
   const loadedSkinPngs = [...new Set(imageResponses.filter(r => r.status===200).map(r => path.basename(new URL(r.url).pathname)))].sort();
   assert.deepEqual(loadedSkinPngs, expectedSkinPngs, 'os seis PNGs das skins equipáveis devem responder HTTP 200');
-  assert.equal(report.build, 'build 39', 'marcador de build deve estar visível');
+  assert.equal(report.build, 'build 40', 'marcador de build deve estar visível');
+  const markerRects = await page.evaluate(() => { const a=document.querySelector('#ts-build-marker').getBoundingClientRect(); const b=document.querySelector('#btn-sound').getBoundingClientRect(); return {a:{left:a.left,right:a.right,top:a.top,bottom:a.bottom},b:{left:b.left,right:b.right,top:b.top,bottom:b.bottom}}; });
+  assert(markerRects.a.right < markerRects.b.left || markerRects.a.left > markerRects.b.right || markerRects.a.bottom < markerRects.b.top || markerRects.a.top > markerRects.b.bottom, 'build 40 não pode cobrir o ícone de som');
+  const alphaAudit = await page.evaluate(async (skins) => { const out={}; for(const [id,src] of Object.entries(skins)){ const img=new Image(); img.src=src+'?rgba-audit=40'; await img.decode(); const c=document.createElement('canvas'); c.width=img.naturalWidth;c.height=img.naturalHeight;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0);const d=x.getImageData(0,0,c.width,c.height).data;const a=(px,py)=>d[(py*c.width+px)*4+3];let body=false;for(let y=Math.floor(c.height*.2);y<c.height*.8&&!body;y+=Math.max(1,Math.floor(c.height/80)))for(let xx=Math.floor(c.width*.2);xx<c.width*.8;xx+=Math.max(1,Math.floor(c.width/80)))if(a(xx,y)===255){body=true;break;}out[id]={width:c.width,height:c.height,corners:[a(0,0),a(c.width-1,0),a(0,c.height-1),a(c.width-1,c.height-1)],body};}return out; }, Object.fromEntries(Object.entries(EQUIPPABLE_CASTLE_SKINS).map(([id,s])=>[id,s.src])));
+  for(const [id,a] of Object.entries(alphaAudit)){assert(a.corners.every(v=>v===0),id+': quatro cantos RGBA devem ser transparentes');assert.equal(a.body,true,id+': corpo deve conter pixel totalmente opaco');}
+  await page.locator('.nav-btn[data-tab="castles"]').click();
+  await page.locator('#tab-castles .skin-showcase').waitFor({state:'visible'});
+  assert.equal(await page.locator('#tab-castles .skin-tile').count(),6,'vitrine deve mostrar as seis skins');
+  const widthCheck=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
+  assert(widthCheck.scroll<=widthCheck.client,'SKINS não pode ter overflow horizontal');
+  await page.locator('[data-skin-select="palacio-celestial"]').click();
+  assert.equal(await page.locator('#skin-stage-name').textContent(),'Palácio Celestial');
+  assert.equal(await page.locator('#skin-stage-img').evaluate(el=>getComputedStyle(el).objectFit),'contain','palco deve preservar a silhueta completa');
+  assert.equal(await page.locator('#skin-stage-fx, .skin-stage-fx').count(),1,'palco deve conter overlay de FX');
+  await page.locator('.nav-btn[data-tab="citadel"]').click();
+  const citadelSkinStyle=await page.locator('#citadel-castle-skin').evaluate(el=>({mask:getComputedStyle(el).maskImage,webkit:getComputedStyle(el).webkitMaskImage})).catch(()=>null);
+  if(citadelSkinStyle) assert(citadelSkinStyle.mask==='none'&&citadelSkinStyle.webkit==='none','skin da Cidadela não pode usar máscara elíptica');
   await page.emulateMedia({ reducedMotion:'reduce' });
   await page.locator('.nav-btn[data-tab="citadel"]').click();
   await page.waitForFunction(() => typeof window.TDS_CITADEL_PATROL_DEBUG === 'function');

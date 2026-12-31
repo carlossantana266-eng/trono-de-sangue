@@ -3,7 +3,7 @@ name: Citadel mobile Playwright validation
 on:
   pull_request:
     branches: [main]
-    types: [opened, reopened]
+    types: [opened, reopened, synchronize]
   push:
     branches: [fix/citadel-patrol-dock-shop-mobile]
   workflow_dispatch:
@@ -28,6 +28,8 @@ jobs:
         run: node tests/citadel-quickdock-smoke.mjs
       - name: Chromium 390x844 mobile validation
         run: node tests/citadel-mobile-browser.mjs
+      - name: Equipped castle skin world-map Playwright regression
+        run: node tests/world-castle-skin-playwright.mjs
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4

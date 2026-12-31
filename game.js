@@ -1193,13 +1193,12 @@
             drawHeroEntity(ctx, m.heroId, m.animState, m.frame || 0, mx, my, citadelPatrolSpriteHeight(fx), m.dir, timeSec, showAura, auraRgb, lbl, m.isAttack);
           }
         }
-        if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-          fx.guards.forEach((guard) => {
-            guard.x += guard.dir * guard.speed * dt;
-            if (guard.x <= guard.minX || guard.x >= guard.maxX) guard.dir *= -1;
-            guard.x = Math.max(guard.minX, Math.min(guard.maxX, guard.x));
-          });
-        }
+        // Movimento permanece contínuo também com reduzir movimento: dt já é atenuado em tickAnimations().
+        fx.guards.forEach((guard) => {
+          guard.x += guard.dir * guard.speed * dt;
+          if (guard.x <= guard.minX || guard.x >= guard.maxX) guard.dir *= -1;
+          guard.x = Math.max(guard.minX, Math.min(guard.maxX, guard.x));
+        });
         fx.guards.forEach((guard) => {
           const gx = (guard.x / 100) * fx.w;
           const gy = (guard.y / 100) * fx.h;

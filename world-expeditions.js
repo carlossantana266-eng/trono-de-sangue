@@ -42,12 +42,13 @@
   const WORLD_SPRITE_BASE = './assets/world/';
   const WORLD_SPRITE_FILES = {
     castle_player:  'castelo-jogador.png',
-    castle_skin_fortaleza_real: '../castle-classic.png',
-    castle_skin_bastilha_glacial: '../castle-glacial.png',
-    castle_skin_santuario_elfico: '../castle-elf.png',
-    castle_skin_cidadela_solar: '../castle-desert.png',
-    castle_skin_bastiao_obsidiana: '../castle-obsidian.png',
-    castle_skin_palacio_celestial: '../castle-celestial.png',
+    // Skins usam caminhos canônicos desde a raiz; evitar ../ em URLs de assets/cache.
+    castle_skin_fortaleza_real: './assets/castle-classic.png',
+    castle_skin_bastilha_glacial: './assets/castle-glacial.png',
+    castle_skin_santuario_elfico: './assets/castle-elf.png',
+    castle_skin_cidadela_solar: './assets/castle-desert.png',
+    castle_skin_bastiao_obsidiana: './assets/castle-obsidian.png',
+    castle_skin_palacio_celestial: './assets/castle-celestial.png',
     bot_ally:       'castelo-aliado.png',
     bot_rival:      'castelo-rival.png',
     camp:           'acampamento.png',
@@ -252,6 +253,7 @@
   let macroMapCanvas = null;
   let playerAvImg = null, playerAvSrc = '';
   let worldSprites = Object.create(null), worldSpritesStarted = false;
+  let lastCastleSkinDraw = null;
   let marchSheetsStarted = false;
   let marchSprites = {
     chariot: null,
@@ -2982,7 +2984,7 @@
     const keys = Object.keys(WORLD_SPRITE_FILES);
     spritesStatus.world.total = keys.length;
     keys.forEach((key) => {
-      const src = WORLD_SPRITE_BASE + WORLD_SPRITE_FILES[key];
+      const src = key.indexOf('castle_skin_') === 0 ? WORLD_SPRITE_FILES[key] : WORLD_SPRITE_BASE + WORLD_SPRITE_FILES[key];
       const rec = { img: null, ready: false, failed: false, src };
       worldSprites[key] = rec;
       const img = new Image();
@@ -3786,6 +3788,12 @@
     }
   }
 
+  // O save usa slugs com hífen; WORLD_SPRITE_FILES usa underscores nos IDs.
+  // Esta conversão única mantém drawCastle e os diagnósticos alinhados ao catálogo.
+  function getCastleSkinSpriteKey(skinId) {
+    return 'castle_skin_' + String(skinId || 'fortaleza-real').replace(/-/g, '_');
+  }
+
   // Atualiza o mapa no mesmo frame após equipar na cidade; storage cobre outras WebViews/abas.
   window.addEventListener('tds-castle-skin-changed', () => {
     if (isWorldTabActive()) renderCanvas();
@@ -4156,7 +4164,11 @@
   function drawCastle(c, lod) {
     const x = CASTLE_POS.x, y = CASTLE_POS.y, pending = totalPendingLoot();
     const equippedSkinId = getEquippedCastleSkinId();
-    const sp = getWorldSprite('castle_skin_' + equippedSkinId) || getWorldSprite('castle_player');
+    const skinSpriteKey = getCastleSkinSpriteKey(equippedSkinId);
+    const skinSpriteRec = worldSprites[skinSpriteKey];
+    // Não mostrar o telhado padrão enquanto a skin equipada ainda está a carregar.
+    const sp = skinSpriteRec ? (skinSpriteRec.ready ? skinSpriteRec.img : (skinSpriteRec.failed ? getWorldSprite('castle_player') : null)) : getWorldSprite('castle_player');
+    lastCastleSkinDraw = { equippedSkinId, spriteKey: sp ? (skinSpriteRec && sp === skinSpriteRec.img ? skinSpriteKey : 'castle_player') : null, spriteSrc: sp ? sp.currentSrc || sp.src : null, spriteReady: !!(skinSpriteRec && skinSpriteRec.ready) };
     const activeLod = lod || getZoomLod();
     const idn = WD ? WD.getPlayerIdentity() : { name: 'Cavaleiro', label: 'Cavaleiro', fortLv: 1, power: 0, avatarSrc: 'assets/heroes/alaric.png' };
     refreshPlayerAvatarImg(idn.avatarSrc);
@@ -7979,6 +7991,12 @@
     getZoomLod,
     openCastleModal,
     getMapBackgroundInfo: () => ({ src: mapBgSrc, ready: mapBgReady, candidates: MAP_BG_CANDIDATES.slice() }),
+    getCastleSkinRenderInfo: () => {
+      const equippedSkinId = getEquippedCastleSkinId();
+      const spriteKey = getCastleSkinSpriteKey(equippedSkinId);
+      const rec = worldSprites[spriteKey] || null;
+      return { equippedSkinId, spriteKey, spriteSrc: rec ? rec.src : null, spriteExists: !!rec, spriteReady: !!(rec && rec.ready), spriteFailed: !!(rec && rec.failed), imageComplete: !!(rec && rec.img && rec.img.complete), naturalWidth: rec && rec.img ? (rec.img.naturalWidth || 0) : 0, loaderStarted: worldSpritesStarted, worldTabActive: isWorldTabActive(), documentVisibility: document.visibilityState, usesDefaultFallback: !!(lastCastleSkinDraw && lastCastleSkinDraw.spriteKey === 'castle_player'), lastDraw: lastCastleSkinDraw ? Object.assign({}, lastCastleSkinDraw) : null };
+    },
     getWorldSpritesInfo: () => {
       const keys = Object.keys(WORLD_SPRITE_FILES);
       const ready = keys.filter((k) => !!(worldSprites[k] && worldSprites[k].ready));

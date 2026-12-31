@@ -1,0 +1,132 @@
+import { chromium } from 'playwright';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const root = process.cwd();
+const EQUIPPABLE_CASTLE_SKINS = {
+  'fortaleza-real': { key:'castle_skin_fortaleza_real', src:'./assets/castle-classic.png' },
+  'bastilha-glacial': { key:'castle_skin_bastilha_glacial', src:'./assets/castle-glacial.png' },
+  'santuario-elfico': { key:'castle_skin_santuario_elfico', src:'./assets/castle-elf.png' },
+  'cidadela-solar': { key:'castle_skin_cidadela_solar', src:'./assets/castle-desert.png' },
+  'bastiao-obsidiana': { key:'castle_skin_bastiao_obsidiana', src:'./assets/castle-obsidian.png' },
+  'palacio-celestial': { key:'castle_skin_palacio_celestial', src:'./assets/castle-celestial.png' }
+};
+const server = http.createServer((req, res) => {
+  const pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+  const target = pathname === '/' ? path.join(root, 'index.html') : path.resolve(root, '.' + pathname);
+  if (!target.startsWith(root + path.sep) && target !== path.join(root, 'index.html')) { res.writeHead(403).end(); return; }
+  fs.stat(target, (err, stat) => {
+    if (err || !stat.isFile()) { res.writeHead(404).end('Not found: ' + pathname); return; }
+    const ext = path.extname(target);
+    const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.webp':'image/webp', '.png':'image/png', '.jpg':'image/jpeg', '.json':'application/json' };
+    res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control':'no-store' });
+    fs.createReadStream(target).pipe(res);
+  });
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const origin = 'http://127.0.0.1:' + server.address().port;
+let browser;
+try {
+  browser = await chromium.launch({ headless:true, args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=swiftshader'] });
+  const context = await browser.newContext({ viewport:{width:390,height:844}, reducedMotion:'no-preference' });
+  await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, route => route.fulfill({status:200, contentType:'text/css', body:''}));
+  await context.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({status:200, contentType:'text/javascript', body:''}));
+  await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
+  await context.addInitScript(() => {
+    localStorage.setItem('trono_de_sangue_v2', JSON.stringify({
+      resources:{food:1000,wood:1000,stone:1000,iron:1000,gold:1000},
+      levels:{fortaleza:20,fazenda:1,serraria:1,pedreira:1,mina:1,moeda:1,quartel:1,academia:1,forja:1,muralha:1},
+      unlockedCastles:['fortaleza-real','bastilha-glacial'], equippedCastle:'bastilha-glacial',
+      troops:{infantry:10,archers:5,cavalry:0}, unlockedHeroes:['aldric'], activeHero:'aldric'
+    }));
+  });
+  const page = await context.newPage();
+  const failed = [], imageResponses = [], consoleErrors = [], pageErrors = [];
+  page.on('requestfailed', req => { if (new URL(req.url()).origin===origin) failed.push({url:req.url(),failure:req.failure()?.errorText||'requestfailed'}); });
+  page.on('response', res => {
+    if (new URL(res.url()).origin!==origin) return;
+    if (res.status()>=400) failed.push({url:res.url(),status:res.status()});
+    if (/\/assets\/castle-(classic|glacial|elf|desert|obsidian|celestial)\.png$/.test(new URL(res.url()).pathname)) {
+      imageResponses.push({url:res.url(),status:res.status()});
+    }
+  });
+  page.on('console', msg => { if (msg.type()==='error') consoleErrors.push(msg.text()); });
+  page.on('pageerror', err => pageErrors.push(err.stack||err.message));
+  await page.goto(origin+'/', {waitUntil:'domcontentloaded', timeout:20000});
+  await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getCastleSkinRenderInfo && document.readyState==='complete', null, {timeout:20000});
+  await page.locator('.nav-btn[data-tab="world"]').click();
+  await page.waitForFunction(() => document.getElementById('tab-world')?.classList.contains('active'), null, {timeout:10000});
+  // Aciona o mesmo ciclo de abertura usado pela UI, após confirmar a aba visível.
+  await page.evaluate(() => window.TDS_WORLD_EXP.open());
+  try {
+    await page.waitForFunction(() => {
+      const d = window.TDS_WORLD_EXP.getCastleSkinRenderInfo();
+      return d.spriteReady || d.spriteFailed;
+    }, null, {timeout:15000});
+    await page.waitForFunction(() => {
+      const info = window.TDS_WORLD_EXP.getWorldSpritesInfo();
+      return [
+        'castle_skin_fortaleza_real',
+        'castle_skin_bastilha_glacial',
+        'castle_skin_santuario_elfico',
+        'castle_skin_cidadela_solar',
+        'castle_skin_bastiao_obsidiana',
+        'castle_skin_palacio_celestial'
+      ].every(key => info.ready.includes(key) || info.failed.includes(key));
+    }, null, {timeout:15000});
+  } catch (error) {
+    const diagnostics = await page.evaluate(() => ({
+      skin: window.TDS_WORLD_EXP?.getCastleSkinRenderInfo?.(),
+      sprites: window.TDS_WORLD_EXP?.getWorldSpritesInfo?.(),
+      tabClass: document.getElementById('tab-world')?.className,
+      navActive: document.querySelector('.nav-btn[data-tab="world"]')?.className,
+      save: (()=>{try{return JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}')}catch(e){return String(e)}})()
+    }));
+    throw new Error('Skin sprite wait failed: '+error.message+'\\nDIAGNOSTICS='+JSON.stringify({diagnostics,imageResponses,failed,consoleErrors,pageErrors}));
+  }
+  const report = await page.evaluate(() => ({
+    render: window.TDS_WORLD_EXP.getCastleSkinRenderInfo(),
+    sprites: window.TDS_WORLD_EXP.getWorldSpritesInfo(),
+    build: document.getElementById('ts-build-marker')?.textContent.trim()
+  }));
+  assert.equal(report.render.equippedSkinId, 'bastilha-glacial', 'save deve manter slug canônico bastilha-glacial');
+  assert.equal(report.render.spriteKey, 'castle_skin_bastilha_glacial', 'slug com hífen deve mapear à chave underscore registrada em sprites.files');
+  assert.equal(report.render.spriteExists, true, 'a chave da skin equipada deve existir em sprites.files');
+  assert.equal(report.render.spriteSrc, './assets/castle-glacial.png', 'skin deve usar URL canônica sem ../');
+  assert.equal(report.render.spriteReady, true, 'PNG da Bastilha Glacial deve carregar sem 404');
+  assert(report.render.naturalWidth > 0, 'PNG da Bastilha Glacial deve ter naturalWidth positivo');
+  assert.equal(report.render.usesDefaultFallback, false, 'skin equipada não pode cair em castle_player');
+  assert.equal(report.render.lastDraw?.spriteKey, 'castle_skin_bastilha_glacial', 'drawCastle deve desenhar efetivamente o PNG da Bastilha Glacial, nunca castle_player');
+  assert.equal(new URL(report.render.lastDraw?.spriteSrc).pathname, '/assets/castle-glacial.png', 'drawCastle deve desenhar o PNG glacial canônico (URL resolvida pelo browser)');
+
+  for (const [skinId, expected] of Object.entries(EQUIPPABLE_CASTLE_SKINS)) {
+    const actualSrc = report.sprites.files[expected.key];
+    assert.equal(actualSrc, expected.src, skinId + ': entrada/chave e caminho devem existir em sprites.files');
+    assert(fs.existsSync(path.resolve(root, actualSrc)), skinId + ': PNG referenciado deve existir no repositório');
+    assert(report.sprites.ready.includes(expected.key), skinId + ': sprite deve carregar e ficar pronto');
+  }
+  const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src)).sort();
+  const loadedSkinPngs = [...new Set(imageResponses.filter(r => r.status===200).map(r => path.basename(new URL(r.url).pathname)))].sort();
+  assert.deepEqual(loadedSkinPngs, expectedSkinPngs, 'os seis PNGs das skins equipáveis devem responder HTTP 200');
+  assert.equal(report.build, 'build 39', 'marcador de build deve estar visível');
+  await page.emulateMedia({ reducedMotion:'reduce' });
+  await page.locator('.nav-btn[data-tab="citadel"]').click();
+  await page.waitForFunction(() => typeof window.TDS_CITADEL_PATROL_DEBUG === 'function');
+  const guardsBefore = await page.evaluate(() => window.TDS_CITADEL_PATROL_DEBUG().guards.map(g => g.x));
+  await page.waitForTimeout(1400);
+  const guardsAfter = await page.evaluate(() => window.TDS_CITADEL_PATROL_DEBUG().guards.map(g => g.x));
+  assert.equal(guardsBefore.length, 2, 'devem existir exatamente dois guardas 2D no canvas da Cidadela');
+  assert.equal(guardsAfter.length, 2);
+  assert(guardsAfter.every((x, i) => Math.abs(x - guardsBefore[i]) > 0.1), 'os dois guardas devem continuar a patrulhar mesmo com reduced-motion ativo');
+  assert.deepEqual(failed, [], 'não deve haver falha HTTP/rede para assets locais');
+  assert.equal(new Set(imageResponses.map(r => new URL(r.url).pathname)).size, 6, 'os seis PNGs distintos das skins equipáveis devem ser requisitados');
+  assert(imageResponses.every(x=>x.status===200), 'todos os PNGs das skins equipáveis devem responder HTTP 200');
+  assert.deepEqual(consoleErrors, [], 'não deve haver erros de consola');
+  assert.deepEqual(pageErrors, [], 'não deve haver exceções de runtime');
+  console.log('WORLD_CASTLE_SKIN_PLAYWRIGHT_OK '+JSON.stringify(report));
+} finally {
+  if (browser) await browser.close();
+  server.close();
+}

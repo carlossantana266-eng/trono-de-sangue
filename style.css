@@ -869,3 +869,7 @@ body.ts-citadel-quickdock-active main.game-main {
 @media (prefers-reduced-motion: reduce) {
   #ts-cqd-panel { transition: none !important; transform: none !important; }
 }
+
+
+/* Marcador discreto de build para validar browser/WebView/APK carregado. */
+.ts-build-marker{position:fixed;top:calc(env(safe-area-inset-top,0px) + 3px);right:7px;z-index:120;font:600 9px/1.2 ui-monospace,monospace;letter-spacing:.04em;color:rgba(226,232,240,.58);background:rgba(8,13,23,.48);border:1px solid rgba(148,163,184,.18);border-radius:5px;padding:2px 5px;pointer-events:none;}

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=42" />
+  <link rel="stylesheet" href="style.css?v=45" />
 </head>
 <body>
 
@@ -90,10 +90,16 @@
         <span>Fortaleza <strong id="hud-castle-lv">Nv. 1</strong> • <strong id="hud-castle-name">Fortaleza Real</strong></span>
         <span class="queue-badge" id="hud-queue">Obras: 0/1</span>
       </div>
+      <div class="citadel-collect-bar">
+        <button type="button" id="ts-collect-all" class="citadel-collect-all" disabled aria-describedby="ts-collect-all-status">
+          <span aria-hidden="true">🌾</span><span>Recolher Tudo</span><span id="ts-collect-all-badge" class="citadel-collect-badge" hidden></span>
+        </button>
+        <span id="ts-collect-all-status" class="citadel-collect-status" aria-live="polite">Nenhum recurso pronto</span>
+      </div>
 
       <!-- Mapa 3D Isométrico da Cidadela -->
       <div class="citadel-map" id="citadel-map">
-        <img src="assets/cidadela-bg.webp?v=42" alt="Vale da Cidadela" class="map-bg" data-fallback-base="assets/cidadela-bg" />
+        <img src="assets/cidadela-bg.webp?v=45" alt="Vale da Cidadela" class="map-bg" data-fallback-base="assets/cidadela-bg" />
 
         <!-- Camada de Animações Suaves (heróis, aura dourada, coleta, água, pássaros e fumaça) -->
         <canvas id="citadel-fx-canvas" class="fx-canvas"></canvas>
@@ -175,7 +181,7 @@
     <section id="tab-world" class="tab-panel">
       <h2 class="section-title">Terras Fronteiriças</h2>
       <div class="world-frame" id="world-frame">
-        <img src="assets/mapa-mundo-bg.webp?v=42" alt="Mapa do Mundo" class="map-bg" data-fallback-base="assets/mapa-mundo-bg" />
+        <img src="assets/mapa-mundo-bg.webp?v=45" alt="Mapa do Mundo" class="map-bg" data-fallback-base="assets/mapa-mundo-bg" />
         <!-- Camada de Animações Suaves (combate, dragão, bandidos, cortes, rio e moedas) -->
         <canvas id="world-fx-canvas" class="fx-canvas"></canvas>
       </div>
@@ -278,35 +284,35 @@
     </button>
   </nav>
 
-  <script src="game.js?v=42"></script>
-  <script src="extras.js?v=42"></script>
-  <script src="loja-extra.js?v=42"></script>
-  <script src="reino-expansao.js?v=42"></script>
-<script src="cronicas-pack.js?v=42"></script>
-  <script src="salvage-system.js?v=42"></script>
-  <script src="speedups.js?v=42"></script>
+  <script src="game.js?v=45"></script>
+  <script src="extras.js?v=45"></script>
+  <script src="loja-extra.js?v=45"></script>
+  <script src="reino-expansao.js?v=45"></script>
+<script src="cronicas-pack.js?v=45"></script>
+  <script src="salvage-system.js?v=45"></script>
+  <script src="speedups.js?v=45"></script>
  <script>
   window.TDS_SUPABASE_URL = "https://wvlughonfwgptxhnwycr.supabase.co";
   window.TDS_SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind2bHVnaG9uZndncHR4aG53eWNyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTg0MjcxMDcsImV4cCI6MjExNDAwMzEwN30.69SdoQEhLkgwThrrSrpvqYMEZL7NjgRu2Rupt01P7qE";
 </script>
-  <script src="liveops-events.js?v=42"></script>
-  <script src="realtime-alliance.js?v=42"></script>
-  <script src="ranking-global.js?v=42"></script> 
-  <script src="visual-juice.js?v=42"></script>
-  <script src="world-rpg-systems.js?v=42"></script>
-  <script src="daily-missions.js?v=42"></script>
-  <script src="addictive-trio.js?v=42"></script>
-  <script src="heroes-gacha.js?v=42"></script>
-  <script src="world-map-data.js?v=42"></script>
-  <script src="world-expeditions.js?v=42"></script>
-  <script src="salvage-combat.js?v=42"></script>
-  <script src="online-client.js?v=42"></script>
-<script src="ui-hud-layout.js?v=42"></script>
-<script src="player-profile.js?v=42"></script>
-<script src="citadel-live.js?v=44"></script>
-<script src="citadel-systems.js?v=42"></script>
-<script src="castle-skins.js?v=42"></script>
-  <script src="citadel-quick-dock.js?v=42"></script>
+  <script src="liveops-events.js?v=45"></script>
+  <script src="realtime-alliance.js?v=45"></script>
+  <script src="ranking-global.js?v=45"></script> 
+  <script src="visual-juice.js?v=45"></script>
+  <script src="world-rpg-systems.js?v=45"></script>
+  <script src="daily-missions.js?v=45"></script>
+  <script src="addictive-trio.js?v=45"></script>
+  <script src="heroes-gacha.js?v=45"></script>
+  <script src="world-map-data.js?v=45"></script>
+  <script src="world-expeditions.js?v=45"></script>
+  <script src="salvage-combat.js?v=45"></script>
+  <script src="online-client.js?v=45"></script>
+<script src="ui-hud-layout.js?v=45"></script>
+<script src="player-profile.js?v=45"></script>
+<script src="citadel-live.js?v=45"></script>
+<script src="citadel-systems.js?v=45"></script>
+<script src="castle-skins.js?v=45"></script>
+  <script src="citadel-quick-dock.js?v=45"></script>
   <script> 
     if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
       navigator.serviceWorker.register('./sw.js').catch(function () {});

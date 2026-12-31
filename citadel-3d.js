@@ -93,6 +93,7 @@
     forgeLight: null,
     smokePuffs: [],
     mineCart: null,
+    caravan: null,
     torchFlames: [],
     riverGeo: null,
     riverBaseY: null,
@@ -564,6 +565,38 @@
     addRoad(0, 3.4, -4.2, 6.2, 0.9, roadMat, 0.13);
     addRoad(0, 3.4, 4.3, 6.2, 0.9, roadMat, 0.13);
     addRoad(5.8, 1.2, 8.0, 5.2, 0.85, roadMat, 0.13);
+    // Estrada seca do flanco direito: Fortaleza ↔ Pedreira ↔ Academia.
+    addRoad(7.4, -5.4, 3.1, -2.2, 0.95, roadMat, 0.14);
+    addRoad(3.1, -2.2, 5.8, 1.2, 0.95, roadMat, 0.14);
+  }
+
+  // Carroça ilustrada com sprite real; percorre somente a estrada seca do flanco direito.
+  function buildCaravanPatrol() {
+    const texture = new THREE.TextureLoader().load('assets/world/caravana_dourada.png');
+    if (THREE.SRGBColorSpace) texture.colorSpace = THREE.SRGBColorSpace;
+    const material = new THREE.SpriteMaterial({ map: texture, transparent: true, alphaTest: 0.08, depthTest: true, depthWrite: false });
+    const sprite = new THREE.Sprite(material);
+    const baseScaleX = 1.75;
+    const baseScaleY = 1.32;
+    sprite.scale.set(baseScaleX, baseScaleY, 1);
+    sprite.position.set(7.4, 0.82, -5.4);
+    sprite.renderOrder = 2; // selos DOM (z-index 18) permanecem acima do canvas/sprite.
+    scene.add(sprite);
+    animated.caravan = {
+      mesh: sprite,
+      waypoints: [
+        { x: 7.4, z: -5.4 }, // Pedreira
+        { x: 5.8, z: 1.2 },  // Academia
+        { x: 3.1, z: -2.2 }, // Fortaleza (flanco direito)
+        { x: 7.4, z: -5.4 }
+      ],
+      waypointIndex: 1,
+      speed: 0.24,
+      pause: 1.25,
+      direction: -1,
+      baseScaleX,
+      baseScaleY
+    };
   }
 
   // ===== Rio Azul Animado & Ponte de Pedra =====
@@ -936,7 +969,9 @@
       addMesh(soldier, new THREE.CylinderGeometry(0.025, 0.025, 1.05, 4), mat(0x6b4423), -0.2, 0.62, 0.08);
       addMesh(soldier, new THREE.ConeGeometry(0.06, 0.2, 4), mat(0xe2e8f0, { metalness: 0.75, roughness: 0.25 }), -0.2, 1.18, 0.08);
       g.add(soldier);
-      animated.guards.push({ mesh: soldier, x0, x1, z: zPos, phase, speed: 0.68 + Math.random() * 0.32, targetX: x1, direction: x1 >= x0 ? 1 : -1, pause: 0.35 + Math.random() * 0.7 });
+      const direction = x1 >= x0 ? 1 : -1;
+      soldier.scale.x = direction * 0.84;
+      animated.guards.push({ mesh: soldier, x0, x1, z: zPos, phase, speed: 0.14 + Math.random() * 0.04, targetX: x1, direction, baseScale: 0.84, pause: 6 + Math.random() * 4 });
     };
     makeGuard(-0.95, 1.25, 1.45, 0.0);
     makeGuard(1.15, -0.75, 1.05, 2.4);
@@ -1560,6 +1595,30 @@
       animated.mineCart.position.z = 1.48 + Math.sin(simTime * 0.95) * 0.56;
     }
 
+    // Carroça: deslocamento linear lento, pausa curta nas pontas e espelhamento ao voltar.
+    if (animated.caravan) {
+      const c = animated.caravan;
+      if (c.pause > 0) {
+        c.pause = Math.max(0, c.pause - dt);
+      } else {
+        const target = c.waypoints[c.waypointIndex];
+        const dx = target.x - c.mesh.position.x;
+        const dz = target.z - c.mesh.position.z;
+        const dist = Math.hypot(dx, dz);
+        const step = c.speed * dt;
+        if (dist <= step + 0.001) {
+          c.mesh.position.set(target.x, 0.82, target.z);
+          c.waypointIndex = (c.waypointIndex + 1) % c.waypoints.length;
+          c.pause = 1.25;
+        } else if (dist > 0.001) {
+          c.mesh.position.x += (dx / dist) * step;
+          c.mesh.position.z += (dz / dist) * step;
+          c.direction = dx > 0 ? 1 : -1;
+          c.mesh.scale.x = c.direction > 0 ? -c.baseScaleX : c.baseScaleX;
+        }
+      }
+    }
+
     // Herói percorre a faixa interna livre entre Fortaleza, Quartéis, Academia e edifícios de produção.
     if (animated.hero) {
       const h = animated.hero;
@@ -1589,27 +1648,32 @@
       h.mesh.scale.x = h.direction >= 0 ? h.baseScale : -h.baseScale;
     }
 
-    // Guardas patrulham as duas faixas abertas do pátio do Quartel, com velocidade/pausas desencontradas.
+    // Guardas: passos lineares muito lentos; aguardam 6–10s antes de espelhar e voltar.
+    // Permanecem nas duas faixas de terra seca do pátio do Quartel, longe da muralha e da água.
     for (let i = 0; i < animated.guards.length; i++) {
       const gr = animated.guards[i];
       if (gr.pause > 0) {
         gr.pause = Math.max(0, gr.pause - dt);
+        if (gr.pause === 0) {
+          gr.direction = Math.sign(gr.targetX - gr.mesh.position.x) || gr.direction;
+          gr.mesh.scale.x = gr.direction * gr.baseScale;
+        }
       } else {
         const dx = gr.targetX - gr.mesh.position.x;
         const step = Math.max(0, gr.speed * dt);
         if (Math.abs(dx) <= step + 0.001) {
           gr.mesh.position.x = gr.targetX;
           gr.targetX = Math.abs(gr.targetX - gr.x0) < 0.001 ? gr.x1 : gr.x0;
-          gr.direction = gr.targetX >= gr.mesh.position.x ? 1 : -1;
-          gr.pause = 0.55 + Math.random() * 1.2;
+          gr.pause = 6 + Math.random() * 4;
         } else {
           gr.mesh.position.x += Math.sign(dx) * step;
-          gr.direction = Math.sign(dx) || gr.direction;
         }
       }
-      gr.mesh.position.z = gr.z + Math.sin(simTime * 0.55 + gr.phase) * 0.035;
-      gr.mesh.position.y = 0.06 + Math.abs(Math.sin(simTime * 7.5 + gr.phase)) * (gr.pause > 0 ? 0.035 : 0.06);
-      gr.mesh.rotation.y = (gr.x1 >= gr.x0 ? gr.direction : -gr.direction) * (Math.PI / 2);
+      gr.mesh.position.z = gr.z;
+      gr.mesh.position.y = 0.06;
+      gr.mesh.scale.y = gr.baseScale * (1 + Math.sin(simTime * 1.15 + gr.phase) * 0.006);
+      gr.mesh.scale.z = gr.baseScale;
+      gr.mesh.rotation.y = 0;
     }
 
     // Brilho pulsante da Forja + tochas
@@ -1865,6 +1929,7 @@
 
       buildLights();
       buildTerrain();
+      buildCaravanPatrol();
       buildRiverAndBridge();
       buildMuralha();
       buildFortaleza();

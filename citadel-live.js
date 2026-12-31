@@ -1505,6 +1505,56 @@
       ctx.restore();
     }
 
+    // 4. Flâmulas discretas no topo da Fortaleza: tecido ondulando com vento leve.
+    const bannerWind = Math.sin(simTime * 1.65) * 0.16;
+    for (const flag of [{ x: 0.455, y: 0.235, scale: 1 }, { x: 0.545, y: 0.245, scale: 0.82 }]) {
+      const fx = w * flag.x;
+      const fy = h * flag.y;
+      const fw = 13 * flag.scale;
+      const fh = 9 * flag.scale;
+      ctx.save();
+      ctx.globalAlpha = 0.76;
+      ctx.strokeStyle = 'rgba(226, 210, 170, 0.72)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(fx, fy - 2);
+      ctx.lineTo(fx, fy + fh + 2);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(153, 49, 43, 0.76)';
+      ctx.beginPath();
+      ctx.moveTo(fx + 1, fy - 1);
+      ctx.quadraticCurveTo(fx + fw * 0.48, fy + bannerWind * flag.scale, fx + fw, fy + 1.5 * flag.scale);
+      ctx.lineTo(fx + fw * 0.78, fy + fh * 0.56 + bannerWind * flag.scale);
+      ctx.lineTo(fx + fw * 0.52, fy + fh + bannerWind * flag.scale);
+      ctx.lineTo(fx + 1, fy + fh * 0.72);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 5. Reflexo dourado na Casa Moeda somente quando há ouro pronto para recolher.
+    const readyGold = getPendingCollectAmount('gold');
+    if (readyGold >= GOLD_MIN_READY) {
+      const gx = w * 0.67;
+      const gy = h * 0.685;
+      const pulse = 0.5 + (Math.sin(simTime * 2.7) + 1) * 0.25;
+      const radius = 13 + pulse * 4;
+      const glow = ctx.createRadialGradient(gx, gy, 1, gx, gy, radius);
+      glow.addColorStop(0, 'rgba(255, 226, 120, ' + (0.13 + pulse * 0.08).toFixed(3) + ')');
+      glow.addColorStop(1, 'rgba(255, 190, 55, 0)');
+      ctx.save();
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, radius * 1.35, radius * 0.62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255, 224, 130, ' + (0.16 + pulse * 0.12).toFixed(3) + ')';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.ellipse(gx, gy, radius * 0.82, radius * 0.34, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     // 4. Brilho cintilando na água do rio perto da Muralha (margens esquerda e direita)
     const zones = [[0.04, 0.38], [0.60, 0.94]];
     for (let z = 0; z < zones.length; z++) {
@@ -1533,7 +1583,7 @@
 
   function isCitadelActive() {
     const tab = document.getElementById('tab-citadel');
-    return !!(tab && tab.classList.contains('active') && !document.hidden);
+    return !!(tab && tab.classList.contains('active') && document.visibilityState !== 'hidden');
   }
 
   function frame(ts) {
@@ -1638,6 +1688,7 @@
     closeBarracks: closeModal,
     syncBubbles: () => syncBubbles(true),
     isRunning: () => running,
+    getFxState: () => ({ canvas: !!canvasEl, pointerEvents: canvasEl ? getComputedStyle(canvasEl).pointerEvents : null, paused: document.visibilityState === 'hidden', readyGold: getPendingCollectAmount('gold') }),
     getState: () => ({
       training: state.training ? { ...state.training } : null,
       readyGold: getPendingCollectAmount('gold')

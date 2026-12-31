@@ -110,7 +110,7 @@ try {
     assert(fs.existsSync(path.resolve(root, actualSrc.split('?')[0])), skinId + ': PNG referenciado deve existir no repositório');
     assert(report.sprites.ready.includes(expected.key), skinId + ': sprite deve carregar e ficar pronto');
   }
-  const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src)).sort();
+  const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src.split('?')[0])).sort();
   const loadedSkinPngs = [...new Set(imageResponses.filter(r => r.status===200).map(r => path.basename(new URL(r.url).pathname)))].sort();
   assert.deepEqual(loadedSkinPngs, expectedSkinPngs, 'os seis PNGs das skins equipáveis devem responder HTTP 200');
   assert.equal(report.build, 'build 41', 'marcador de build deve estar visível');

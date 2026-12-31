@@ -14,6 +14,15 @@ const world = fs.readFileSync('world-expeditions.js', 'utf8');
 const loginStreak = fs.readFileSync('daily-login-streak.js', 'utf8');
 
 assert.match(html, /citadel-quick-dock\.js\?v=47/);
+assert.match(html, /daily-login-streak\.js\?v=47/);
+assert.match(sw, /daily-login-streak\.js/);
+assert.match(sw, /trono-de-sangue-v47/);
+assert.match(loginStreak, /toISOString\(\)\.slice\(0, 10\)/);
+assert.match(loginStreak, /claimedDay === today/);
+assert.match(loginStreak, /Math\.min\(7, state\.streak \+ 1\)/);
+assert.match(loginStreak, /TDS_SPEEDUPS\.addItem/);
+assert.match(loginStreak, /TDS_GAME\.addGold/);
+assert.match(loginStreak, /max-width:calc\(100vw - 20px\)/);
 assert.match(world, /const critical = \/CRÍTICO\//);
 assert.match(world, /critical \? -66 : -46/);
 assert.match(world, /critical \? 22 \* f\.scale/);

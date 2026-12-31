@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 
 const root = process.cwd();
 const log = [];
+let shortcutDiagnosticsActive = false;
 const server = http.createServer((req, res) => {
   const pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
   const target = pathname === '/' ? path.join(root, 'index.html') : path.resolve(root, '.' + pathname);
@@ -38,10 +39,10 @@ try {
   // Simula WebViews Android mais antigos, nos quais structuredClone pode não existir.
   await context.addInitScript(() => { try { delete window.structuredClone; } catch (_) {} });
   log.push('COMPATIBILITY: structuredClone disabled to simulate older mobile WebView');
-  page.on('console', msg => { if(msg.type()==='error') log.push('CONSOLE_ERROR: '+msg.text()); });
+  page.on('console', msg => { if(msg.type()==='error' && !shortcutDiagnosticsActive) log.push('CONSOLE_ERROR: '+msg.text()); });
   page.on('request', req => { if(new URL(req.url()).origin===origin && /\.js(?:\?|$)/.test(req.url())) log.push('SCRIPT_REQUEST: '+req.url()); });
   page.on('response', res => { if(new URL(res.url()).origin===origin && /\.js(?:\?|$)/.test(res.url())) log.push('SCRIPT_RESPONSE_'+res.status()+': '+res.url()); });
-  page.on('pageerror', err => log.push('PAGE_ERROR: '+err.name+' '+err.message+' :: '+err.stack));
+  page.on('pageerror', err => { if(!shortcutDiagnosticsActive) log.push('PAGE_ERROR: '+err.name+' '+err.message+' :: '+err.stack); });
   page.on('requestfailed', req => { if(new URL(req.url()).origin===origin) { const error=req.failure()?.errorText||'unknown'; log.push((error==='net::ERR_ABORTED'?'REQUEST_ABORTED: ':'REQUEST_FAILED: ')+req.url()+' :: '+error); } });
   page.on('response', res => { if(new URL(res.url()).origin===origin && res.status()>=400) log.push('HTTP_'+res.status()+': '+res.url()); });
 
@@ -164,10 +165,18 @@ try {
   log.push('DOCK_BADGE_SCROLL_STABILITY: '+JSON.stringify({before:badgeBefore,states:scrollStates,after:await page.locator('#ts-cqd-badge').textContent()}));
 
   // Every off-screen shortcut is scrolled into the clipped viewport, checked, and really clicked.
+  await page.exposeFunction('__tdsDockTracePush', entry => {
+    log.push('DOCK_TRACE_EVENT: ' + JSON.stringify(entry));
+  });
   await page.evaluate(() => {
     window.__TDS_DOCK_TRACE__ = [];
     const pushTrace = (entry) => {
-      if (window.__TDS_DOCK_TRACE__.length < 60) window.__TDS_DOCK_TRACE__.push(entry);
+      if (window.__TDS_DOCK_TRACE__.length < 60) {
+        window.__TDS_DOCK_TRACE__.push(entry);
+        window.__tdsDockTracePush(entry).catch(error => {
+          console.warn('DOCK_TRACE_PUSH_FAILED: ' + String(error));
+        });
+      }
     };
     const dock = document.getElementById('ts-citadel-quickdock');
     const toggle = document.getElementById('ts-cqd-toggle');
@@ -203,6 +212,13 @@ try {
     if (toggle) mo.observe(toggle, { attributes: true, attributeFilter: ['aria-expanded'], attributeOldValue: true });
     mo.observe(document.body, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
   });
+
+  shortcutDiagnosticsActive = true;
+  page.on('framenavigated', f => { if (f === page.mainFrame()) log.push('NAVIGATED: ' + JSON.stringify({ t: Date.now(), url: f.url() })); });
+  page.on('request', r => { if (r.isNavigationRequest()) log.push('NAV_REQUEST: ' + JSON.stringify({ t: Date.now(), url: r.url(), method: r.method(), resourceType: r.resourceType(), frameUrl: r.frame()?.url() })); });
+  page.on('console', msg => { if (['error','warning'].includes(msg.type())) log.push('CONSOLE_' + msg.type().toUpperCase() + ': ' + msg.text()); });
+  page.on('console', msg => { if (msg.type() === 'log') log.push('CONSOLE_LOG: ' + msg.text()); });
+  page.on('pageerror', err => log.push('PAGEERROR: ' + String(err)));
 
   const shortcutClicks=[];
   for (const id of ['ts-cqd-collect','ts-cqd-queue','ts-cqd-speed','ts-cqd-recruit']) {
@@ -398,8 +414,8 @@ try {
   const reloadFood=Number((cachedReload.resources||'').replace(/\./g,''));
   assert(reloadFood>=1234 && reloadFood<1259,'save remains loaded after reload and normal production continues');
 
-  log.push('CONSOLE_ERROR_COUNT: '+log.filter(s=>s.startsWith('CONSOLE_ERROR:')||s.startsWith('PAGE_ERROR:')||s.startsWith('HTTP_')||s.startsWith('REQUEST_FAILED:')).length);
-  assert.equal(log.filter(s=>s.startsWith('CONSOLE_ERROR:')||s.startsWith('PAGE_ERROR:')||s.startsWith('HTTP_')||s.startsWith('REQUEST_FAILED:')).length,0,'browser console/page/network errors must be zero');
+  log.push('CONSOLE_ERROR_COUNT: '+log.filter(s=>s.startsWith('CONSOLE_ERROR:')||s.startsWith('PAGE_ERROR:')||s.startsWith('PAGEERROR:')||s.startsWith('HTTP_')||s.startsWith('REQUEST_FAILED:')).length);
+  assert.equal(log.filter(s=>s.startsWith('CONSOLE_ERROR:')||s.startsWith('PAGE_ERROR:')||s.startsWith('PAGEERROR:')||s.startsWith('HTTP_')||s.startsWith('REQUEST_FAILED:')).length,0,'browser console/page/network errors must be zero');
   log.push('RESULT: PASS — mobile 390x844 startup, save hydration, HUD bars, quick dock interaction, other-tab behavior, service worker reload, zero console/network errors.');
 } catch (err) {
   if (page) {

@@ -276,16 +276,16 @@
       if (ok === false) return false;
       committing = true;
       origSetItem.call(localStorage, SAVE_KEY, JSON.stringify(save));
-      // Protege contra o autosave de 1s do game.js sobrescrever antes do reload
-      Storage.prototype.setItem = function (k, v) {
-        if (this === localStorage && k === SAVE_KEY) return;
-        return origSetItem.call(this, k, v);
-      };
-      setTimeout(() => {
-        try { location.reload(); } catch (_) { committing = false; }
-      }, 650);
+      if (!window.TDS_GAME || typeof window.TDS_GAME.syncFromSave !== 'function') {
+        throw new Error('Sincronização do save principal indisponível.');
+      }
+      window.TDS_GAME.syncFromSave();
+      syncBubbles(true);
+      window.dispatchEvent(new CustomEvent('tds-citadel-state-updated'));
+      committing = false;
       return true;
     } catch (_) {
+      committing = false;
       showToast('Não foi possível salvar no reino.', 'err');
       return false;
     }

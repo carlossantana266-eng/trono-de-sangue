@@ -81,6 +81,7 @@
     dock.querySelector('#ts-cqd-queue').addEventListener('click', openQueueSummary);
     dock.querySelector('#ts-cqd-speed').addEventListener('click', openBuildSpeedups);
     dock.querySelector('#ts-cqd-recruit').addEventListener('click', openRecruitment);
+    window.addEventListener('tds-citadel-state-updated', refreshBadge);
   }
 
   function setExpanded(next) {

@@ -2646,12 +2646,12 @@
           type: 'gather', spotId: m.spotId, spotName: m.spotName || (spot ? spot.short : 'Recurso'), icon: m.icon || '🌾',
           won: true, troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
           heroes: m.heroes || [], heroNames: m.heroNames || [], comboLabel: m.comboLabel || '', bonusText: m.bonusText || '',
-          loot: { [m.res]: m.yieldAmount }, chests: rvBonus.chest || 0, xp: 18, wounded: 0, overflow: 0,
+          loot: { [m.res]: appliedYield }, chests: rvBonus.chest || 0, xp: 18, wounded: 0, overflow: 0,
           note: 'Coleta concluída no mapa.' + (noteExtras.length ? (' (' + noteExtras.join(' • ') + ')') : '')
         });
         const meta = RES_LABELS[m.res] || RES_LABELS.gold;
         SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
-        spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.18);
+        spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(appliedYield), meta.color, 1.18);
         const rvTxt = (rvBonus.scales > 0 ? ' • 💠+1 Escama' : '') + (rvBonus.chest > 0 ? ' • 🎁+1 Baú' : '');
         showToast('Retornou! ' + meta.icon + '+' + formatNum(appliedYield) + rvTxt + ' pronto para Aplicar.', 'win');
         cleanupMarchRuntime(m.id); continue;

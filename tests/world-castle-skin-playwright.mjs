@@ -125,8 +125,8 @@ try {
   assert.equal(await page.locator('#skin-stage-img').evaluate(el=>getComputedStyle(el).objectFit),'contain','palco deve preservar a silhueta completa');
   assert.equal(await page.locator('#skin-stage-fx, .skin-stage-fx').count(),1,'palco deve conter overlay de FX');
   await page.locator('.nav-btn[data-tab="citadel"]').click();
-  const citadelSkinStyle=await page.locator('#citadel-castle-skin').evaluate(el=>({mask:getComputedStyle(el).maskImage,webkit:getComputedStyle(el).webkitMaskImage})).catch(()=>null);
-  if(citadelSkinStyle) assert(citadelSkinStyle.mask==='none'&&citadelSkinStyle.webkit==='none','skin da Cidadela não pode usar máscara elíptica');
+  assert.equal(await page.locator('#citadel-castle-skin-layer').count(),0,'Cidadela deve manter o cenário-base limpo, sem adesivo flutuante de skin');
+  assert.equal(await page.locator('#citadel-map .map-bg').getAttribute('src')?.split('?')[0],'assets/cidadela-bg.webp','o cenário-base da Cidadela deve permanecer ativo');
   await page.emulateMedia({ reducedMotion:'reduce' });
   await page.locator('.nav-btn[data-tab="citadel"]').click();
   await page.waitForFunction(() => typeof window.TDS_CITADEL_PATROL_DEBUG === 'function');

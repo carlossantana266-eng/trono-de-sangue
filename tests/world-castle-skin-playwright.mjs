@@ -1,0 +1,63 @@
+import { chromium } from 'playwright';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const root = process.cwd();
+const server = http.createServer((req, res) => {
+  const pathname = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+  const target = pathname === '/' ? path.join(root, 'index.html') : path.resolve(root, '.' + pathname);
+  if (!target.startsWith(root + path.sep) && target !== path.join(root, 'index.html')) { res.writeHead(403).end(); return; }
+  fs.stat(target, (err, stat) => {
+    if (err || !stat.isFile()) { res.writeHead(404).end('Not found: ' + pathname); return; }
+    const ext = path.extname(target);
+    const types = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8', '.webp':'image/webp', '.png':'image/png', '.jpg':'image/jpeg', '.json':'application/json' };
+    res.writeHead(200, { 'Content-Type': types[ext] || 'application/octet-stream', 'Cache-Control':'no-store' });
+    fs.createReadStream(target).pipe(res);
+  });
+});
+await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+const origin = 'http://127.0.0.1:' + server.address().port;
+let browser;
+try {
+  browser = await chromium.launch({ headless:true, args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=swiftshader'] });
+  const context = await browser.newContext({ viewport:{width:390,height:844}, reducedMotion:'no-preference' });
+  await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, route => route.fulfill({status:200, contentType:'text/css', body:''}));
+  await context.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({status:200, contentType:'text/javascript', body:''}));
+  await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
+  await context.addInitScript(() => {
+    localStorage.setItem('trono_de_sangue_v2', JSON.stringify({
+      resources:{food:1000,wood:1000,stone:1000,iron:1000,gold:1000},
+      levels:{fortaleza:20,fazenda:1,serraria:1,pedreira:1,mina:1,moeda:1,quartel:1,academia:1,forja:1,muralha:1},
+      unlockedCastles:['fortaleza-real','bastilha-glacial'], equippedCastle:'bastilha-glacial',
+      troops:{infantry:10,archers:5,cavalry:0}, unlockedHeroes:['aldric'], activeHero:'aldric'
+    }));
+  });
+  const page = await context.newPage();
+  const failed = [];
+  page.on('requestfailed', req => { if (new URL(req.url()).origin===origin) failed.push(req.url()); });
+  page.on('response', res => { if (new URL(res.url()).origin===origin && res.status()>=400) failed.push(res.status()+' '+res.url()); });
+  await page.goto(origin+'/', {waitUntil:'domcontentloaded', timeout:20000});
+  await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getCastleSkinRenderInfo, null, {timeout:20000});
+  await page.waitForFunction(() => {
+    const d = window.TDS_WORLD_EXP.getCastleSkinRenderInfo();
+    return d.spriteReady || d.spriteFailed;
+  }, null, {timeout:15000});
+  const report = await page.evaluate(() => ({
+    render: window.TDS_WORLD_EXP.getCastleSkinRenderInfo(),
+    sprites: window.TDS_WORLD_EXP.getWorldSpritesInfo(),
+    build: document.getElementById('ts-build-marker')?.textContent.trim()
+  }));
+  assert.equal(report.render.equippedSkinId, 'bastilha-glacial', 'save deve manter slug canônico bastilha-glacial');
+  assert.equal(report.render.spriteKey, 'castle_skin_bastilha-glacial', 'drawCastle deve selecionar a chave da Bastilha Glacial');
+  assert.equal(report.render.spriteSrc, './assets/castle-glacial.png', 'skin deve usar URL canônica sem ../');
+  assert.equal(report.render.spriteReady, true, 'PNG da Bastilha Glacial deve carregar sem 404');
+  assert.equal(report.render.usesDefaultFallback, false, 'skin equipada não pode cair em castle_player');
+  assert.equal(report.build, 'build 37', 'marcador de build deve estar visível');
+  assert.deepEqual(failed, [], 'não deve haver falha HTTP/rede para assets locais');
+  console.log('WORLD_CASTLE_SKIN_PLAYWRIGHT_OK '+JSON.stringify(report));
+} finally {
+  if (browser) await browser.close();
+  server.close();
+}

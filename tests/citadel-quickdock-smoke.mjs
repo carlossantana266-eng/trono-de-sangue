@@ -10,8 +10,14 @@ const hud = fs.readFileSync('ui-hud-layout.js', 'utf8');
 const dock = fs.readFileSync('citadel-quick-dock.js', 'utf8');
 const sw = fs.readFileSync('sw.js', 'utf8');
 const heroes = fs.readFileSync('heroes-gacha.js', 'utf8');
+const world = fs.readFileSync('world-expeditions.js', 'utf8');
 
 assert.match(html, /citadel-quick-dock\.js\?v=46/);
+assert.match(world, /const critical = \/CRÍTICO\//);
+assert.match(world, /critical \? -66 : -46/);
+assert.match(world, /critical \? 22 \* f\.scale/);
+assert.match(world, /Pulso de conquista dedicado a Bandidos e à Caravana Dourada/);
+assert.match(world, /Indicador próprio de marcha\/combate/);
 assert.match(html, /extras\.js\?v=46/);
 assert.match(html, /style\.css\?v=46/);
 assert.match(html, /game\.js\?v=46/);

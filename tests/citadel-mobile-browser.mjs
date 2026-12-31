@@ -105,7 +105,7 @@ try {
     return {layer:!!document.getElementById('citadel-castle-skin-layer'),background:document.querySelector('#citadel-map .map-bg')?.getAttribute('src')};
   });
   assert.equal(skinChecks.layer,false,'Cidadela deve permanecer sem adesivo flutuante de skin');
-  assert.equal(skinChecks.background,'assets/cidadela-bg.webp?v=41','Cidadela deve manter o cenário-base limpo');
+  assert.equal(skinChecks.background,'assets/cidadela-bg.webp?v=42','Cidadela deve manter o cenário-base limpo');
   log.push('CASTLE_SKIN_MOBILE: '+JSON.stringify(skinChecks));
   log.push('COLLECT_RELOAD_GUARD: seeded ready Citadel gold to exercise in-place dock collection');
   await page.waitForTimeout(2600);
@@ -225,11 +225,16 @@ try {
   assert(patrolSnapshots.some(s=>s.guards.some((g,i)=>g.x!==patrolSnapshots[0].guards[i].x||g.y!==patrolSnapshots[0].guards[i].y)),'2D courtyard guards must move along road waypoints over 0-4s');
   assert(patrolSnapshots.every(s=>s.wagonSlot.enabled&&s.wagonSlot.pointerEvents==='none'),'supply wagon must be enabled and its canvas must not capture pointer input');
   assert(new Set(patrolSnapshots.map(s=>s.wagonSlot.x+','+s.wagonSlot.y)).size>1,'supply wagon must move continuously along its road loop');
+  const wagonRoadAudit=await page.evaluate(()=>{const w=window.TDS_CITADEL_PATROL_DEBUG().wagonSlot;const points=w.route||[];const minY=Math.min(...points.map(p=>p.y)),maxY=Math.max(...points.map(p=>p.y));return {points,minY,maxY,wallSafetyMarginY:w.wallSafetyMarginY,allOnCentralRoad:points.every(p=>Math.abs(p.x-50)<=0.75&&p.y>=54&&p.y<=77),wallClearance:points.every(p=>p.y<=77)};});
+  log.push('WAGON_ROAD_WAYPOINT_AUDIT: '+JSON.stringify(wagonRoadAudit));
+  assert.equal(wagonRoadAudit.allOnCentralRoad,true,'every wagon waypoint must remain on the central stone/dirt road axis');
+  assert.equal(wagonRoadAudit.wallClearance,true,'wagon center and wheels must remain at least 3% map-height inside the wall line');
+  assert.equal(wagonRoadAudit.wallSafetyMarginY,3,'wagon route must keep the configured 3% Y safety margin from the wall');
   const spriteAudit=await page.evaluate(()=>({backgroundSrc:document.querySelector('#citadel-map .map-bg')?.getAttribute('src'),backgroundCurrentSrc:document.querySelector('#citadel-map .map-bg')?.currentSrc,backgroundLoaded:document.querySelector('#citadel-map .map-bg')?.naturalWidth>0,backgroundObjectFit:getComputedStyle(document.querySelector('#citadel-map .map-bg')).objectFit,fxCanvas:document.querySelector('#citadel-fx-canvas')?.tagName,fxPointerEvents:getComputedStyle(document.querySelector('#citadel-fx-canvas')).pointerEvents,heroSpriteSrc:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteSrc,heroSpriteLoaded:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteLoaded,threeScript:[...document.scripts].some(s=>/citadel-3d\\.js/.test(s.src))}));
   log.push('CITADEL_DOM_IMAGE_AND_CANVAS: '+JSON.stringify(spriteAudit));
-  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=41','static Citadel background file must be confirmed');
+  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=42','static Citadel background file must be confirmed');
   assert(spriteAudit.backgroundLoaded&&spriteAudit.backgroundObjectFit==='cover','background WebP must be loaded and used as the map image');
-  assert(spriteAudit.heroSpriteSrc&&spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.')&&spriteAudit.heroSpriteSrc.includes('?v=41'),'runtime hero is drawn from the hero sprite sheet');
+  assert(spriteAudit.heroSpriteSrc&&spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.')&&spriteAudit.heroSpriteSrc.includes('?v=42'),'runtime hero is drawn from the hero sprite sheet');
   assert.equal(spriteAudit.heroSpriteLoaded,true,'hero sprite sheet must be decoded and ready');
   assert.equal(spriteAudit.fxPointerEvents,'none','2D animation canvas must not block map pointer input');
   assert.equal(spriteAudit.threeScript,false,'mobile default HTML must not load citadel-3d.js');

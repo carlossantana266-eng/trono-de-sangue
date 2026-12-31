@@ -7989,7 +7989,7 @@
       const equippedSkinId = getEquippedCastleSkinId();
       const spriteKey = 'castle_skin_' + equippedSkinId;
       const rec = worldSprites[spriteKey] || null;
-      return { equippedSkinId, spriteKey, spriteSrc: rec ? rec.src : null, spriteReady: !!(rec && rec.ready), spriteFailed: !!(rec && rec.failed), usesDefaultFallback: !!(rec && rec.failed), lastDraw: lastCastleSkinDraw ? Object.assign({}, lastCastleSkinDraw) : null };
+      return { equippedSkinId, spriteKey, spriteSrc: rec ? rec.src : null, spriteExists: !!rec, spriteReady: !!(rec && rec.ready), spriteFailed: !!(rec && rec.failed), imageComplete: !!(rec && rec.img && rec.img.complete), naturalWidth: rec && rec.img ? (rec.img.naturalWidth || 0) : 0, loaderStarted: worldSpritesStarted, worldTabActive: isWorldTabActive(), documentVisibility: document.visibilityState, usesDefaultFallback: !!(rec && rec.failed), lastDraw: lastCastleSkinDraw ? Object.assign({}, lastCastleSkinDraw) : null };
     },
     getWorldSpritesInfo: () => {
       const keys = Object.keys(WORLD_SPRITE_FILES);

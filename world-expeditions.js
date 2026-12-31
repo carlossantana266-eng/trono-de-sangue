@@ -44,7 +44,7 @@
     castle_player:  'castelo-jogador.png',
     // Skins usam caminhos canônicos desde a raiz; evitar ../ em URLs de assets/cache.
     castle_skin_fortaleza_real: './assets/castle-classic.png',
-    castle_skin_bastilha_glacial: './assets/castle-glacial.png?v=45',
+    castle_skin_bastilha_glacial: './assets/castle-glacial.png?v=46',
     castle_skin_santuario_elfico: './assets/castle-elf.png',
     castle_skin_cidadela_solar: './assets/castle-desert.png',
     castle_skin_bastiao_obsidiana: './assets/castle-obsidian.png',
@@ -2006,7 +2006,9 @@
   }
   function spawnFloat(x, y, text, color, scale) {
     if (floats.length >= MAX_FLOATS) floats.shift();
-    floats.push({ x, y, vy: -46, text, color: color || '#fde047', scale: scale || 1, life: 1.22, maxLife: 1.22 });
+    const critical = /CRÍTICO/.test(String(text || ''));
+    const life = critical ? 1.36 : 1.22;
+    floats.push({ x, y, vy: critical ? -66 : -46, text, color: color || '#fde047', scale: scale || 1, life, maxLife: life, critical });
   }
   function spawnSlash(x, y, dir, color, big, claw) {
     if (slashes.length >= MAX_SLASHES) slashes.shift();
@@ -2099,6 +2101,11 @@
     }
 
     if (m.won) {
+      if (isCav || (!isInt && spot && spot.kind === 'bot')) {
+        // Pulso de conquista dedicado a Bandidos e à Caravana Dourada.
+        spawnRing(x, y - 9, '#fff7cc', 124, 0.58);
+        spawnRingSparks(x, y - 8, '#fef08a', 12);
+      }
       if (rt) rt.enemyHp = 0;
       if (isCav) {
         const gotChest = cavRes && cavRes.gotChest ? 1 : 0;
@@ -5068,8 +5075,8 @@
     const avatarCount = heroes.length >= 2 ? 2 : 1;
     const gapAv = 2;
     const avatarsW = avatarCount * (r * 2) + (avatarCount - 1) * gapAv;
-    const padL = 3, padR = 7, gapTxt = 5;
-    const MAX_PILL_W = 145;
+    const padL = 3, padR = 24, gapTxt = 5;
+    const MAX_PILL_W = 162;
     const maxTextW = Math.max(44, MAX_PILL_W - (padL + avatarsW + gapTxt + padR));
 
     c.save();
@@ -5162,6 +5169,14 @@
       c.fillStyle = '#cbd5e1';
       c.fillText(lines[1], tx, 5.8);
     }
+    // Indicador próprio de marcha/combate, com contraste constante sobre o mapa.
+    const marchIconX = left + pw - 12;
+    c.fillStyle = walking ? 'rgba(20,83,45,0.98)' : 'rgba(120,53,15,0.98)';
+    c.strokeStyle = walking ? '#86efac' : '#fcd34d';
+    c.lineWidth = 1.2;
+    c.beginPath(); c.arc(marchIconX, 0, 8.5, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.font = '900 10px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = '#fff7ed'; c.fillText(walking ? '➤' : '⚔', marchIconX, 0.5);
     c.restore();
 
     return { halfWWorld: (pw * 0.5) * bScale, halfHWorld: (ph * 0.5) * bScale, pw, ph, lines };
@@ -5501,15 +5516,22 @@
       c.stroke();
     }
     c.restore();
-    // Números de dano maiores com borda escura
+    // Dano com leitura reforçada; críticos ganham subida mais rápida, brilho e escala própria.
     for (let i = 0; i < floats.length; i++) {
-      const f = floats[i], a = clamp(f.life / 0.42, 0, 1);
-      const pop = f.life > f.maxLife - 0.16 ? 1 + (f.maxLife - f.life) * 1.6 : 1;
+      const f = floats[i], critical = !!f.critical;
+      const progress = 1 - clamp(f.life / f.maxLife, 0, 1);
+      const a = clamp(f.life / 0.42, 0, 1);
+      const pop = critical
+        ? 1 + Math.sin(Math.min(1, progress * 1.35) * Math.PI) * 0.18
+        : (f.life > f.maxLife - 0.16 ? 1 + (f.maxLife - f.life) * 1.6 : 1);
       c.save(); c.globalAlpha = a;
-      c.font = '800 ' + Math.round(17 * f.scale * pop) + 'px "Inter", system-ui, sans-serif';
-      c.textAlign = 'center'; c.textBaseline = 'middle';
-      c.lineWidth = 5; c.strokeStyle = 'rgba(8,6,10,0.95)';
-      c.strokeText(f.text, f.x, f.y); c.fillStyle = f.color; c.fillText(f.text, f.x, f.y);
+      c.font = '900 ' + Math.round(critical ? 22 * f.scale * pop : 17 * f.scale * pop) + 'px "Inter", system-ui, sans-serif';
+      c.textAlign = 'center'; c.textBaseline = 'middle'; c.lineJoin = 'round';
+      c.shadowColor = critical ? 'rgba(250,204,21,0.92)' : 'transparent';
+      c.shadowBlur = critical ? 11 : 0;
+      c.lineWidth = critical ? 6 : 5; c.strokeStyle = 'rgba(8,6,10,0.98)';
+      c.strokeText(f.text, f.x, f.y);
+      c.fillStyle = critical ? '#fff1a8' : f.color; c.fillText(f.text, f.x, f.y);
       c.restore();
     }
   }

@@ -5,9 +5,15 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 
 const root = process.cwd();
+const worldSource = fs.readFileSync(path.join(root,'world-expeditions.js'),'utf8');
+assert.match(worldSource, /const critical = \/CRÍTICO\//, 'dano crítico deve receber estado visual próprio');
+assert.match(worldSource, /critical \? -66 : -46/, 'dano crítico deve subir mais rapidamente');
+assert.match(worldSource, /critical \? 22 \* f\.scale/, 'números críticos devem usar fonte maior');
+assert.match(worldSource, /Pulso de conquista dedicado a Bandidos e à Caravana Dourada/, 'vitórias devem destacar Bandidos e Caravana');
+assert.match(worldSource, /Indicador próprio de marcha\/combate/, 'marcha deve ter indicador visual dedicado');
 const EQUIPPABLE_CASTLE_SKINS = {
   'fortaleza-real': { key:'castle_skin_fortaleza_real', src:'./assets/castle-classic.png' },
-  'bastilha-glacial': { key:'castle_skin_bastilha_glacial', src:'./assets/castle-glacial.png?v=45' },
+  'bastilha-glacial': { key:'castle_skin_bastilha_glacial', src:'./assets/castle-glacial.png?v=46' },
   'santuario-elfico': { key:'castle_skin_santuario_elfico', src:'./assets/castle-elf.png' },
   'cidadela-solar': { key:'castle_skin_cidadela_solar', src:'./assets/castle-desert.png' },
   'bastiao-obsidiana': { key:'castle_skin_bastiao_obsidiana', src:'./assets/castle-obsidian.png' },
@@ -59,6 +65,13 @@ try {
   await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getCastleSkinRenderInfo && document.readyState==='complete', null, {timeout:20000});
   await page.locator('.nav-btn[data-tab="world"]').click();
   await page.waitForFunction(() => document.getElementById('tab-world')?.classList.contains('active'), null, {timeout:10000});
+  const worldOverflowAudit = await page.evaluate(() => {
+    const frame = document.getElementById('world-frame');
+    return { viewport: innerWidth, document: document.documentElement.scrollWidth, frame: frame?.getBoundingClientRect().width || 0, frameScroll: frame?.scrollWidth || 0 };
+  });
+  assert.equal(worldOverflowAudit.viewport, 390, 'Playwright deve validar viewport 390x844');
+  assert.equal(worldOverflowAudit.document, 390, 'aba Mundo não pode causar overflow horizontal em 390x844');
+  assert(worldOverflowAudit.frameScroll <= worldOverflowAudit.frame + 1, 'conteúdo do mapa Mundo não pode transbordar horizontalmente');
   // Aciona o mesmo ciclo de abertura usado pela UI, após confirmar a aba visível.
   await page.evaluate(() => window.TDS_WORLD_EXP.open());
   try {
@@ -95,14 +108,14 @@ try {
   assert.equal(report.render.equippedSkinId, 'bastilha-glacial', 'save deve manter slug canônico bastilha-glacial');
   assert.equal(report.render.spriteKey, 'castle_skin_bastilha_glacial', 'slug com hífen deve mapear à chave underscore registrada em sprites.files');
   assert.equal(report.render.spriteExists, true, 'a chave da skin equipada deve existir em sprites.files');
-  assert.equal(report.render.spriteSrc, './assets/castle-glacial.png?v=45', 'skin deve usar o mesmo PNG da vitrine com cache-busting atual');
+  assert.equal(report.render.spriteSrc, './assets/castle-glacial.png?v=46', 'skin deve usar o mesmo PNG da vitrine com cache-busting atual');
   assert.equal(report.render.spriteReady, true, 'PNG da Bastilha Glacial deve carregar sem 404');
   assert(report.render.naturalWidth > 0, 'PNG da Bastilha Glacial deve ter naturalWidth positivo');
   assert.equal(report.render.usesDefaultFallback, false, 'skin equipada não pode cair em castle_player');
   assert.equal(report.render.lastDraw?.spriteKey, 'castle_skin_bastilha_glacial', 'drawCastle deve desenhar efetivamente o PNG da Bastilha Glacial, nunca castle_player');
   assert.equal(new URL(report.render.lastDraw?.spriteSrc, origin).pathname, '/assets/castle-glacial.png', 'drawCastle deve desenhar o PNG glacial canônico (URL resolvida pelo browser)');
-  assert.equal(new URL(report.render.lastDraw?.spriteSrc, origin).search, '?v=45', 'Mundo deve solicitar a versão atual do PNG glacial, sem cache antigo');
-  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'), /trono-de-sangue-v45/,'service worker deve invalidar o cache anterior');
+  assert.equal(new URL(report.render.lastDraw?.spriteSrc, origin).search, '?v=46', 'Mundo deve solicitar a versão atual do PNG glacial, sem cache antigo');
+  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'), /trono-de-sangue-v46/,'service worker deve invalidar o cache anterior');
 
   for (const [skinId, expected] of Object.entries(EQUIPPABLE_CASTLE_SKINS)) {
     const actualSrc = report.sprites.files[expected.key];

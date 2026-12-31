@@ -24,8 +24,12 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Check game.js syntax
-        run: node --check game.js
+      - name: Check JavaScript syntax
+        run: |
+          node --check game.js
+          node --check world-expeditions.js
+          node --check castle-skins.js
+          node --check tests/world-castle-skin-playwright.mjs
       - name: Static quick-dock smoke checks
         run: node tests/citadel-quickdock-smoke.mjs
       - name: Chromium 390x844 mobile validation

@@ -1255,12 +1255,15 @@
     return parts.join(' ');
   }
   function addPendingLoot(res, amount) {
-    if (!RES_LABELS[res]) return;
+    if (!RES_LABELS[res]) return 0;
     const amt = safeInt(amount, 0, 0, MAX_PENDING);
-    if (amt > 0) {
-      state.pendingLoot[res] = Math.min(MAX_PENDING, safeInt(state.pendingLoot[res], 0, 0) + amt);
-      if (hudEl) syncHud(true);
-    }
+    if (amt <= 0) return 0;
+    const before = safeInt(state.pendingLoot[res], 0, 0, MAX_PENDING);
+    const after = Math.min(MAX_PENDING, before + amt);
+    const accepted = after - before;
+    state.pendingLoot[res] = after;
+    if (accepted > 0 && hudEl) syncHud(true);
+    return accepted;
   }
 
   function launchLootArcBurst(lootSnap) {
@@ -1931,7 +1934,7 @@
   }
 
   function finishGatherArrival(idx, m) {
-    addPendingLoot(m.res, m.yieldAmount);
+    const appliedYield = addPendingLoot(m.res, m.yieldAmount);
     state.stats.gathers = safeInt(state.stats.gathers, 0, 0) + 1;
     const spot = getSpotById(m.spotId);
     if (spot && spot.kind === 'resource') {
@@ -1960,16 +1963,16 @@
       type: 'gather', spotId: m.spotId, spotName: m.spotName || (spot ? spot.short : 'Recurso'), icon: m.icon || '🌾',
       won: true, troops: m.troops || { infantry: m.guards || 0, archers: 0, cavalry: 0 },
       heroes: m.heroes || [], heroNames: m.heroNames || [], comboLabel: m.comboLabel || '', bonusText: m.bonusText || '',
-      loot: { [m.res]: m.yieldAmount }, chests: rvBonus.chest || 0, xp: 18, wounded: 0, overflow: 0,
+      loot: { [m.res]: appliedYield }, chests: rvBonus.chest || 0, xp: 18, wounded: 0, overflow: 0,
       note: 'Coleta concluída no mapa.' + (noteExtras.length ? (' (' + noteExtras.join(' • ') + ')') : '')
     });
     state.marches.splice(idx, 1); cleanupMarchRuntime(m.id); saveState();
     const meta = RES_LABELS[m.res] || RES_LABELS.gold;
     SFX.coins();
     spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
-    spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.18);
+    spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(appliedYield), meta.color, 1.18);
     const rvTxt = (rvBonus.scales > 0 ? ' • 💠+1 Escama' : '') + (rvBonus.chest > 0 ? ' • 🎁+1 Baú' : '');
-    showToast('Saque entregue: ' + meta.icon + '+' + formatNum(m.yieldAmount) + rvTxt + '! Toque em Aplicar.', 'win');
+    showToast('Saque entregue: ' + meta.icon + '+' + formatNum(appliedYield) + rvTxt + '! Toque em Aplicar.', 'win');
     syncHud(true);
   }
 
@@ -2615,7 +2618,7 @@
       }
       if (m.type === 'gather' && now >= m.returnEndsAt) {
         dirty = true;
-        addPendingLoot(m.res, m.yieldAmount);
+        const appliedYield = addPendingLoot(m.res, m.yieldAmount);
         state.stats.gathers = safeInt(state.stats.gathers, 0, 0) + 1;
         if (spot && spot.kind === 'resource') {
           const left = Math.max(0, getSpotStock(spot) - safeInt(m.rawYield || m.yieldAmount, 0, 0));
@@ -2650,7 +2653,7 @@
         SFX.coins(); spawnCoinExplosion(CASTLE_POS.x, CASTLE_POS.y - 36, 14);
         spawnFloat(CASTLE_POS.x, getCastleFloatY(), meta.icon + ' +' + formatNum(m.yieldAmount), meta.color, 1.18);
         const rvTxt = (rvBonus.scales > 0 ? ' • 💠+1 Escama' : '') + (rvBonus.chest > 0 ? ' • 🎁+1 Baú' : '');
-        showToast('Retorno! ' + meta.icon + '+' + formatNum(m.yieldAmount) + rvTxt + ' pronto para Aplicar.', 'win');
+        showToast('Retornou! ' + meta.icon + '+' + formatNum(appliedYield) + rvTxt + ' pronto para Aplicar.', 'win');
         cleanupMarchRuntime(m.id); continue;
       }
       keepMarches.push(m);
@@ -3717,18 +3720,28 @@
         : (m.type === 'raid' || m.type === 'intercept'
           ? (info.phase === 'returning' ? 'rgba(74,222,128,0.74)' : 'rgba(251,191,36,0.82)')
           : (info.phase === 'returning' ? 'rgba(74,222,128,0.74)' : 'rgba(250,204,21,0.74)'));
-      c.beginPath(); c.moveTo(poly.pts[0].x, poly.pts[0].y);
       const maxDist = m.type === 'intercept' ? clamp(Number(m.interceptFrac) || 0.45, 0.15, 0.85) * poly.total : poly.total;
-      let acc = 0;
-      for (let j = 1; j < poly.pts.length; j++) {
-        const seg = Math.hypot(poly.pts[j].x - poly.pts[j - 1].x, poly.pts[j].y - poly.pts[j - 1].y);
-        if (acc + seg >= maxDist) {
-          const p = samplePolyline(poly, maxDist);
-          c.lineTo(p.x, p.y);
-          break;
+      c.beginPath();
+      if (info.phase === 'returning') {
+        const currentDist = clamp((1 - info.progress / 100) * maxDist, 0, maxDist);
+        const current = samplePolyline(poly, currentDist);
+        c.moveTo(current.x, current.y);
+        for (let j = poly.cum.length - 2; j >= 0; j--) {
+          if (poly.cum[j] < currentDist - 0.01) c.lineTo(poly.pts[j].x, poly.pts[j].y);
         }
-        c.lineTo(poly.pts[j].x, poly.pts[j].y);
-        acc += seg;
+      } else {
+        c.moveTo(poly.pts[0].x, poly.pts[0].y);
+        let acc = 0;
+        for (let j = 1; j < poly.pts.length; j++) {
+          const seg = Math.hypot(poly.pts[j].x - poly.pts[j - 1].x, poly.pts[j].y - poly.pts[j - 1].y);
+          if (acc + seg >= maxDist) {
+            const p = samplePolyline(poly, maxDist);
+            c.lineTo(p.x, p.y);
+            break;
+          }
+          c.lineTo(poly.pts[j].x, poly.pts[j].y);
+          acc += seg;
+        }
       }
       c.stroke(); c.restore();
     }
@@ -5818,6 +5831,11 @@
 
     if (lod === 'far') {
       drawStrategicFarLayer(ctx, now);
+      drawActiveTrails(ctx, now);
+      for (let i = 0; i < state.marches.length; i++) {
+        const m = state.marches[i], info = getMarchMotion(m, now);
+        if (info.phase !== 'ready' && !isGatheringInside(m, info)) drawSquad(ctx, m, info);
+      }
       if (dn.tint) {
         ctx.save();
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -5892,11 +5910,37 @@
       }
       const lblItems = labelQueue;
       labelQueue = null;
+      const placedLabels = [];
       for (let i = 0; i < lblItems.length; i++) {
         const it = lblItems[i];
-        if (it.kind === 'bar') drawBar(ctx, it.x, it.y, it.w, it.h, it.ratio, it.fill, it.trailRatio);
-        else if (it.kind === 'bossbar') drawBossHpBar(ctx, it.x, it.y, it.w, it.h, it.ratio, it.hasRally);
-        else drawLabelPill(ctx, it.x, it.y, it.text, it.border, it.bg, it.textColor, it.small, it.noClamp, it.opts);
+        if (it.kind === 'bar') {
+          drawBar(ctx, it.x, it.y, it.w, it.h, it.ratio, it.fill, it.trailRatio);
+        } else if (it.kind === 'bossbar') {
+          drawBossHpBar(ctx, it.x, it.y, it.w, it.h, it.ratio, it.hasRally);
+        } else {
+          let labelY = it.y;
+          if (lod !== 'close' && !it.noClamp) {
+            const rawZoom = cam.zoom || 0.5;
+            const inv = rawZoom < 0.25
+              ? clamp(0.88 / Math.max(0.032, rawZoom), 1, 28)
+              : clamp(0.84 / Math.max(0.16, rawZoom), 0.95, 4.6);
+            ctx.save();
+            ctx.font = '700 ' + (it.small ? 11.5 : 12.5) + 'px "Inter", system-ui, sans-serif';
+            const halfW = (ctx.measureText(it.text).width + 16) * inv * 0.5;
+            ctx.restore();
+            const halfH = (it.small ? 21 : 23) * inv * 0.5;
+            for (let attempt = 0; attempt < 5; attempt++) {
+              const collision = placedLabels.some((p) =>
+                Math.abs(it.x - p.x) < halfW + p.halfW + 7 / Math.max(0.16, rawZoom) &&
+                Math.abs(labelY - p.y) < halfH + p.halfH + 4 / Math.max(0.16, rawZoom)
+              );
+              if (!collision) break;
+              labelY -= (halfH * 2 + 7 / Math.max(0.16, rawZoom));
+            }
+            placedLabels.push({ x: it.x, y: labelY, halfW, halfH });
+          }
+          drawLabelPill(ctx, it.x, labelY, it.text, it.border, it.bg, it.textColor, it.small, it.noClamp, it.opts);
+        }
       }
     } finally {
       labelQueue = null;
@@ -6517,7 +6561,7 @@
     const ux = dx / len;
     const uy = dy / len;
     const minX = 64;
-    const maxX = Math.max(minX + 10, viewW - 64);
+    const maxX = Math.max(minX + 10, viewW - 148);
     const invOn = !!(state && state.invasion);
     const minY = invOn ? 88 : 66;
     const maxY = Math.max(minY + 10, viewH - 38);

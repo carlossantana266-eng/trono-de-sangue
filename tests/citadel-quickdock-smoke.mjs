@@ -78,7 +78,7 @@ assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 
 assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
-assert.match(sw, /trono-de-sangue-v39/);
+assert.match(sw, /trono-de-sangue-v40/);
 assert.ok(sw.includes("'./castle-skins.js'"));
 assert.ok(sw.includes("'./citadel-quick-dock.js'"));
 assert.ok(sw.includes("'./citadel-3d.js'"));

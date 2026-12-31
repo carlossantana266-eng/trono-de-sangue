@@ -35,16 +35,32 @@ try {
     }));
   });
   const page = await context.newPage();
-  const failed = [];
-  page.on('requestfailed', req => { if (new URL(req.url()).origin===origin) failed.push(req.url()); });
-  page.on('response', res => { if (new URL(res.url()).origin===origin && res.status()>=400) failed.push(res.status()+' '+res.url()); });
+  const failed = [], imageResponses = [], consoleErrors = [], pageErrors = [];
+  page.on('requestfailed', req => { if (new URL(req.url()).origin===origin) failed.push({url:req.url(),failure:req.failure()?.errorText||'requestfailed'}); });
+  page.on('response', res => { if (new URL(res.url()).origin===origin) { if (res.status()>=400) failed.push({url:res.url(),status:res.status()}); if (/castle-glacial\\.png/.test(res.url())) imageResponses.push({url:res.url(),status:res.status()}); } });
+  page.on('console', msg => { if (msg.type()==='error') consoleErrors.push(msg.text()); });
+  page.on('pageerror', err => pageErrors.push(err.stack||err.message));
   await page.goto(origin+'/', {waitUntil:'domcontentloaded', timeout:20000});
+  await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getCastleSkinRenderInfo && document.readyState==='complete', null, {timeout:20000});
   await page.locator('.nav-btn[data-tab="world"]').click();
-  await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getCastleSkinRenderInfo, null, {timeout:20000});
-  await page.waitForFunction(() => {
-    const d = window.TDS_WORLD_EXP.getCastleSkinRenderInfo();
-    return d.spriteReady || d.spriteFailed;
-  }, null, {timeout:15000});
+  await page.waitForFunction(() => document.getElementById('tab-world')?.classList.contains('active'), null, {timeout:10000});
+  // Aciona o mesmo ciclo de abertura usado pela UI, após confirmar a aba visível.
+  await page.evaluate(() => window.TDS_WORLD_EXP.open());
+  try {
+    await page.waitForFunction(() => {
+      const d = window.TDS_WORLD_EXP.getCastleSkinRenderInfo();
+      return d.spriteReady || d.spriteFailed;
+    }, null, {timeout:15000});
+  } catch (error) {
+    const diagnostics = await page.evaluate(() => ({
+      skin: window.TDS_WORLD_EXP?.getCastleSkinRenderInfo?.(),
+      sprites: window.TDS_WORLD_EXP?.getWorldSpritesInfo?.(),
+      tabClass: document.getElementById('tab-world')?.className,
+      navActive: document.querySelector('.nav-btn[data-tab="world"]')?.className,
+      save: (()=>{try{return JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}')}catch(e){return String(e)}})()
+    }));
+    throw new Error('Skin sprite wait failed: '+error.message+'\\nDIAGNOSTICS='+JSON.stringify({diagnostics,imageResponses,failed,consoleErrors,pageErrors}));
+  }
   const report = await page.evaluate(() => ({
     render: window.TDS_WORLD_EXP.getCastleSkinRenderInfo(),
     sprites: window.TDS_WORLD_EXP.getWorldSpritesInfo(),
@@ -68,6 +84,9 @@ try {
   assert.equal(guardsAfter.length, 2);
   assert(guardsAfter.every((x, i) => Math.abs(x - guardsBefore[i]) > 0.1), 'os dois guardas devem continuar a patrulhar mesmo com reduced-motion ativo');
   assert.deepEqual(failed, [], 'não deve haver falha HTTP/rede para assets locais');
+  assert.deepEqual(imageResponses.map(x=>x.status), [200], 'PNG castle-glacial deve responder HTTP 200');
+  assert.deepEqual(consoleErrors, [], 'não deve haver erros de consola');
+  assert.deepEqual(pageErrors, [], 'não deve haver exceções de runtime');
   console.log('WORLD_CASTLE_SKIN_PLAYWRIGHT_OK '+JSON.stringify(report));
 } finally {
   if (browser) await browser.close();

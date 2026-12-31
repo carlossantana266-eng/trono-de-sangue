@@ -1669,7 +1669,7 @@
         if (Math.abs(dx) <= step + 0.001) {
           gr.mesh.position.x = gr.targetX;
           gr.targetX = Math.abs(gr.targetX - gr.x0) < 0.001 ? gr.x1 : gr.x0;
-          gr.pause = 6 + Math.random() * 4;
+          gr.pause = 0.8 + Math.random() * 1.2;
         } else {
           gr.mesh.position.x += Math.sign(dx) * step;
         }

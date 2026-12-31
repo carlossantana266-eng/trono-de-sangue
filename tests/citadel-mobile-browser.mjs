@@ -23,6 +23,7 @@ const server = http.createServer((req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const origin = 'http://127.0.0.1:' + server.address().port;
 let browser;
+let page;
 try {
   browser = await chromium.launch({ headless:true, args:['--no-sandbox','--disable-dev-shm-usage','--use-gl=swiftshader'] });
   const context = await browser.newContext({ viewport:{width:390,height:844}, screen:{width:390,height:844}, deviceScaleFactor:1, isMobile:true, hasTouch:true, reducedMotion:'no-preference' });
@@ -30,7 +31,7 @@ try {
   await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, route => route.fulfill({status:200, contentType:'text/css', body:''}));
   await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
   await context.route(/https:\/\/trono-de-sangue\.onrender\.com\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'{"ok":true}', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
-  const page = await context.newPage();
+  page = await context.newPage();
   await page.addInitScript(() => { window.__TDS_CLICKED_BUILDINGS__ = []; window.__TDS_CLICKED_BARRACKS__ = []; document.addEventListener('click', e => { const pin=e.target.closest && e.target.closest('.map-pin[data-building]'); if(pin) window.__TDS_CLICKED_BUILDINGS__.push(pin.dataset.building); const barracks=e.target.closest && e.target.closest('[data-cs-open="b:infantry"]'); if(barracks) window.__TDS_CLICKED_BARRACKS__.push('infantry'); }, true); });
   const cdp = await context.newCDPSession(page);
   await cdp.send('Debugger.enable');
@@ -163,6 +164,46 @@ try {
   log.push('DOCK_BADGE_SCROLL_STABILITY: '+JSON.stringify({before:badgeBefore,states:scrollStates,after:await page.locator('#ts-cqd-badge').textContent()}));
 
   // Every off-screen shortcut is scrolled into the clipped viewport, checked, and really clicked.
+  await page.evaluate(() => {
+    window.__TDS_DOCK_TRACE__ = [];
+    const pushTrace = (entry) => {
+      if (window.__TDS_DOCK_TRACE__.length < 60) window.__TDS_DOCK_TRACE__.push(entry);
+    };
+    const dock = document.getElementById('ts-citadel-quickdock');
+    const toggle = document.getElementById('ts-cqd-toggle');
+    document.addEventListener('pointerdown', (e) => {
+      const el = e.target && e.target.nodeType === 1 ? e.target : null;
+      pushTrace({
+        kind: 'pointerdown',
+        t: Math.round(performance.now()),
+        scrollY: Math.round(window.scrollY),
+        x: Math.round(e.clientX),
+        y: Math.round(e.clientY),
+        insideDock: !!(dock && el && dock.contains(el)),
+        tag: el ? el.tagName : null,
+        id: el ? el.id : null,
+        cls: el ? String(el.className || '').slice(0, 60) : null
+      });
+    }, true);
+    const mo = new MutationObserver((list) => {
+      for (const m of list) {
+        pushTrace({
+          kind: 'mutation',
+          t: Math.round(performance.now()),
+          scrollY: Math.round(window.scrollY),
+          target: m.target.id || m.target.tagName,
+          attr: m.attributeName,
+          oldVal: m.oldValue,
+          newVal: m.target.getAttribute(m.attributeName),
+          bodyActive: document.body.classList.contains('ts-citadel-quickdock-active')
+        });
+      }
+    });
+    if (dock) mo.observe(dock, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+    if (toggle) mo.observe(toggle, { attributes: true, attributeFilter: ['aria-expanded'], attributeOldValue: true });
+    mo.observe(document.body, { attributes: true, attributeFilter: ['class'], attributeOldValue: true });
+  });
+
   const shortcutClicks=[];
   for (const id of ['ts-cqd-collect','ts-cqd-queue','ts-cqd-speed','ts-cqd-recruit']) {
     const button=page.locator('#'+id);
@@ -184,8 +225,22 @@ try {
     await button.click();
     shortcutClicks.push(id);
     await page.waitForTimeout(100);
+    const scrollStability = await page.evaluate(async () => {
+      const started = performance.now();
+      let previous = window.scrollY;
+      while (performance.now() - started < 800) {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        await new Promise(resolve => setTimeout(resolve, 150));
+        const current = window.scrollY;
+        if (current === previous) return { stable: true, scrollY: Math.round(current), elapsedMs: Math.round(performance.now() - started) };
+        previous = current;
+      }
+      return { stable: false, scrollY: Math.round(window.scrollY), elapsedMs: Math.round(performance.now() - started) };
+    });
+    log.push('DOCK_SCROLL_STABILITY: ' + JSON.stringify({id, ...scrollStability}));
     if(id==='ts-cqd-recruit') { await page.keyboard.press('Escape'); await page.waitForTimeout(100); }
   }
+  log.push('DOCK_TRACE: ' + JSON.stringify(await page.evaluate(() => window.__TDS_DOCK_TRACE__ || [])));
   log.push('REAL_SHORTCUT_CLICKS: '+JSON.stringify(shortcutClicks));
   assert.deepEqual(shortcutClicks,['ts-cqd-collect','ts-cqd-queue','ts-cqd-speed','ts-cqd-recruit']);
 
@@ -347,6 +402,10 @@ try {
   assert.equal(log.filter(s=>s.startsWith('CONSOLE_ERROR:')||s.startsWith('PAGE_ERROR:')||s.startsWith('HTTP_')||s.startsWith('REQUEST_FAILED:')).length,0,'browser console/page/network errors must be zero');
   log.push('RESULT: PASS — mobile 390x844 startup, save hydration, HUD bars, quick dock interaction, other-tab behavior, service worker reload, zero console/network errors.');
 } catch (err) {
+  if (page) {
+    try { log.push('DOCK_TRACE: ' + JSON.stringify(await page.evaluate(() => window.__TDS_DOCK_TRACE__ || []))); }
+    catch (traceErr) { log.push('DOCK_TRACE_UNAVAILABLE: ' + traceErr.message); }
+  }
   log.push('RESULT: FAIL — '+(err.stack||err.message));
   throw err;
 } finally {

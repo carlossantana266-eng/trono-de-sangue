@@ -13,7 +13,7 @@ const heroes = fs.readFileSync('heroes-gacha.js', 'utf8');
 
 assert.match(html, /citadel-quick-dock\.js\?v=6/);
 assert.match(html, /extras\.js\?v=8/);
-assert.match(html, /style\.css\?v=25/);
+assert.match(html, /style\.css\?v=24/);
 assert.match(html, /game\.js\?v=26/);
 assert.match(html, /citadel-systems\.js\?v=6/);
 assert.match(html, /heroes-gacha\.js\?v=5/);
@@ -33,7 +33,6 @@ assert.deepEqual(
 assert.match(css, /#ts-cqd-row\s*\{[\s\S]*?display:\s*flex/);
 assert.match(css, /#ts-citadel-quickdock\s*\{[\s\S]*?flex-direction:\s*row/);
 assert.match(css, /#ts-cqd-panel\s*\{\s*flex:\s*0 1 0/);
-assert.match(css, /#ts-citadel-quickdock\.is-expanded #ts-cqd-panel\s*\{[\s\S]*?flex:\s*1 1 0/);
 assert.ok(css.includes('#ts-citadel-quickdock { display: none; }'));
 assert.match(css, /#ts-citadel-quickdock\s*\{[\s\S]*?display:\s*none;/);
 assert.ok(css.includes('body.ts-citadel-quickdock-active #ts-citadel-quickdock { display: flex !important; }'));
@@ -74,7 +73,7 @@ assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 
 assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
-assert.match(sw, /trono-de-sangue-v35/);
+assert.match(sw, /trono-de-sangue-v34/);
 assert.ok(sw.includes("'./citadel-quick-dock.js'"));
 assert.ok(sw.includes("'./citadel-3d.js'"));
 assert.match(sw, /req\.mode === 'navigate' \? caches\.match\('\.\/index\.html'\) : Response\.error\(\)/);

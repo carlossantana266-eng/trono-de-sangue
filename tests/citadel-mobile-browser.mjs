@@ -108,13 +108,6 @@ try {
   assert(values.dockBottom<=values.navTop,'quick dock arrow must sit above bottom navigation');
   assert(values.navVisible,'bottom navigation should remain visible');
 
-  await page.locator('#ts-cqd-toggle').click();
-  await page.waitForTimeout(300);
-  const dockLayout = await page.evaluate(() => {
-    const panel=document.querySelector('#ts-cqd-panel'), row=document.querySelector('#ts-cqd-row');
-    return {expanded:document.querySelector('#ts-cqd-toggle')?.getAttribute('aria-expanded'),panelVisible:panel && getComputedStyle(panel).opacity==='1',direction:row && getComputedStyle(row).flexDirection,overflowX:row && getComputedStyle(row).overflowX,actions:[...row.querySelectorAll('button')].map(b=>b.id||b.textContent.trim())};
-  });
-  log.push('DOCK_EXPANDED: '+JSON.stringify(dockLayout));
   const geometry = async () => page.evaluate(() => {
     const box=e=>{const b=e.getBoundingClientRect();return {left:b.left,right:b.right,top:b.top,bottom:b.bottom}};
     const intersects=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
@@ -137,8 +130,16 @@ try {
   log.push('DOCK_GEOMETRY_COLLAPSED: '+JSON.stringify(collapsedGeometry));
   for (const key of ['dockQueue','dockReady','dockNav','toggleQueue','toggleReady','toggleNav']) assert.equal(collapsedGeometry[key],false,'collapsed dock/toggle must not overlap queue, Pronto or bottom navigation: '+key);
 
+  const dockExpandedBeforeToggle=await page.locator('#ts-cqd-toggle').getAttribute('aria-expanded');
+  log.push('DOCK_INITIAL_ARIA_EXPANDED: '+JSON.stringify(dockExpandedBeforeToggle));
+  assert.equal(dockExpandedBeforeToggle,'false','quick dock must be collapsed immediately before its single expansion click');
   await page.locator('#ts-cqd-toggle').click();
   await page.waitForTimeout(300);
+  const dockLayout = await page.evaluate(() => {
+    const panel=document.querySelector('#ts-cqd-panel'), row=document.querySelector('#ts-cqd-row');
+    return {expanded:document.querySelector('#ts-cqd-toggle')?.getAttribute('aria-expanded'),panelVisible:panel && getComputedStyle(panel).opacity==='1',direction:row && getComputedStyle(row).flexDirection,overflowX:row && getComputedStyle(row).overflowX,actions:[...row.querySelectorAll('button')].map(b=>b.id||b.textContent.trim())};
+  });
+  log.push('DOCK_EXPANDED: '+JSON.stringify(dockLayout));
   const expandedGeometry=await geometry();
   log.push('DOCK_GEOMETRY_EXPANDED: '+JSON.stringify(expandedGeometry));
   for (const key of ['dockQueue','dockReady','dockNav','toggleQueue','toggleReady','toggleNav','clipQueue','clipReady','clipNav','clipToggle']) assert.equal(expandedGeometry[key],false,'expanded dock/toggle/visible scroll clip must not overlap queue, Pronto or bottom navigation: '+key);
@@ -303,7 +304,16 @@ try {
     const button=document.querySelector('[data-cs-anchor="hospital"] button');
     const rect=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};};
     const overlaps=(a,b)=>!!(a&&b&&a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top);
-    const h=rect(button), mineBubble=[...document.querySelectorAll('#floating-layer .float-pill')].find(el=>el.textContent.includes('+69'));
+    const h=rect(button), minePin=document.querySelector('#citadel-map .map-pin[data-building="mina"]');
+    const minePinRect=minePin?.getBoundingClientRect();
+    const mineBubble=[...document.querySelectorAll('#floating-layer .float-pill')]
+      .filter(el=>el.textContent.includes('+69'))
+      .sort((a,b)=>{
+        const center=el=>{const r=el.getBoundingClientRect();return {x:(r.left+r.right)/2,y:(r.top+r.bottom)/2};};
+        const target=minePinRect?{x:(minePinRect.left+minePinRect.right)/2,y:(minePinRect.top+minePinRect.bottom)/2}:{x:0,y:0};
+        const distance=p=>Math.hypot(p.x-target.x,p.y-target.y);
+        return distance(center(a))-distance(center(b));
+      })[0];
     const anchor=document.querySelector('[data-cs-anchor="hospital"]');
     return {anchor:{left:anchor.style.left,top:anchor.style.top},button:h,insideMap:!!(h&&h.left>=map.left+4&&h.right<=map.right-6&&h.top>=map.top&&h.bottom<=map.bottom),rightClearance:h?map.right-h.right:null,bubbleFound:!!mineBubble,overlaps:{mine:overlaps(h,rect(document.querySelector('#citadel-map .map-pin[data-building="mina"]'))),minePlus69:overlaps(h,rect(mineBubble)),quarry:overlaps(h,rect(document.querySelector('#citadel-map .map-pin[data-building="pedreira"]'))),science:overlaps(h,rect(document.querySelector('#ts-cs-layer [data-cs-anchor="science"] button')))}};
   });
@@ -315,7 +325,7 @@ try {
   await page.locator('#ts-cs-hosp-btn').click();
   await page.waitForTimeout(80);
   const hospitalModal = await page.locator('#ts-cs-overlay').evaluate(el=>getComputedStyle(el).display==='flex');
-  log.push('HOSPITAL_PIN: '+JSON.stringify({anchor:hospitalAnchor,opened:hospitalModal}));
+  log.push('HOSPITAL_PIN: '+JSON.stringify({anchor:hospitalGeometry.anchor,opened:hospitalModal}));
   assert.equal(hospitalModal,true,'Hospital marker should open its real Hospital modal');
   await page.keyboard.press('Escape');
   await page.waitForTimeout(80);

@@ -4,7 +4,7 @@
   const SAVE_KEY = 'trono_de_sangue_v2';
   const SKINS = {
     'fortaleza-real': { name: 'Fortaleza Real', src: 'assets/castle-classic.png' },
-    'bastilha-glacial': { name: 'Bastilha Glacial', src: 'assets/castle-glacial.png' },
+    'bastilha-glacial': { name: 'Bastilha Glacial', src: 'assets/castle-glacial.png?v=43' },
     'santuario-elfico': { name: 'Santuário Élfico', src: 'assets/castle-elf.png' },
     'cidadela-solar': { name: 'Cidadela Solar', src: 'assets/castle-desert.png' },
     'bastiao-obsidiana': { name: 'Bastião Obsidiana', src: 'assets/castle-obsidian.png' },
@@ -91,7 +91,7 @@
 
   const SHOWCASE=[
     {id:'fortaleza-real',name:'Fortaleza Real',bonus:'+5% Produção global',cost:0,src:'assets/castle-classic.png'},
-    {id:'bastilha-glacial',name:'Bastilha Glacial',bonus:'+12% DEF • +6% Cura',cost:110,src:'assets/castle-glacial.png'},
+    {id:'bastilha-glacial',name:'Bastilha Glacial',bonus:'+12% DEF • +6% Cura',cost:110,src:'assets/castle-glacial.png?v=43'},
     {id:'santuario-elfico',name:'Santuário Élfico',bonus:'+18% Produção • +12% Coleta',cost:140,src:'assets/castle-elf.png'},
     {id:'cidadela-solar',name:'Cidadela Solar',bonus:'+20% Ouro • +15% Marcha',cost:180,src:'assets/castle-desert.png'},
     {id:'bastiao-obsidiana',name:'Bastião Obsidiana',bonus:'+18% ATQ • +25% Dano Boss',cost:220,src:'assets/castle-obsidian.png'},

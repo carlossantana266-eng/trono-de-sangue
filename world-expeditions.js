@@ -44,7 +44,7 @@
     castle_player:  'castelo-jogador.png',
     // Skins usam caminhos canônicos desde a raiz; evitar ../ em URLs de assets/cache.
     castle_skin_fortaleza_real: './assets/castle-classic.png',
-    castle_skin_bastilha_glacial: './assets/castle-glacial.png?v=45',
+    castle_skin_bastilha_glacial: './assets/castle-glacial.png?v=46',
     castle_skin_santuario_elfico: './assets/castle-elf.png',
     castle_skin_cidadela_solar: './assets/castle-desert.png',
     castle_skin_bastiao_obsidiana: './assets/castle-obsidian.png',

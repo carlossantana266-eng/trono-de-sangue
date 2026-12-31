@@ -131,7 +131,7 @@ try {
   assert.equal(report.render.lastDraw?.spriteKey, 'castle_skin_bastilha_glacial', 'drawCastle deve desenhar efetivamente o PNG da Bastilha Glacial, nunca castle_player');
   assert.equal(new URL(report.render.lastDraw?.spriteSrc, origin).pathname, '/assets/castle-glacial.png', 'drawCastle deve desenhar o PNG glacial canônico (URL resolvida pelo browser)');
   assert.equal(new URL(report.render.lastDraw?.spriteSrc, origin).search, '?v=47', 'Mundo deve solicitar a versão atual do PNG glacial, sem cache antigo');
-  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'), /trono-de-sangue-v46/,'service worker deve invalidar o cache anterior');
+  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'), /trono-de-sangue-v47/,'service worker deve invalidar o cache anterior');
 
   for (const [skinId, expected] of Object.entries(EQUIPPABLE_CASTLE_SKINS)) {
     const actualSrc = report.sprites.files[expected.key];

@@ -70,7 +70,8 @@ assert.ok(guards.includes('waypoints:'));
 assert.match(guards, /isDecorativeGuard = true/);
 assert.match(guards, /if \(decorativeGuard\) continue/);
 assert.match(guards, /targetX: x1/);
-assert.match(guards, /gr\.pause = 0\.55 \+ Math\.random\(\) \* 1\.2/);
+assert.match(guards, /speed: 0\.14 \+ Math\.random\(\) \* 0\.04/);
+assert.match(guards, /gr\.pause = 6 \+ Math\.random\(\) \* 4/);
 assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 

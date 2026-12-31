@@ -56,8 +56,8 @@
   function applyAlpha(report) {
     if (!layer || !report || report.skipped) return;
     layer.dataset.alpha = report.opaque ? 'opaque' : 'transparent';
-    // Não aplicar máscara elíptica a PNG opaco: ela corta torres, flancos e a base frontal.
-    layer.classList.remove('is-opaque-alt');
+    // Os PNGs são RGB opacos; a máscara é necessária, mas deve preservar torres e base.
+    layer.classList.toggle('is-opaque-alt', report.opaque && layer.dataset.skinId !== 'fortaleza-real');
   }
 
   function createAmbience() {

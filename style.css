@@ -208,6 +208,12 @@ body {
   filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.42));
 }
 
+.citadel-castle-skin-layer.is-opaque-alt .citadel-castle-skin {
+  /* Máscara ampliada: preserva torres laterais e a base frontal das artes opacas. */
+  -webkit-mask-image: radial-gradient(ellipse 62% 65% at 50% 52%, #000 72%, rgba(0,0,0,.96) 85%, transparent 100%);
+  mask-image: radial-gradient(ellipse 62% 65% at 50% 52%, #000 72%, rgba(0,0,0,.96) 85%, transparent 100%);
+}
+
 .citadel-skin-ambience {
   position: absolute;
   z-index: 7;

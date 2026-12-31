@@ -177,10 +177,10 @@ body {
   --castle-aura: #f6d77a;
   position: absolute;
   z-index: 8;
-  top: 5%;
+  top: 8%;
   left: 50%;
-  width: min(40%, 160px);
-  height: 28%;
+  width: min(32%, 128px);
+  height: 25%;
   transform: translateX(-50%);
   pointer-events: none;
   user-select: none;
@@ -209,8 +209,9 @@ body {
 }
 
 .citadel-castle-skin-layer.is-opaque-alt .citadel-castle-skin {
-  -webkit-mask-image: radial-gradient(ellipse 49% 48% at 50% 52%, #000 59%, rgba(0,0,0,.94) 72%, transparent 100%);
-  mask-image: radial-gradient(ellipse 49% 48% at 50% 52%, #000 59%, rgba(0,0,0,.94) 72%, transparent 100%);
+  /* Máscara ampliada: preserva torres laterais e a base frontal das artes opacas. */
+  -webkit-mask-image: radial-gradient(ellipse 62% 65% at 50% 52%, #000 72%, rgba(0,0,0,.96) 85%, transparent 100%);
+  mask-image: radial-gradient(ellipse 62% 65% at 50% 52%, #000 72%, rgba(0,0,0,.96) 85%, transparent 100%);
 }
 
 .citadel-skin-ambience {

@@ -42,6 +42,12 @@
   const WORLD_SPRITE_BASE = './assets/world/';
   const WORLD_SPRITE_FILES = {
     castle_player:  'castelo-jogador.png',
+    castle_skin_fortaleza_real: '../castle-classic.png',
+    castle_skin_bastilha_glacial: '../castle-glacial.png',
+    castle_skin_santuario_elfico: '../castle-elf.png',
+    castle_skin_cidadela_solar: '../castle-desert.png',
+    castle_skin_bastiao_obsidiana: '../castle-obsidian.png',
+    castle_skin_palacio_celestial: '../castle-celestial.png',
     bot_ally:       'castelo-aliado.png',
     bot_rival:      'castelo-rival.png',
     camp:           'acampamento.png',
@@ -3770,6 +3776,24 @@
     return (rec && rec.ready && rec.img) ? rec.img : null;
   }
 
+  function getEquippedCastleSkinId() {
+    try {
+      const save = JSON.parse(localStorage.getItem('trono_de_sangue_v2') || '{}');
+      const id = String(save.equippedCastle || 'fortaleza-real');
+      return ['fortaleza-real', 'bastilha-glacial', 'santuario-elfico', 'cidadela-solar', 'bastiao-obsidiana', 'palacio-celestial'].includes(id) ? id : 'fortaleza-real';
+    } catch (_) {
+      return 'fortaleza-real';
+    }
+  }
+
+  // Atualiza o mapa no mesmo frame após equipar na cidade; storage cobre outras WebViews/abas.
+  window.addEventListener('tds-castle-skin-changed', () => {
+    if (isWorldTabActive()) renderCanvas();
+  });
+  window.addEventListener('storage', (event) => {
+    if (event && event.key === 'trono_de_sangue_v2' && isWorldTabActive()) renderCanvas();
+  });
+
   function drawSpriteFitted(c, img, cx, cy, targetW, opts) {
     if (!img || img.complete === false || !((img.naturalWidth || img.width || 0) > 0) || !((img.naturalHeight || img.height || 0) > 0)) return null;
     const iw = img.naturalWidth || img.width || targetW;
@@ -4131,9 +4155,8 @@
 
   function drawCastle(c, lod) {
     const x = CASTLE_POS.x, y = CASTLE_POS.y, pending = totalPendingLoot();
-    const worldSp = getWorldSprite('castle_player');
-    // As chaves de castle-skins.js não correspondem a WORLD_SPRITE_FILES; manter o sprite do mapa.
-    const sp = worldSp;
+    const equippedSkinId = getEquippedCastleSkinId();
+    const sp = getWorldSprite('castle_skin_' + equippedSkinId) || getWorldSprite('castle_player');
     const activeLod = lod || getZoomLod();
     const idn = WD ? WD.getPlayerIdentity() : { name: 'Cavaleiro', label: 'Cavaleiro', fortLv: 1, power: 0, avatarSrc: 'assets/heroes/alaric.png' };
     refreshPlayerAvatarImg(idn.avatarSrc);

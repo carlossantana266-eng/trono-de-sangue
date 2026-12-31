@@ -969,9 +969,14 @@
       addMesh(soldier, new THREE.CylinderGeometry(0.025, 0.025, 1.05, 4), mat(0x6b4423), -0.2, 0.62, 0.08);
       addMesh(soldier, new THREE.ConeGeometry(0.06, 0.2, 4), mat(0xe2e8f0, { metalness: 0.75, roughness: 0.25 }), -0.2, 1.18, 0.08);
       g.add(soldier);
+      // Limites locais do pátio do Quartel: nunca alcançar a muralha ou os corredores laterais.
+      x0 = clamp(x0, -1.05, 1.35);
+      x1 = clamp(x1, -1.05, 1.35);
+      zPos = clamp(zPos, 0.85, 1.6);
+      soldier.position.set(x0, 0.06, zPos);
       const direction = x1 >= x0 ? 1 : -1;
       soldier.scale.x = direction * 0.84;
-      animated.guards.push({ mesh: soldier, x0, x1, z: zPos, phase, speed: 0.14 + Math.random() * 0.04, targetX: x1, direction, baseScale: 0.84, pause: 6 + Math.random() * 4 });
+      animated.guards.push({ mesh: soldier, x0, x1, z: zPos, phase, speed: 0.34 + Math.random() * 0.08, targetX: x1, direction, baseScale: 0.84, pause: 0.8 + Math.random() * 1.2 });
     };
     makeGuard(-0.95, 1.25, 1.45, 0.0);
     makeGuard(1.15, -0.75, 1.05, 2.4);
@@ -1664,13 +1669,15 @@
         if (Math.abs(dx) <= step + 0.001) {
           gr.mesh.position.x = gr.targetX;
           gr.targetX = Math.abs(gr.targetX - gr.x0) < 0.001 ? gr.x1 : gr.x0;
-          gr.pause = 6 + Math.random() * 4;
+          gr.pause = 0.8 + Math.random() * 1.2;
         } else {
           gr.mesh.position.x += Math.sign(dx) * step;
         }
       }
+      // Mesmo durante a pausa, a oscilação sutil mantém o guarda visualmente vivo.
+      gr.mesh.position.x = clamp(gr.mesh.position.x, Math.min(gr.x0, gr.x1), Math.max(gr.x0, gr.x1));
       gr.mesh.position.z = gr.z;
-      gr.mesh.position.y = 0.06;
+      gr.mesh.position.y = 0.06 + Math.abs(Math.sin(simTime * 7.2 + gr.phase)) * (gr.pause > 0 ? 0.018 : 0.045);
       gr.mesh.scale.y = gr.baseScale * (1 + Math.sin(simTime * 1.15 + gr.phase) * 0.006);
       gr.mesh.scale.z = gr.baseScale;
       gr.mesh.rotation.y = 0;

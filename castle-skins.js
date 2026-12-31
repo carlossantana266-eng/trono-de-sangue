@@ -56,6 +56,7 @@
   function applyAlpha(report) {
     if (!layer || !report || report.skipped) return;
     layer.dataset.alpha = report.opaque ? 'opaque' : 'transparent';
+    // Os PNGs são RGB opacos; a máscara é necessária, mas deve preservar torres e base.
     layer.classList.toggle('is-opaque-alt', report.opaque && layer.dataset.skinId !== 'fortaleza-real');
   }
 
@@ -100,7 +101,8 @@
     layer.dataset.skinId = id;
     layer.setAttribute('aria-label', skin.name + ' equipada na Cidadela');
     layer.classList.toggle('is-fortaleza-real', id === 'fortaleza-real');
-    image.src = skin.src + '?v=2';
+    layer.classList.remove('is-opaque-alt');
+    image.src = skin.src + '?v=3';
     image.alt = skin.name;
     image.dataset.skinId = id;
     image.setAttribute('aria-label', skin.name + ' equipada na Cidadela');

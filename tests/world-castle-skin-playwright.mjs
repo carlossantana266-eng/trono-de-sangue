@@ -127,7 +127,7 @@ try {
   assert.equal(await page.locator('#skin-stage-fx, .skin-stage-fx').count(),1,'palco deve conter overlay de FX');
   await page.locator('.nav-btn[data-tab="citadel"]').click();
   assert.equal(await page.locator('#citadel-castle-skin-layer').count(),0,'Cidadela deve manter o cenário-base limpo, sem adesivo flutuante de skin');
-  assert.match(fs.readFileSync(path.join(root,'index.html'),'utf8'),/assets\\/cidadela-bg\\.webp/,'o cenário-base da Cidadela deve permanecer ativo');
+  assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes('assets/cidadela-bg.webp'),'o cenário-base da Cidadela deve permanecer ativo');
   await page.emulateMedia({ reducedMotion:'reduce' });
   await page.locator('.nav-btn[data-tab="citadel"]').click();
   await page.waitForFunction(() => typeof window.TDS_CITADEL_PATROL_DEBUG === 'function');

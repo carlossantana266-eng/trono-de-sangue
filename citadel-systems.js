@@ -44,7 +44,7 @@
     infantry: { left: 28, top: 52.8 }, // rótulo fixo centrado sobre o Quartel nativo (51%), placa cresce p/ cima
     archers:  { left: 29, top: 15.8 }, // jardim murado livre no topo esquerdo (bem acima de Fazenda e Fortaleza)
     cavalry:  { left: 71, top: 15.8 }, // colina livre no topo direito (bem acima de Pedreira e Fortaleza)
-    hospital: { left: 88, top: 54.4 }, // telhado vermelho à direita, acima da produção da Mina
+    hospital: { left: 86, top: 44.5 }, // casinha de telhado vermelho, na linha de Ciência e acima da Academia
     science:  { left: 72, top: 44.2 }  // alinhado de forma limpa sobre o pino Academia (72%, 49%)
   };
 
@@ -823,10 +823,10 @@
       .ts-cs-pin.archers  { border-color: #4ade80; color: #dcfce7; }
       .ts-cs-pin.cavalry  { border-color: #fde047; color: #fef9c3; }
       .ts-cs-pin.hospital { border-color: #f87171; color: #fee2e2; }
-      .ts-cs-pin.hospital:not(.ready) { gap: 1px; padding: 0 3px; border-width: 1px; font-size: 7px; line-height: 1; }
+      .ts-cs-pin.hospital:not(.ready) { gap: 0; padding: 0 1px; border-width: 1px; font-size: 5.5px; line-height: 1; letter-spacing: -0.15px; }
       .ts-cs-pin.hospital:not(.ready)::after { display: none; }
-      .ts-cs-pin.hospital:not(.ready) svg { width: 8px; height: 8px; }
-      .ts-cs-pin.hospital:not(.ready) .ts-cs-badge { padding: 0 2px; font-size: 6px; line-height: 1; border-width: 1px; }
+      .ts-cs-pin.hospital:not(.ready) svg { width: 6px; height: 6px; }
+      .ts-cs-pin.hospital:not(.ready) .ts-cs-badge { padding: 0 1px; font-size: 5.5px; line-height: 1; border-width: 1px; }
       .ts-cs-pin.hospital.alert {
         background: linear-gradient(180deg, rgba(153,27,27,0.96), rgba(69,10,10,0.98));
         border-color: #fde047; animation: tsCsPulse 1.15s ease-in-out infinite alternate;

@@ -74,7 +74,14 @@ try {
       boss:{level:1,hp:1500,maxHp:1500,cooldownUntil:0},buildQueue:null,soundOn:true,scoutCooldown:0
     };
     localStorage.setItem('trono_de_sangue_v2',JSON.stringify(seeded));
+    localStorage.setItem('trono_citadel_live_v1',JSON.stringify({
+      training:null,
+      collectCooldownUntil:{food:0,wood:0,stone:0,iron:0},
+      lastGoldHarvestAt:Date.now()+60000,
+      seededGoldReady:0
+    }));
   });
+  log.push('COLLECT_RELOAD_GUARD: seeded Citadel gold below ready threshold during dock sweep');
   await page.reload({waitUntil:'load'});
   await page.waitForTimeout(2600);
   fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});

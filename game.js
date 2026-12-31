@@ -337,7 +337,7 @@
     imgEl.onerror = () => {
       idx += 1;
       if (idx < exts.length) {
-        imgEl.src = `${base}${exts[idx]}?v=42`;
+        imgEl.src = `${base}${exts[idx]}?v=45`;
       } else {
         imgEl.style.opacity = '0';
       }
@@ -498,7 +498,7 @@
         if (extIdx < TRY_EXTS.length) tryLoad();
         else entry.failed = true;
       };
-      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=42`;
+      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=45`;
     }
     tryLoad();
   });
@@ -970,7 +970,7 @@
     return { row: cfg.row, frame: entity.frame || 0 };
   }
 
-  const citadelWagonImage = new Image(); citadelWagonImage.src = 'assets/world/caravana_dourada.png?v=42';
+  const citadelWagonImage = new Image(); citadelWagonImage.src = 'assets/world/caravana_dourada.png?v=45';
   function advanceRoadActor(actor, dt, fx) { if (!actor || !Array.isArray(actor.route) || actor.route.length < 2) return; const target=actor.route[(actor.segment+1)%actor.route.length]; const dx=(target.x-actor.x)*fx.w/100,dy=(target.y-actor.y)*fx.h/100,distance=Math.hypot(dx,dy),step=Math.max(0,(Number(actor.speed)||24)*dt); if(distance<=step+0.05){actor.x=target.x;actor.y=target.y;actor.segment=(actor.segment+1)%actor.route.length;}else if(distance>0.01){actor.x+=(dx/distance)*step*100/fx.w;actor.y+=(dy/distance)*step*100/fx.h;} actor.dir=dx>=0?1:-1; }
   function advanceCitadelWagon(wagon,dt){
     if(!wagon||!wagon.enabled)return;
@@ -2541,7 +2541,7 @@
       const card = document.createElement('div');
       card.className = `castle-card${equipped ? ' equipped' : ''}`;
       card.innerHTML = `
-        <div class="castle-thumb" style="background-image: url('${c.img}?v=41');"></div>
+        <div class="castle-thumb" style="background-image: url('${c.img}?v=45');"></div>
         <div>
           <div class="card-row">
             <strong class="card-title">${c.name}</strong>

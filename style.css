@@ -13,6 +13,13 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+html,
+body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
 body {
   background: radial-gradient(circle at 50% 0%, #1a243b 0%, var(--bg) 52%);
   color: var(--text);
@@ -852,6 +859,8 @@ body.ts-citadel-quickdock-active main.game-main {
 }
 @media (max-width: 480px) {
   #ts-citadel-quickdock { flex-direction: column; align-items: stretch; gap: 4px; }
+  /* Keep the expanded dock's full height above the fixed bottom navigation on 390x844 phones. */
+  #ts-cqd-row { padding-top: 2px; padding-bottom: 2px; }
   #ts-citadel-quickdock.is-expanded #ts-cqd-panel {
     flex: 0 0 auto;
     width: 100%;
@@ -869,4 +878,75 @@ body.ts-citadel-quickdock-active main.game-main {
 .build-version-row{display:flex;justify-content:flex-end;align-items:center;min-height:13px;margin:-1px 2px 4px;pointer-events:none}
 .ts-build-marker{position:static;display:inline-flex;align-items:center;font:600 9px/1.2 ui-monospace,monospace;letter-spacing:.04em;color:rgba(226,232,240,.62);background:rgba(8,13,23,.42);border:1px solid rgba(148,163,184,.16);border-radius:5px;padding:1px 5px;pointer-events:none}
 
-.skin-showcase{position:relative;display:flex;flex-direction:column;gap:10px;padding:10px 0 104px;min-width:0;overflow-x:hidden}.skin-showcase-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.skin-showcase-head h2{font:800 16px 'Cinzel',Georgia,serif;color:#f8e5a8;letter-spacing:.12em}.skin-back,.skin-shortcut,.skin-detail-toggle,.skin-tab{border:1px solid rgba(217,178,74,.42);background:#172235;color:#f8e5a8;border-radius:9px;padding:7px 9px;font-weight:700;font-size:11px}.skin-stage{position:relative;isolation:isolate;height:232px;border:1px solid rgba(217,178,74,.35);border-radius:14px;overflow:hidden;background-image:linear-gradient(180deg,rgba(7,13,22,.08),rgba(7,13,22,.45)),url('assets/mapa-mundo-bg.webp?v=41');background-size:cover;background-position:center 58%;display:grid;place-items:center}.skin-stage:after{content:'';position:absolute;left:20%;right:20%;bottom:20px;height:18px;border-radius:50%;background:rgba(0,0,0,.5);filter:blur(9px);z-index:0}.skin-stage-img{position:relative;z-index:2;width:86%;height:88%;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 8px 8px rgba(0,0,0,.48))}.skin-stage-fx{position:absolute;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 70%,rgba(245,197,90,.20),transparent 48%);animation:skinStagePulse 4s ease-in-out infinite}.skin-stage-tools{display:flex;align-items:center;justify-content:space-between;gap:6px}.skin-stage-tools>div{display:flex;gap:5px}.skin-stage-name{text-align:center;font:800 17px 'Cinzel',Georgia,serif;color:#ffe6a0;text-shadow:0 2px 5px #000}.skin-bonus{border:1px solid rgba(217,178,74,.4);border-radius:10px;padding:10px;background:linear-gradient(110deg,rgba(120,82,20,.36),rgba(21,31,48,.95))}.skin-bonus strong{display:block;color:#fbd77d;font-size:11px;margin-bottom:4px}.skin-bonus span{font-size:12px;color:#f8fafc}.skin-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.skin-tab[aria-selected=true]{background:linear-gradient(180deg,#9a6b1d,#67430e);border-color:#f6d477;color:#fff3c4}.skin-owned-filter{display:flex;align-items:center;gap:7px;font-size:11px;color:#dbe3ef}.skin-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;min-width:0}.skin-tile{position:relative;min-width:0;min-height:116px;padding:5px;border:1px solid rgba(148,163,184,.25);border-radius:10px;background:linear-gradient(180deg,#1c2a40,#101a2a);color:#f8fafc;text-align:center;overflow:hidden}.skin-tile[aria-pressed=true]{border:2px solid #e7bd57;box-shadow:0 0 12px rgba(217,178,74,.24)}.skin-tile img{display:block;width:100%;height:76px;object-fit:contain;object-position:center}.skin-tile strong{display:block;font-size:9px;line-height:1.2}.skin-tile small{display:block;color:#b9c4d5;font-size:8px;margin-top:3px}.skin-tile .skin-state{position:absolute;right:4px;top:4px;font-size:10px;color:#fde68a;text-shadow:0 1px 3px #000}.skin-actions{position:fixed;z-index:80;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 62px);display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 12px;background:rgba(9,15,26,.96);border-top:1px solid rgba(217,178,74,.35);backdrop-filter:blur(10px)}.skin-actions button{border:1px solid #b98a32;border-radius:10px;padding:11px 8px;background:linear-gradient(180deg,#d6a83d,#8a5c14);color:#1a1203;font-weight:900}.skin-actions button:disabled{opacity:.58}.skin-placeholder{padding:24px 10px;text-align:center;color:#cbd5e1;border:1px dashed rgba(217,178,74,.35);border-radius:10px;font-size:12px}@keyframes skinStagePulse{0%,100%{opacity:.45;transform:scale(.96)}50%{opacity:.9;transform:scale(1.04)}}@media(max-width:360px){.skin-stage{height:205px}.skin-tile{min-height:108px}.skin-tile img{height:68px}}
+.skin-showcase{position:relative;display:flex;flex-direction:column;gap:10px;padding:10px 0 104px;min-width:0;overflow-x:hidden}.skin-showcase-head{display:flex;align-items:center;justify-content:space-between;gap:8px}.skin-showcase-head h2{font:800 16px 'Cinzel',Georgia,serif;color:#f8e5a8;letter-spacing:.12em}.skin-back,.skin-shortcut,.skin-detail-toggle,.skin-tab{border:1px solid rgba(217,178,74,.42);background:#172235;color:#f8e5a8;border-radius:9px;padding:7px 9px;font-weight:700;font-size:11px}.skin-stage{position:relative;isolation:isolate;height:232px;border:1px solid rgba(217,178,74,.35);border-radius:14px;overflow:hidden;background-image:linear-gradient(180deg,rgba(7,13,22,.08),rgba(7,13,22,.45)),url('assets/mapa-mundo-bg.webp?v=45');background-size:cover;background-position:center 58%;display:grid;place-items:center}.skin-stage:after{content:'';position:absolute;left:20%;right:20%;bottom:20px;height:18px;border-radius:50%;background:rgba(0,0,0,.5);filter:blur(9px);z-index:0}.skin-stage-img{position:relative;z-index:2;width:86%;height:88%;object-fit:contain;object-position:center bottom;filter:drop-shadow(0 8px 8px rgba(0,0,0,.48))}.skin-stage-fx{position:absolute;z-index:1;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 70%,rgba(245,197,90,.20),transparent 48%);animation:skinStagePulse 4s ease-in-out infinite}.skin-stage-tools{display:flex;align-items:center;justify-content:space-between;gap:6px}.skin-stage-tools>div{display:flex;gap:5px}.skin-stage-name{text-align:center;font:800 17px 'Cinzel',Georgia,serif;color:#ffe6a0;text-shadow:0 2px 5px #000}.skin-bonus{border:1px solid rgba(217,178,74,.4);border-radius:10px;padding:10px;background:linear-gradient(110deg,rgba(120,82,20,.36),rgba(21,31,48,.95))}.skin-bonus strong{display:block;color:#fbd77d;font-size:11px;margin-bottom:4px}.skin-bonus span{font-size:12px;color:#f8fafc}.skin-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px}.skin-tab[aria-selected=true]{background:linear-gradient(180deg,#9a6b1d,#67430e);border-color:#f6d477;color:#fff3c4}.skin-owned-filter{display:flex;align-items:center;gap:7px;font-size:11px;color:#dbe3ef}.skin-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;min-width:0}.skin-tile{position:relative;min-width:0;min-height:116px;padding:5px;border:1px solid rgba(148,163,184,.25);border-radius:10px;background:linear-gradient(180deg,#1c2a40,#101a2a);color:#f8fafc;text-align:center;overflow:hidden}.skin-tile[aria-pressed=true]{border:2px solid #e7bd57;box-shadow:0 0 12px rgba(217,178,74,.24)}.skin-tile img{display:block;width:100%;height:76px;object-fit:contain;object-position:center}.skin-tile strong{display:block;font-size:9px;line-height:1.2}.skin-tile small{display:block;color:#b9c4d5;font-size:8px;margin-top:3px}.skin-tile .skin-state{position:absolute;right:4px;top:4px;font-size:10px;color:#fde68a;text-shadow:0 1px 3px #000}.skin-actions{position:fixed;z-index:80;left:0;right:0;bottom:calc(env(safe-area-inset-bottom,0px) + 62px);display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:8px 12px;background:rgba(9,15,26,.96);border-top:1px solid rgba(217,178,74,.35);backdrop-filter:blur(10px)}.skin-actions button{border:1px solid #b98a32;border-radius:10px;padding:11px 8px;background:linear-gradient(180deg,#d6a83d,#8a5c14);color:#1a1203;font-weight:900}.skin-actions button:disabled{opacity:.58}.skin-placeholder{padding:24px 10px;text-align:center;color:#cbd5e1;border:1px dashed rgba(217,178,74,.35);border-radius:10px;font-size:12px}@keyframes skinStagePulse{0%,100%{opacity:.45;transform:scale(.96)}50%{opacity:.9;transform:scale(1.04)}}@media(max-width:360px){.skin-stage{height:205px}.skin-tile{min-height:108px}.skin-tile img{height:68px}}
+
+/* Ação global de coleta: ocupa sua própria faixa e nunca cobre HUD, mapa ou quick-dock. */
+.citadel-collect-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+  max-width: 100%;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 2px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.citadel-collect-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 32px;
+  padding: 5px 11px;
+  border: 1px solid rgba(245, 198, 87, .7);
+  border-radius: 9px;
+  background: linear-gradient(180deg, #72531b, #3d2c12);
+  color: #ffedb0;
+  font: 800 11px Inter, sans-serif;
+  letter-spacing: .02em;
+  box-shadow: 0 2px 8px rgba(0,0,0,.24);
+  cursor: pointer;
+  transition: filter .18s ease, opacity .18s ease, border-color .18s ease;
+}
+.citadel-collect-all.has-ready {
+  border-color: #facc15;
+  background: linear-gradient(180deg, #d69b28, #805313);
+  color: #1b1304;
+  box-shadow: 0 0 12px rgba(250,204,21,.3);
+}
+.citadel-collect-all:disabled {
+  cursor: default;
+  opacity: .48;
+  filter: saturate(.45);
+  box-shadow: none;
+}
+.citadel-collect-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #fff1a8;
+  color: #422b08;
+  font-size: 10px;
+  font-weight: 900;
+}
+.citadel-collect-badge[hidden] { display: none; }
+.citadel-collect-status {
+  flex: 0 1 112px;
+  min-width: 0;
+  color: #aebbd0;
+  font-size: 10px;
+  text-align: right;
+}
+@media (max-width: 390px) {
+  .citadel-collect-bar { min-height: 32px; margin: 0; }
+  .citadel-collect-all { min-height: 32px; padding: 5px 9px; }
+  .citadel-collect-status { max-width: 112px; }
+}

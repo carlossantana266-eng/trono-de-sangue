@@ -105,10 +105,34 @@ try {
     return {layer:!!document.getElementById('citadel-castle-skin-layer'),background:document.querySelector('#citadel-map .map-bg')?.getAttribute('src')};
   });
   assert.equal(skinChecks.layer,false,'Cidadela deve permanecer sem adesivo flutuante de skin');
-  assert.equal(skinChecks.background,'assets/cidadela-bg.webp?v=42','Cidadela deve manter o cenário-base limpo');
+  assert.equal(skinChecks.background,'assets/cidadela-bg.webp?v=45','Cidadela deve manter o cenário-base limpo');
   log.push('CASTLE_SKIN_MOBILE: '+JSON.stringify(skinChecks));
   log.push('COLLECT_RELOAD_GUARD: seeded ready Citadel gold to exercise in-place dock collection');
   await page.waitForTimeout(2600);
+  const collectActionAudit = await page.evaluate(() => {
+    const button = document.getElementById('ts-collect-all');
+    const badge = document.getElementById('ts-collect-all-badge');
+    const status = document.getElementById('ts-collect-all-status');
+    const rect = el => { const r = el.getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}; };
+    const overlap = (a,b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    const bar = document.querySelector('.citadel-collect-bar');
+    const map = document.getElementById('citadel-map');
+    const avatar = document.querySelector('.ts-prof-av-wrap');
+    const sound = document.getElementById('btn-sound');
+    const dock = document.getElementById('ts-citadel-quickdock');
+    return {
+      exists:!!button, disabled:button?.disabled, badgeHidden:badge?.hidden,
+      badgeText:badge?.textContent, status:status?.textContent,
+      width:document.documentElement.scrollWidth,
+      overlaps:{avatar:overlap(rect(button),rect(avatar)),sound:overlap(rect(button),rect(sound)),
+        map:overlap(rect(bar),rect(map)),dock:dock?overlap(rect(bar),rect(dock)):false}
+    };
+  });
+  assert(collectActionAudit.exists,'Citadel collect-all button must mount');
+  assert.equal(collectActionAudit.width,390,'collect-all action must not cause horizontal overflow');
+  assert(Object.values(collectActionAudit.overlaps).every(v=>!v),'collect-all action must not cover avatar, sound, map labels or quick dock');
+  assert(collectActionAudit.disabled ? collectActionAudit.badgeHidden : !collectActionAudit.badgeHidden,'collect-all button state and availability badge must stay synchronized');
+  log.push('COLLECT_ALL_BUTTON_390x844: '+JSON.stringify(collectActionAudit));
   fs.mkdirSync(path.join(root,'artifacts'),{recursive:true});
 
   const values = await page.evaluate(() => ({
@@ -242,9 +266,9 @@ try {
   assert.equal(wagonRepeat.visible,true,'wagon must reappear for the next continuous loop');
   const spriteAudit=await page.evaluate(()=>({backgroundSrc:document.querySelector('#citadel-map .map-bg')?.getAttribute('src'),backgroundCurrentSrc:document.querySelector('#citadel-map .map-bg')?.currentSrc,backgroundLoaded:document.querySelector('#citadel-map .map-bg')?.naturalWidth>0,backgroundObjectFit:getComputedStyle(document.querySelector('#citadel-map .map-bg')).objectFit,fxCanvas:document.querySelector('#citadel-fx-canvas')?.tagName,fxPointerEvents:getComputedStyle(document.querySelector('#citadel-fx-canvas')).pointerEvents,heroSpriteSrc:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteSrc,heroSpriteLoaded:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteLoaded,threeScript:[...document.scripts].some(s=>/citadel-3d\\.js/.test(s.src))}));
   log.push('CITADEL_DOM_IMAGE_AND_CANVAS: '+JSON.stringify(spriteAudit));
-  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=42','static Citadel background file must be confirmed');
+  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=45','static Citadel background file must be confirmed');
   assert(spriteAudit.backgroundLoaded&&spriteAudit.backgroundObjectFit==='cover','background WebP must be loaded and used as the map image');
-  assert(spriteAudit.heroSpriteSrc&&spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.')&&spriteAudit.heroSpriteSrc.includes('?v=42'),'runtime hero is drawn from the hero sprite sheet');
+  assert(spriteAudit.heroSpriteSrc&&spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.')&&spriteAudit.heroSpriteSrc.includes('?v=45'),'runtime hero is drawn from the hero sprite sheet');
   assert.equal(spriteAudit.heroSpriteLoaded,true,'hero sprite sheet must be decoded and ready');
   assert.equal(spriteAudit.fxPointerEvents,'none','2D animation canvas must not block map pointer input');
   const subtleFxAudit=await page.evaluate(()=>window.TDS_CITADEL_LIVE?.getFxState?.());

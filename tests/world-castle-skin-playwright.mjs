@@ -57,7 +57,16 @@ try {
   assert.equal(report.render.usesDefaultFallback, false, 'skin equipada não pode cair em castle_player');
   assert.equal(report.render.lastDraw?.spriteKey, 'castle_skin_bastilha-glacial', 'drawCastle deve desenhar efetivamente o PNG da Bastilha Glacial');
   assert.equal(report.render.lastDraw?.spriteSrc, './assets/castle-glacial.png', 'drawCastle deve usar a origem canônica da skin');
-  assert.equal(report.build, 'build 37', 'marcador de build deve estar visível');
+  assert.equal(report.build, 'build 38', 'marcador de build deve estar visível');
+  await page.emulateMedia({ reducedMotion:'reduce' });
+  await page.locator('.nav-btn[data-tab="citadel"]').click();
+  await page.waitForFunction(() => typeof window.TDS_CITADEL_PATROL_DEBUG === 'function');
+  const guardsBefore = await page.evaluate(() => window.TDS_CITADEL_PATROL_DEBUG().guards.map(g => g.x));
+  await page.waitForTimeout(1400);
+  const guardsAfter = await page.evaluate(() => window.TDS_CITADEL_PATROL_DEBUG().guards.map(g => g.x));
+  assert.equal(guardsBefore.length, 2, 'devem existir exatamente dois guardas 2D no canvas da Cidadela');
+  assert.equal(guardsAfter.length, 2);
+  assert(guardsAfter.every((x, i) => Math.abs(x - guardsBefore[i]) > 0.1), 'os dois guardas devem continuar a patrulhar mesmo com reduced-motion ativo');
   assert.deepEqual(failed, [], 'não deve haver falha HTTP/rede para assets locais');
   console.log('WORLD_CASTLE_SKIN_PLAYWRIGHT_OK '+JSON.stringify(report));
 } finally {

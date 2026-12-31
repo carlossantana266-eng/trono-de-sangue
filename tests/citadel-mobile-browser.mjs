@@ -90,44 +90,20 @@ try {
     throw err;
   }
   const alphaReport = await page.evaluate(async () => {
-    const ids = ['bastilha-glacial','santuario-elfico','cidadela-solar','bastiao-obsidiana','palacio-celestial'];
+    const ids = ['fortaleza-real','bastilha-glacial','santuario-elfico','cidadela-solar','bastiao-obsidiana','palacio-celestial'];
     return await Promise.all(ids.map(id => window.TDS_CASTLE_SKINS.inspectAlpha(id)));
   });
-  assert.equal(alphaReport.length, 5, 'as cinco skins alternativas devem ser auditadas');
-  assert(alphaReport.every(item => typeof item.opaque === 'boolean'), 'cada PNG alternativo deve ter resultado alfa verificável');
+  assert.equal(alphaReport.length, 6, 'as seis skins devem ser auditadas');
+  assert(alphaReport.every(item => typeof item.opaque === 'boolean' && item.transparentPixels > 0 && item.opaquePixels > 0), 'cada PNG deve conter transparência real e corpo opaco');
+  assert(alphaReport.every(item => item.cornerAlpha.every(a => a <= 1)), 'os quatro cantos das seis skins devem ser transparentes (alpha máximo 1)');
   log.push('CASTLE_SKIN_ALPHA_AUDIT: '+JSON.stringify(alphaReport));
 
   const skinChecks = await page.evaluate(() => {
-    const image = document.getElementById('citadel-castle-skin');
-    const layer = document.getElementById('citadel-castle-skin-layer');
-    const initial = image && image.dataset.skinId;
-    const zIndex = layer && getComputedStyle(layer).zIndex;
-    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: 'fortaleza-real' } }));
-    const fortressHasAmbience = !!layer?.querySelector('.citadel-skin-ambience') && getComputedStyle(layer.querySelector('.citadel-skin-ambience')).display !== 'none';
-    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: 'palacio-celestial' } }));
-    const switched = image && image.dataset.skinId;
-    const switchedSrc = image && image.getAttribute('src');
-    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed', { detail: { skinId: 'santuario-elfico' } }));
-    const map = document.getElementById('citadel-map').getBoundingClientRect();
-    const layerRect = layer.getBoundingClientRect();
-    const protectedPins = [...document.querySelectorAll('#citadel-map .map-pin[data-building]:not([data-building="fortaleza"])')].map(pin => {
-      const r = pin.getBoundingClientRect();
-      return { building: pin.dataset.building, overlaps: layerRect.left < r.right && layerRect.right > r.left && layerRect.top < r.bottom && layerRect.bottom > r.top };
-    });
-    return {
-      initial, switched, switchedSrc, restored: image && image.dataset.skinId, zIndex, fortressHasAmbience,
-      layerInsideMap: layerRect.left >= map.left && layerRect.right <= map.right && layerRect.top >= map.top && layerRect.bottom <= map.bottom,
-      protectedPins
-    };
+    window.dispatchEvent(new CustomEvent('tds-castle-skin-changed',{detail:{skinId:'palacio-celestial'}}));
+    return {layer:!!document.getElementById('citadel-castle-skin-layer'),background:document.querySelector('#citadel-map .map-bg')?.getAttribute('src')};
   });
-  assert.equal(skinChecks.initial, 'bastilha-glacial', 'Cidadela deve iniciar com a Bastilha Glacial equipada');
-  assert.equal(skinChecks.switched, 'palacio-celestial', 'skin deve mudar imediatamente sem reload');
-  assert.match(skinChecks.switchedSrc || '', /castle-celestial\.png/, 'Palácio Celestial deve usar seu PNG individual');
-  assert.equal(skinChecks.restored, 'santuario-elfico', 'captura 390x844 deve permanecer com Santuário Élfico');
-  assert.equal(skinChecks.zIndex, '8', 'camada de skin deve ficar abaixo dos selos/bolhas');
-  assert.equal(skinChecks.fortressHasAmbience, false, 'Fortaleza Real deve permanecer sem overlay ambiente');
-  assert.equal(skinChecks.layerInsideMap, true, 'camada de skin deve permanecer dentro do mapa');
-  assert(skinChecks.protectedPins.every(pin => !pin.overlaps), 'skin não pode invadir pinos de Fazenda, Pedreira, Ciência ou Academia');
+  assert.equal(skinChecks.layer,false,'Cidadela deve permanecer sem adesivo flutuante de skin');
+  assert.equal(skinChecks.background,'assets/cidadela-bg.webp?v=40','Cidadela deve manter o cenário-base limpo');
   log.push('CASTLE_SKIN_MOBILE: '+JSON.stringify(skinChecks));
   log.push('COLLECT_RELOAD_GUARD: seeded ready Citadel gold to exercise in-place dock collection');
   await page.waitForTimeout(2600);
@@ -247,9 +223,9 @@ try {
   assert(patrolSnapshots.some(s=>s.guards.some((g,i)=>g.x!==patrolSnapshots[0].guards[i].x)),'2D courtyard guards must move over 0-4s');
   const spriteAudit=await page.evaluate(()=>({backgroundSrc:document.querySelector('#citadel-map .map-bg')?.getAttribute('src'),backgroundCurrentSrc:document.querySelector('#citadel-map .map-bg')?.currentSrc,backgroundLoaded:document.querySelector('#citadel-map .map-bg')?.naturalWidth>0,backgroundObjectFit:getComputedStyle(document.querySelector('#citadel-map .map-bg')).objectFit,fxCanvas:document.querySelector('#citadel-fx-canvas')?.tagName,fxPointerEvents:getComputedStyle(document.querySelector('#citadel-fx-canvas')).pointerEvents,heroSpriteSrc:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteSrc,heroSpriteLoaded:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteLoaded,threeScript:[...document.scripts].some(s=>/citadel-3d\\.js/.test(s.src))}));
   log.push('CITADEL_DOM_IMAGE_AND_CANVAS: '+JSON.stringify(spriteAudit));
-  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=16','static Citadel background file must be confirmed');
+  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=40','static Citadel background file must be confirmed');
   assert(spriteAudit.backgroundLoaded&&spriteAudit.backgroundObjectFit==='cover','background WebP must be loaded and used as the map image');
-  assert(spriteAudit.heroSpriteSrc&&spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.')&&spriteAudit.heroSpriteSrc.includes('?v=15'),'runtime hero is drawn from the hero sprite sheet');
+  assert(spriteAudit.heroSpriteSrc&&spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.')&&spriteAudit.heroSpriteSrc.includes('?v=40'),'runtime hero is drawn from the hero sprite sheet');
   assert.equal(spriteAudit.heroSpriteLoaded,true,'hero sprite sheet must be decoded and ready');
   assert.equal(spriteAudit.fxPointerEvents,'none','2D animation canvas must not block map pointer input');
   assert.equal(spriteAudit.threeScript,false,'mobile default HTML must not load citadel-3d.js');

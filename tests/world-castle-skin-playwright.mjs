@@ -33,6 +33,7 @@ try {
   const context = await browser.newContext({ viewport:{width:390,height:844}, reducedMotion:'no-preference' });
   await context.route(/https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/, route => route.fulfill({status:200, contentType:'text/css', body:''}));
   await context.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2', route => route.fulfill({status:200, contentType:'text/javascript', body:''}));
+  await context.route('https://trono-de-sangue.onrender.com/**', route => route.fulfill({status:200, contentType:'application/json', body:'{"ok":true}'}));
   await context.route(/https:\/\/[^/]*supabase\.co\/.*/, route => route.fulfill({status:200, contentType:'application/json', body:'[]', headers:{'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'GET,POST,PUT,PATCH,DELETE,OPTIONS'}}));
   await context.addInitScript(() => {
     localStorage.setItem('trono_de_sangue_v2', JSON.stringify({
@@ -110,7 +111,24 @@ try {
   const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src)).sort();
   const loadedSkinPngs = [...new Set(imageResponses.filter(r => r.status===200).map(r => path.basename(new URL(r.url).pathname)))].sort();
   assert.deepEqual(loadedSkinPngs, expectedSkinPngs, 'os seis PNGs das skins equipáveis devem responder HTTP 200');
-  assert.equal(report.build, 'build 39', 'marcador de build deve estar visível');
+  assert.equal(report.build, 'build 40', 'marcador de build deve estar visível');
+  const markerRects = await page.evaluate(() => { const a=document.querySelector('#ts-build-marker').getBoundingClientRect(); const b=document.querySelector('#btn-sound').getBoundingClientRect(); return {a:{left:a.left,right:a.right,top:a.top,bottom:a.bottom},b:{left:b.left,right:b.right,top:b.top,bottom:b.bottom}}; });
+  assert(markerRects.a.right < markerRects.b.left || markerRects.a.left > markerRects.b.right || markerRects.a.bottom < markerRects.b.top || markerRects.a.top > markerRects.b.bottom, 'build 40 não pode cobrir o ícone de som');
+  const alphaAudit = await page.evaluate(async (skins) => { const out={}; for(const [id,src] of Object.entries(skins)){const img=new Image();img.src=src+'?dimension-audit=40';await img.decode();out[id]={width:img.naturalWidth,height:img.naturalHeight};}return out;}, Object.fromEntries(Object.entries(EQUIPPABLE_CASTLE_SKINS).map(([id,s])=>[id,s.src])));
+  for(const [id,a] of Object.entries(alphaAudit)){assert(a.width>0&&a.height>0,id+': PNG deve ter dimensões válidas');}
+  console.log('CASTLE_SKIN_IMAGE_DIMENSIONS '+JSON.stringify(alphaAudit));
+  await page.locator('.nav-btn[data-tab="castles"]').click();
+  await page.locator('#tab-castles .skin-showcase').waitFor({state:'visible'});
+  assert.equal(await page.locator('#tab-castles .skin-tile').count(),6,'vitrine deve mostrar as seis skins');
+  const widthCheck=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,client:document.documentElement.clientWidth}));
+  assert(widthCheck.scroll<=widthCheck.client,'SKINS não pode ter overflow horizontal');
+  await page.locator('[data-skin-select="palacio-celestial"]').click();
+  assert.equal(await page.locator('#skin-stage-name').textContent(),'Palácio Celestial');
+  assert.equal(await page.locator('#skin-stage-img').evaluate(el=>getComputedStyle(el).objectFit),'contain','palco deve preservar a silhueta completa');
+  assert.equal(await page.locator('#skin-stage-fx, .skin-stage-fx').count(),1,'palco deve conter overlay de FX');
+  await page.locator('.nav-btn[data-tab="citadel"]').click();
+  assert.equal(await page.locator('#citadel-castle-skin-layer').count(),0,'Cidadela deve manter o cenário-base limpo, sem adesivo flutuante de skin');
+  assert(fs.readFileSync(path.join(root,'index.html'),'utf8').includes('assets/cidadela-bg.webp'),'o cenário-base da Cidadela deve permanecer ativo');
   await page.emulateMedia({ reducedMotion:'reduce' });
   await page.locator('.nav-btn[data-tab="citadel"]').click();
   await page.waitForFunction(() => typeof window.TDS_CITADEL_PATROL_DEBUG === 'function');

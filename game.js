@@ -337,7 +337,7 @@
     imgEl.onerror = () => {
       idx += 1;
       if (idx < exts.length) {
-        imgEl.src = `${base}${exts[idx]}?v=15`;
+        imgEl.src = `${base}${exts[idx]}?v=40`;
       } else {
         imgEl.style.opacity = '0';
       }
@@ -498,7 +498,7 @@
         if (extIdx < TRY_EXTS.length) tryLoad();
         else entry.failed = true;
       };
-      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=15`;
+      img.src = `${cfg.base}${TRY_EXTS[extIdx]}?v=40`;
     }
     tryLoad();
   });
@@ -2523,7 +2523,7 @@
       const card = document.createElement('div');
       card.className = `castle-card${equipped ? ' equipped' : ''}`;
       card.innerHTML = `
-        <div class="castle-thumb" style="background-image: url('${c.img}?v=15');"></div>
+        <div class="castle-thumb" style="background-image: url('${c.img}?v=40');"></div>
         <div>
           <div class="card-row">
             <strong class="card-title">${c.name}</strong>

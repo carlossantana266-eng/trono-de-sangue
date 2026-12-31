@@ -13,12 +13,12 @@ const heroes = fs.readFileSync('heroes-gacha.js', 'utf8');
 
 assert.match(html, /citadel-quick-dock\.js\?v=7/);
 assert.match(html, /extras\.js\?v=8/);
-assert.match(html, /style\.css\?v=26/);
+assert.match(html, /style\.css\?v=27/);
 assert.match(html, /game\.js\?v=27/);
 assert.match(html, /citadel-systems\.js\?v=7/);
 assert.match(html, /heroes-gacha\.js\?v=5/);
-assert.match(html, /world-expeditions\.js\?v=28/);
-assert.match(html, /castle-skins\.js\?v=2/);
+assert.match(html, /world-expeditions\.js\?v=29/);
+assert.match(html, /castle-skins\.js\?v=3/);
 assert.doesNotMatch(html, /class="quick-actions"[\s\S]*?data-collect="(?:food|wood|stone|iron)"/);
 assert.match(dock, /🌾 Colher tudo[\s\S]*?Fila ativa|🌾 Colher tudo/);
 assert.match(dock, /ts-cqd-queue/);
@@ -78,7 +78,7 @@ assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 
 assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
-assert.match(sw, /trono-de-sangue-v36/);
+assert.match(sw, /trono-de-sangue-v38/);
 assert.ok(sw.includes("'./castle-skins.js'"));
 assert.ok(sw.includes("'./citadel-quick-dock.js'"));
 assert.ok(sw.includes("'./citadel-3d.js'"));

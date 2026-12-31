@@ -107,7 +107,7 @@ try {
   for (const [skinId, expected] of Object.entries(EQUIPPABLE_CASTLE_SKINS)) {
     const actualSrc = report.sprites.files[expected.key];
     assert.equal(actualSrc, expected.src, skinId + ': entrada/chave e caminho devem existir em sprites.files');
-    assert(fs.existsSync(path.resolve(root, actualSrc)), skinId + ': PNG referenciado deve existir no repositório');
+    assert(fs.existsSync(path.resolve(root, actualSrc.split('?')[0])), skinId + ': PNG referenciado deve existir no repositório');
     assert(report.sprites.ready.includes(expected.key), skinId + ': sprite deve carregar e ficar pronto');
   }
   const expectedSkinPngs = Object.values(EQUIPPABLE_CASTLE_SKINS).map(s => path.basename(s.src)).sort();

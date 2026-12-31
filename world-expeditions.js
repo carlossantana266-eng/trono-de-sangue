@@ -253,6 +253,7 @@
   let macroMapCanvas = null;
   let playerAvImg = null, playerAvSrc = '';
   let worldSprites = Object.create(null), worldSpritesStarted = false;
+  let lastCastleSkinDraw = null;
   let marchSheetsStarted = false;
   let marchSprites = {
     chariot: null,
@@ -4161,6 +4162,7 @@
     const skinSpriteRec = worldSprites[skinSpriteKey];
     // Não mostrar o telhado padrão enquanto a skin equipada ainda está a carregar.
     const sp = skinSpriteRec ? (skinSpriteRec.ready ? skinSpriteRec.img : (skinSpriteRec.failed ? getWorldSprite('castle_player') : null)) : getWorldSprite('castle_player');
+    lastCastleSkinDraw = { equippedSkinId, spriteKey: sp ? (skinSpriteRec && sp === skinSpriteRec.img ? skinSpriteKey : 'castle_player') : null, spriteSrc: sp ? sp.currentSrc || sp.src : null, spriteReady: !!(skinSpriteRec && skinSpriteRec.ready) };
     const activeLod = lod || getZoomLod();
     const idn = WD ? WD.getPlayerIdentity() : { name: 'Cavaleiro', label: 'Cavaleiro', fortLv: 1, power: 0, avatarSrc: 'assets/heroes/alaric.png' };
     refreshPlayerAvatarImg(idn.avatarSrc);
@@ -7987,7 +7989,7 @@
       const equippedSkinId = getEquippedCastleSkinId();
       const spriteKey = 'castle_skin_' + equippedSkinId;
       const rec = worldSprites[spriteKey] || null;
-      return { equippedSkinId, spriteKey, spriteSrc: rec ? rec.src : null, spriteReady: !!(rec && rec.ready), spriteFailed: !!(rec && rec.failed), usesDefaultFallback: !!(rec && rec.failed) };
+      return { equippedSkinId, spriteKey, spriteSrc: rec ? rec.src : null, spriteReady: !!(rec && rec.ready), spriteFailed: !!(rec && rec.failed), usesDefaultFallback: !!(rec && rec.failed), lastDraw: lastCastleSkinDraw ? Object.assign({}, lastCastleSkinDraw) : null };
     },
     getWorldSpritesInfo: () => {
       const keys = Object.keys(WORLD_SPRITE_FILES);

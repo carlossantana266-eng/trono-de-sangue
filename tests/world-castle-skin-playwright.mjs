@@ -6,6 +6,12 @@ import assert from 'node:assert/strict';
 
 const root = process.cwd();
 const worldSource = fs.readFileSync(path.join(root,'world-expeditions.js'),'utf8');
+const loginStreakSource = fs.readFileSync(path.join(root,'daily-login-streak.js'),'utf8');
+assert.match(loginStreakSource, /toISOString\(\)\.slice\(0, 10\)/, 'reset diário deve usar chave UTC estável contra DST/fuso');
+assert.match(loginStreakSource, /Math\.min\(7, state\.streak \+ 1\)/, 'streak deve progredir até sete dias');
+assert.match(loginStreakSource, /claimedDay === today/, 'resgate deve ser único por dia UTC');
+assert.match(loginStreakSource, /TDS_SPEEDUPS\.addItem/, 'recompensas devem conceder aceleradores pela mochila existente');
+assert.match(loginStreakSource, /TDS_GAME\.addGold/, 'recompensas devem integrar o ouro do save principal');
 assert.match(worldSource, /const critical = \/CRÍTICO\//, 'dano crítico deve receber estado visual próprio');
 assert.match(worldSource, /critical \? -66 : -46/, 'dano crítico deve subir mais rapidamente');
 assert.match(worldSource, /critical \? 22 \* f\.scale/, 'números críticos devem usar fonte maior');
@@ -13,7 +19,7 @@ assert.match(worldSource, /Pulso de conquista dedicado a Bandidos e à Caravana 
 assert.match(worldSource, /Indicador próprio de marcha\/combate/, 'marcha deve ter indicador visual dedicado');
 const EQUIPPABLE_CASTLE_SKINS = {
   'fortaleza-real': { key:'castle_skin_fortaleza_real', src:'./assets/castle-classic.png' },
-  'bastilha-glacial': { key:'castle_skin_bastilha_glacial', src:'./assets/castle-glacial.png?v=46' },
+  'bastilha-glacial': { key:'castle_skin_bastilha_glacial', src:'./assets/castle-glacial.png?v=47' },
   'santuario-elfico': { key:'castle_skin_santuario_elfico', src:'./assets/castle-elf.png' },
   'cidadela-solar': { key:'castle_skin_cidadela_solar', src:'./assets/castle-desert.png' },
   'bastiao-obsidiana': { key:'castle_skin_bastiao_obsidiana', src:'./assets/castle-obsidian.png' },
@@ -62,7 +68,17 @@ try {
   page.on('console', msg => { if (msg.type()==='error') consoleErrors.push(msg.text()); });
   page.on('pageerror', err => pageErrors.push(err.stack||err.message));
   await page.goto(origin+'/', {waitUntil:'domcontentloaded', timeout:20000});
-  await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getCastleSkinRenderInfo && document.readyState==='complete', null, {timeout:20000});
+  await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getCastleSkinRenderInfo && window.TDS_LOGIN_STREAK && document.readyState==='complete', null, {timeout:20000});
+  const streakBadge = page.locator('#ts-login-streak');
+  await streakBadge.waitFor({state:'visible', timeout:10000});
+  const streakBefore = await page.evaluate(() => ({ gold: window.TDS_GAME.getGold(), state: window.TDS_LOGIN_STREAK.getState(), rect: (() => { const r=document.getElementById('ts-login-streak').getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}; })() }));
+  assert(streakBefore.rect.left >= 0 && streakBefore.rect.right <= 390, 'badge de streak deve caber no viewport 390px');
+  assert(streakBefore.rect.top >= 0 && streakBefore.rect.bottom < 844, 'badge de streak deve permanecer dentro da tela');
+  await streakBadge.click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('trono_login_streak_v1')||'{}').claimedDay === new Date().toISOString().slice(0,10));
+  assert.equal(await page.evaluate(() => window.TDS_GAME.getGold()), streakBefore.gold + 100, 'primeiro dia deve conceder 100 de ouro');
+  assert.match(await streakBadge.textContent(), /Resgatado/, 'badge deve indicar resgate concluído');
+  assert.equal(await streakBadge.isDisabled(), true, 'resgate não pode repetir no mesmo dia');
   await page.locator('.nav-btn[data-tab="world"]').click();
   await page.waitForFunction(() => document.getElementById('tab-world')?.classList.contains('active'), null, {timeout:10000});
   const worldOverflowAudit = await page.evaluate(() => {
@@ -108,14 +124,14 @@ try {
   assert.equal(report.render.equippedSkinId, 'bastilha-glacial', 'save deve manter slug canônico bastilha-glacial');
   assert.equal(report.render.spriteKey, 'castle_skin_bastilha_glacial', 'slug com hífen deve mapear à chave underscore registrada em sprites.files');
   assert.equal(report.render.spriteExists, true, 'a chave da skin equipada deve existir em sprites.files');
-  assert.equal(report.render.spriteSrc, './assets/castle-glacial.png?v=46', 'skin deve usar o mesmo PNG da vitrine com cache-busting atual');
+  assert.equal(report.render.spriteSrc, './assets/castle-glacial.png?v=47', 'skin deve usar o mesmo PNG da vitrine com cache-busting atual');
   assert.equal(report.render.spriteReady, true, 'PNG da Bastilha Glacial deve carregar sem 404');
   assert(report.render.naturalWidth > 0, 'PNG da Bastilha Glacial deve ter naturalWidth positivo');
   assert.equal(report.render.usesDefaultFallback, false, 'skin equipada não pode cair em castle_player');
   assert.equal(report.render.lastDraw?.spriteKey, 'castle_skin_bastilha_glacial', 'drawCastle deve desenhar efetivamente o PNG da Bastilha Glacial, nunca castle_player');
   assert.equal(new URL(report.render.lastDraw?.spriteSrc, origin).pathname, '/assets/castle-glacial.png', 'drawCastle deve desenhar o PNG glacial canônico (URL resolvida pelo browser)');
-  assert.equal(new URL(report.render.lastDraw?.spriteSrc, origin).search, '?v=46', 'Mundo deve solicitar a versão atual do PNG glacial, sem cache antigo');
-  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'), /trono-de-sangue-v46/,'service worker deve invalidar o cache anterior');
+  assert.equal(new URL(report.render.lastDraw?.spriteSrc, origin).search, '?v=47', 'Mundo deve solicitar a versão atual do PNG glacial, sem cache antigo');
+  assert.match(fs.readFileSync(path.join(root,'sw.js'),'utf8'), /trono-de-sangue-v47/,'service worker deve invalidar o cache anterior');
 
   for (const [skinId, expected] of Object.entries(EQUIPPABLE_CASTLE_SKINS)) {
     const actualSrc = report.sprites.files[expected.key];

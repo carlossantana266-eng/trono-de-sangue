@@ -578,9 +578,9 @@ try {
   await page.locator('[data-ssr-open]').click();
   const ssrInitial = await page.evaluate(() => ({
     visible: !document.querySelector('#ts-ssr-overlay')?.hidden,
-    rarity: document.querySelector('.ssr-rarity')?.innerText.replace(/\\s+/g,' ').trim(),
+    rarity: document.querySelector('.ssr-rarity')?.innerText.replace(/\s+/g,' ').trim(),
     title: document.querySelector('#ssr-title')?.textContent,
-    passive: document.querySelector('.ssr-passive')?.innerText.replace(/\\s+/g,' ').trim(),
+    passive: document.querySelector('.ssr-passive')?.innerText.replace(/\s+/g,' ').trim(),
     rewards: [...document.querySelectorAll('.ssr-rewards small')].map(el=>el.textContent),
     limit: document.querySelector('[data-ssr-limit]')?.textContent,
     width: document.documentElement.scrollWidth,

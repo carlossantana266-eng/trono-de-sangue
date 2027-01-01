@@ -553,8 +553,13 @@ try {
   assert.equal(marchSkinAudit.info.spriteReady,true,'Glacial visual sprite must be loaded');
   await page.waitForFunction(() => window.TDS_WORLD_EXP.getMarchSkinRenderInfo()?.lastDraw?.marchSkinId==='marcha-glacial' && window.TDS_WORLD_EXP.getMarchSkinRenderInfo()?.lastDraw?.spriteReady===true, null, {timeout:5000});
   assert.equal(marchSkinAudit.width,390,'equipped march rendering must preserve the 390px mobile layout');
+  const embersMapAudit=await page.evaluate(()=>{const exp=window.TDS_WORLD_EXP,spot=exp.getSpots().find(item=>item.kind==='resource'),troops={infantry:1,archers:0,cavalry:0},key='trono_de_sangue_v2',save=JSON.parse(localStorage.getItem(key)||'{}');save.equippedMarch='marcha-real';localStorage.setItem(key,JSON.stringify(save));window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:'marcha-real'}}));const royal=exp.previewMarchStats(troops,[],spot);save.equippedMarch='marcha-brasas';localStorage.setItem(key,JSON.stringify(save));window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:'marcha-brasas'}}));const stats=exp.previewMarchStats(troops,[],spot);const state=exp.getState();state.marches=[];exp.dispatchGather(spot.id,troops,[]);const march=state.marches.find(item=>item.spotId===spot.id);const info=exp.getMarchSkinRenderInfo(march?.id);return {speedRatio:stats.speedMult/royal.speedMult,skinSpeedMult:info?.skinSpeedMult,spriteKey:info?.spriteKey,spriteReady:info?.spriteReady};});
+  assert(Math.abs(embersMapAudit.speedRatio-(1.07/1.02))<0.0001,'Marcha das Brasas must apply its +7% speed multiplier relative to the +2% Real baseline');
+  assert.equal(embersMapAudit.skinSpeedMult,1.07,'Marcha das Brasas map render diagnostics must report +7% speed');
+  assert.equal(embersMapAudit.spriteKey,'castle_skin_marcha_brasas','Marcha das Brasas must resolve its ember/fire map visual');
+  assert.equal(embersMapAudit.spriteReady,true,'Marcha das Brasas fire visual sprite must be loaded');
   // Restore the catalog's default equipped Marcha Real; this audit must not leak Glacial state into later UI checks.
-  await page.evaluate(() => { const key='trono_de_sangue_v2',save=JSON.parse(localStorage.getItem(key)||'{}'); save.equippedMarch=save.equippedMarch==='marcha-glacial'?'marcha-real':(save.equippedMarch||'marcha-real'); localStorage.setItem(key,JSON.stringify(save)); window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:save.equippedMarch}})); });
+  await page.evaluate(() => { const key='trono_de_sangue_v2',save=JSON.parse(localStorage.getItem(key)||'{}'); save.equippedMarch='marcha-real'; localStorage.setItem(key,JSON.stringify(save)); window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:'marcha-real'}})); });
   log.push('WORLD_MARCH_SKIN_390x844: '+JSON.stringify(marchSkinAudit));
   await page.evaluate(() => window.TDS_HEROES && window.TDS_HEROES.openPacksTab());
   await page.waitForTimeout(350);
@@ -575,11 +580,12 @@ try {
   assert.equal(otherTab.quickDock,'none','quick dock should be hidden outside Citadel');
   assert.notEqual(otherTab.globalDock,'none','global shortcuts dock should return outside Citadel');
   assert.equal(otherTab.tabActive,true);
+  if(await page.locator('#tdso-overlay').evaluate(el=>el.classList.contains('open'))) { await page.locator('#tdso-close').click(); await page.waitForFunction(()=>!document.querySelector('#tdso-overlay')?.classList.contains('open'),{timeout:3000}); }
   await page.locator('[data-skin-tab="marches"]').click();
   await page.waitForTimeout(120);
   const marchesInitial=await page.evaluate(()=>{const grid=document.querySelector('#skin-grid'),tiles=[...grid.querySelectorAll('[data-march-select]')],showcase=document.querySelector('.skin-showcase'),names=tiles.map(tile=>tile.innerText.replace(/[✓🔒]/g,'').replace(/\s+/g,' ').trim()),rects=tiles.map(tile=>{const r=tile.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};});return {names,rects,gridScrollWidth:grid.scrollWidth,gridClientWidth:grid.clientWidth,showcaseScrollWidth:showcase.scrollWidth,showcaseClientWidth:showcase.clientWidth,obtainHidden:document.querySelector('[data-skin-obtain]').hidden,equipText:document.querySelector('[data-skin-equip]').textContent};});
   log.push('MARCHES_CATALOG_390x844: '+JSON.stringify(marchesInitial));
-  assert.deepEqual(marchesInitial.names,['Marcha Real Permanente','Marcha Glacial 110 Ouro'],'Marchas must render both catalog cards');
+  assert.deepEqual(marchesInitial.names,['Marcha Real Permanente','Marcha Glacial 110 Ouro','Marcha das Brasas 150 Ouro'],'Marchas must render all three catalog cards');
   assert(marchesInitial.rects.every(r=>r.left>=0&&r.right<=390&&r.bottom>r.top),'Marchas cards must stay inside the 390px mobile viewport');
   assert(marchesInitial.gridScrollWidth<=marchesInitial.gridClientWidth+1&&marchesInitial.showcaseScrollWidth<=marchesInitial.showcaseClientWidth+1,'Marchas catalog must not create horizontal layout overflow');
   assert.equal(marchesInitial.obtainHidden,true,'owned default Marcha Real must not show Obtain');
@@ -606,6 +612,23 @@ try {
   const ownedFilter=await page.locator('#skin-grid [data-march-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.marchSelect));
   assert.deepEqual(ownedFilter,['marcha-real','marcha-glacial'],'Mostrar Possuídos Apenas must include both owned Marchas after purchase');
   await page.locator('[data-skin-owned]').uncheck();
+  await page.evaluate(()=>window.TDS_GAME.addGold(150));
+  await page.locator('[data-march-select="marcha-brasas"]').click();
+  assert.equal(await page.locator('[data-skin-obtain]').textContent(),'Comprar por 150 Ouro','Marcha das Brasas must display its Gold purchase price');
+  const embersGoldBefore=await page.evaluate(()=>window.TDS_GAME.getGold());
+  await page.locator('[data-skin-obtain]').click();
+  const embersPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedMarches,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\s+/g,' ').trim()}));
+  assert.equal(embersPurchased.gold,embersGoldBefore-150,'Marcha das Brasas purchase must deduct exactly 150 Gold');
+  assert(embersPurchased.owned.includes('marcha-brasas'),'Marcha das Brasas purchase must persist ownership');
+  assert.match(embersPurchased.feedback,/Compra concluída/,'Marcha das Brasas purchase must confirm unlock');
+  assert.equal(await page.locator('[data-skin-equip]').textContent(),'Equipar','purchased Marcha das Brasas must expose Equipar');
+  await page.locator('[data-skin-equip]').click();
+  const equippedEmbers=await page.evaluate(()=>JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').equippedMarch);
+  assert.equal(equippedEmbers,'marcha-brasas','Marcha das Brasas Equipar must persist equippedMarch');
+  await page.locator('[data-skin-owned]').check();
+  const ownedMarchesAfterEmbers=await page.locator('#skin-grid [data-march-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.marchSelect));
+  assert(ownedMarchesAfterEmbers.includes('marcha-brasas'),'Mostrar Possuídos Apenas must include purchased Marcha das Brasas');
+  await page.locator('[data-skin-owned]').uncheck();
 
   await page.evaluate(()=>document.querySelector('#tdso-fab')?.click());
   await page.waitForSelector('#tdso-chat-box',{timeout:5000});
@@ -616,7 +639,7 @@ try {
   await page.waitForTimeout(80);
   const chatInitial=await page.evaluate(()=>{const grid=document.querySelector('#skin-grid'),tiles=[...grid.querySelectorAll('[data-chat-select]')],showcase=document.querySelector('.skin-showcase'),names=tiles.map(tile=>tile.innerText.replace(/[✓🔒]/g,'').replace(/\s+/g,' ').trim()),rects=tiles.map(tile=>{const r=tile.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};});return {names,rects,gridScrollWidth:grid.scrollWidth,gridClientWidth:grid.clientWidth,showcaseScrollWidth:showcase.scrollWidth,showcaseClientWidth:showcase.clientWidth,obtainHidden:document.querySelector('[data-skin-obtain]').hidden,equipText:document.querySelector('[data-skin-equip]').textContent};});
   log.push('CHAT_BACKGROUNDS_390x844: '+JSON.stringify(chatInitial));
-  assert.deepEqual(chatInitial.names,['Pergaminho Real Permanente','Salão Glacial 110 Ouro'],'Fundo do Chat must render both catalog cards');
+  assert.deepEqual(chatInitial.names,['Pergaminho Real Permanente','Salão Glacial 110 Ouro','Forja Carmesim 150 Ouro'],'Fundo do Chat must render all three catalog cards');
   assert(chatInitial.rects.every(r=>r.left>=0&&r.right<=390&&r.bottom>r.top),'Fundo do Chat cards must stay inside the 390px mobile viewport');
   assert(chatInitial.gridScrollWidth<=chatInitial.gridClientWidth+1&&chatInitial.showcaseScrollWidth<=chatInitial.showcaseClientWidth+1,'Fundo do Chat catalog must not create horizontal layout overflow');
   assert.equal(chatInitial.obtainHidden,true,'owned Pergaminho Real must not show Obtain');
@@ -629,6 +652,16 @@ try {
   assert.equal(chatPurchased.gold,chatGoldBefore-110,'Salão Glacial purchase must deduct exactly 110 Gold');
   assert(chatPurchased.owned.includes('salao-glacial'),'Salão Glacial purchase must persist ownership');
   assert.match(chatPurchased.feedback,/Compra concluída/,'successful Salão Glacial purchase must confirm unlock');
+  await page.evaluate(()=>window.TDS_GAME.addGold(150));
+  await page.locator('[data-chat-select="forja-carmesim"]').click();
+  assert.equal(await page.locator('[data-skin-obtain]').textContent(),'Comprar por 150 Ouro','Forja Carmesim must display its Gold purchase price');
+  const forjaGoldBefore=await page.evaluate(()=>window.TDS_GAME.getGold());
+  await page.locator('[data-skin-obtain]').click();
+  const forjaPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedChatBackgrounds,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\s+/g,' ').trim()}));
+  assert.equal(forjaPurchased.gold,forjaGoldBefore-150,'Forja Carmesim purchase must deduct exactly 150 Gold');
+  assert(forjaPurchased.owned.includes('forja-carmesim'),'Forja Carmesim purchase must persist ownership');
+  assert.match(forjaPurchased.feedback,/Compra concluída/,'Forja Carmesim purchase must confirm unlock');
+  assert.equal(await page.locator('[data-skin-equip]').textContent(),'Equipar','purchased Forja Carmesim must expose Equipar');
   await page.reload({waitUntil:'load'});
   await page.waitForTimeout(250);
   await page.locator('.nav-btn[data-tab="castles"]').click();
@@ -651,12 +684,21 @@ try {
   await page.waitForFunction(()=>document.querySelector('#tdso-chat-box')?.dataset.chatBackground==='salao-glacial'&&document.querySelector('#tdso-chat-box')?.classList.contains('tdso-chat-theme-salao-glacial'),{timeout:3000});
   const glacialChat=await page.evaluate(()=>({saved:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').equippedChatBackground,theme:document.querySelector('#tdso-chat-box')?.dataset.chatBackground,chatClass:document.querySelector('#tdso-chat-box')?.classList.contains('tdso-chat-theme-salao-glacial')}));
   assert.deepEqual(glacialChat,{saved:'salao-glacial',theme:'salao-glacial',chatClass:true},'equipping Salão Glacial must persist and apply the icy chat panel background');
+  await page.locator('#tdso-close').click();
+  await page.waitForFunction(()=>!document.querySelector('#tdso-overlay')?.classList.contains('open'),{timeout:3000});
+  await page.locator('[data-chat-select="forja-carmesim"]').click();
+  await page.locator('[data-skin-equip]').click();
+  await page.locator('#tdso-fab').click();
+  await page.waitForSelector('#tdso-chat-box',{timeout:5000});
+  await page.waitForFunction(()=>document.querySelector('#tdso-chat-box')?.dataset.chatBackground==='forja-carmesim'&&document.querySelector('#tdso-chat-box')?.classList.contains('tdso-chat-theme-forja-carmesim'),{timeout:3000});
+  const forjaTheme=await page.evaluate(()=>({saved:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').equippedChatBackground,theme:document.querySelector('#tdso-chat-box')?.dataset.chatBackground,chatClass:document.querySelector('#tdso-chat-box')?.classList.contains('tdso-chat-theme-forja-carmesim')}));
+  assert.deepEqual(forjaTheme,{saved:'forja-carmesim',theme:'forja-carmesim',chatClass:true},'equipping Forja Carmesim must persist and apply the dark ember-red chat theme');
   // Fecha explicitamente pelo botão do próprio overlay e aguarda o fim da interceptação de pointer events.
   await page.locator('#tdso-close').click();
   await page.waitForFunction(()=>!document.querySelector('#tdso-overlay')?.classList.contains('open'),{timeout:3000});
   await page.locator('[data-skin-owned]').check();
   const ownedChat=await page.locator('#skin-grid [data-chat-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.chatSelect));
-  assert.deepEqual(ownedChat,['pergaminho-real','salao-glacial'],'Mostrar Possuídos Apenas must filter chat backgrounds to owned items');
+  assert.deepEqual(ownedChat,['pergaminho-real','salao-glacial','forja-carmesim'],'Mostrar Possuídos Apenas must filter chat backgrounds to all owned items');
   await page.locator('[data-skin-owned]').uncheck();
   assert.equal(await page.locator('#tdso-overlay').evaluate(el=>el.classList.contains('open')),false,'chat overlay must be closed before continuing mobile clicks');
 

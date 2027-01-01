@@ -48,6 +48,7 @@
     castle_skin_santuario_elfico: './assets/castle-elf.png',
     castle_skin_cidadela_solar: './assets/castle-desert.png',
     castle_skin_bastiao_obsidiana: './assets/castle-obsidian.png',
+    castle_skin_marcha_brasas: './assets/castle-obsidian.png',
     castle_skin_palacio_celestial: './assets/castle-celestial.png',
     bot_ally:       'castelo-aliado.png',
     bot_rival:      'castelo-rival.png',
@@ -3801,14 +3802,15 @@
     try {
       const save = JSON.parse(localStorage.getItem('trono_de_sangue_v2') || '{}');
       const id = String(save.equippedMarch || 'marcha-real').replace(/_/g, '-');
-      return id === 'marcha-glacial' ? 'marcha-glacial' : 'marcha-real';
+      return ['marcha-glacial','marcha-brasas'].includes(id) ? id : 'marcha-real';
     } catch (_) { return 'marcha-real'; }
   }
   function getMarchSkinSpriteKey(id) {
-    return id === 'marcha-glacial' ? 'castle_skin_bastilha_glacial' : 'castle_skin_fortaleza_real';
+    return id === 'marcha-brasas' ? 'castle_skin_marcha_brasas' : id === 'marcha-glacial' ? 'castle_skin_bastilha_glacial' : 'castle_skin_fortaleza_real';
   }
   function getEquippedMarchSpeedMult() {
-    return getEquippedMarchSkinId() === 'marcha-glacial' ? 1.05 : 1.02;
+    const id=getEquippedMarchSkinId();
+    return id === 'marcha-brasas' ? 1.07 : id === 'marcha-glacial' ? 1.05 : 1.02;
   }
 
   // O save usa slugs com hífen; WORLD_SPRITE_FILES usa underscores nos IDs.
@@ -8054,7 +8056,7 @@
       const marchSkinId = march && march.marchSkinId ? march.marchSkinId : getEquippedMarchSkinId();
       const spriteKey = getMarchSkinSpriteKey(marchSkinId);
       const rec = worldSprites[spriteKey] || null;
-      return { marchId: march ? march.id : null, marchSkinId, spriteKey, spriteSrc: rec ? rec.src : null, spriteReady: !!(rec && rec.ready), speedMult: march ? march.speedMult : null, skinSpeedMult: marchSkinId === 'marcha-glacial' ? 1.05 : 1.02, lastDraw: lastMarchSkinDraw ? Object.assign({}, lastMarchSkinDraw) : null };
+      return { marchId: march ? march.id : null, marchSkinId, spriteKey, spriteSrc: rec ? rec.src : null, spriteReady: !!(rec && rec.ready), speedMult: march ? march.speedMult : null, skinSpeedMult: marchSkinId === 'marcha-brasas' ? 1.07 : marchSkinId === 'marcha-glacial' ? 1.05 : 1.02, lastDraw: lastMarchSkinDraw ? Object.assign({}, lastMarchSkinDraw) : null };
     },
     getCastleSkinRenderInfo: () => {
       const equippedSkinId = getEquippedCastleSkinId();

@@ -99,7 +99,7 @@ try {
     const rect = el => { const r=el.getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}; };
     const overlap = (a,b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
     return {
-      queueText:queue?.textContent.trim(), badgeText:badge?.innerText.replace(/\\s+/g,' ').trim(),
+      queueText:queue?.textContent.trim(), badgeText:badge?.innerText.replace(/\s+/g,' ').trim(),
       inMeta:!!meta && badge?.parentElement===meta,
       overlap:!!queue && !!badge && overlap(rect(queue),rect(badge)),
       width:document.documentElement.scrollWidth

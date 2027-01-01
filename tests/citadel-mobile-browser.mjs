@@ -569,13 +569,18 @@ try {
   assert(chatInitial.gridScrollWidth<=chatInitial.gridClientWidth+1&&chatInitial.showcaseScrollWidth<=chatInitial.showcaseClientWidth+1,'Fundo do Chat catalog must not create horizontal layout overflow');
   assert.equal(chatInitial.obtainHidden,true,'owned Pergaminho Real must not show Obtain');
   assert.equal(chatInitial.equipText,'Equipado','equipped Pergaminho Real must use the Equipado state');
+  // Unlock explicitly so this assertion exercises Equipar, not the purchase path.
+  await page.evaluate(()=>{const key='trono_de_sangue_v2',save=JSON.parse(localStorage.getItem(key)||'{}'),owned=Array.isArray(save.unlockedChatBackgrounds)?save.unlockedChatBackgrounds:['pergaminho-real'];save.unlockedChatBackgrounds=[...new Set([...owned,'salao-glacial'])];localStorage.setItem(key,JSON.stringify(save));});
   await page.locator('[data-chat-select="salao-glacial"]').click();
-  assert.equal(await page.locator('[data-skin-obtain]').isVisible(),true,'Salão Glacial must be purchasable');
-  await page.locator('[data-skin-obtain]').click();
+  assert.equal(await page.locator('[data-skin-obtain]').isHidden(),true,'unlocked Salão Glacial must hide Obtain');
+  assert.equal(await page.locator('[data-skin-equip]').isVisible(),true,'unlocked Salão Glacial must expose Equipar');
+  assert.equal(await page.locator('[data-skin-equip]').textContent(),'Equipar','unlocked Salão Glacial must show the Equipar action');
   await page.locator('[data-skin-equip]').click();
+  const savedGlacial=await page.evaluate(()=>JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').equippedChatBackground);
+  assert.equal(savedGlacial,'salao-glacial','Equipar must immediately persist equippedChatBackground');
   await page.locator('#tdso-fab').click();
   await page.waitForSelector('#tdso-chat-box',{timeout:5000});
-  await page.waitForTimeout(80);
+  await page.waitForFunction(()=>document.querySelector('#tdso-chat-box')?.dataset.chatBackground==='salao-glacial'&&document.querySelector('#tdso-chat-box')?.classList.contains('tdso-chat-theme-salao-glacial'),{timeout:3000});
   const glacialChat=await page.evaluate(()=>({saved:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').equippedChatBackground,theme:document.querySelector('#tdso-chat-box')?.dataset.chatBackground,chatClass:document.querySelector('#tdso-chat-box')?.classList.contains('tdso-chat-theme-salao-glacial')}));
   assert.deepEqual(glacialChat,{saved:'salao-glacial',theme:'salao-glacial',chatClass:true},'equipping Salão Glacial must persist and apply the icy chat panel background');
   // Fecha explicitamente pelo botão do próprio overlay e aguarda o fim da interceptação de pointer events.

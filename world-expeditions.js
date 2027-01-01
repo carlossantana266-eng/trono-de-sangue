@@ -8015,7 +8015,7 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true, __v18: true, __v19: true, __v25: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true, __v18: true, __v19: true, __v25: true, __v26: true,
     addPendingLoot: (res, amt) => { addPendingLoot(res, amt); saveState(); syncHud(true); return true; },
     showToast,
     repeatMarch,

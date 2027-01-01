@@ -106,7 +106,7 @@ try {
     };
   });
   assert.equal(streakHeaderAudit.queueText,'Obras: 0/1','queue indicator must remain visible');
-  assert.match(streakHeaderAudit.badgeText,/Dia 1\\/7/,'daily streak badge must remain visible');
+  assert.match(streakHeaderAudit.badgeText,/Dia 1.7/,'daily streak badge must remain visible');
   assert.match(streakHeaderAudit.badgeText,/100 ouro/,'daily streak reward must remain readable');
   assert.equal(streakHeaderAudit.inMeta,true,'streak badge must share the responsive status metadata row');
   assert.equal(streakHeaderAudit.overlap,false,'streak badge and queue indicator must not overlap');

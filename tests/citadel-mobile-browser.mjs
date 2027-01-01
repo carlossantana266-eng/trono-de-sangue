@@ -579,7 +579,7 @@ try {
   await page.waitForTimeout(120);
   const marchesInitial=await page.evaluate(()=>{const grid=document.querySelector('#skin-grid'),tiles=[...grid.querySelectorAll('[data-march-select]')],showcase=document.querySelector('.skin-showcase'),names=tiles.map(tile=>tile.innerText.replace(/[✓🔒]/g,'').replace(/\s+/g,' ').trim()),rects=tiles.map(tile=>{const r=tile.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};});return {names,rects,gridScrollWidth:grid.scrollWidth,gridClientWidth:grid.clientWidth,showcaseScrollWidth:showcase.scrollWidth,showcaseClientWidth:showcase.clientWidth,obtainHidden:document.querySelector('[data-skin-obtain]').hidden,equipText:document.querySelector('[data-skin-equip]').textContent};});
   log.push('MARCHES_CATALOG_390x844: '+JSON.stringify(marchesInitial));
-  assert.deepEqual(marchesInitial.names,['Marcha Real Permanente','Marcha Glacial 110 Ouro'],'Marchas must render both catalog cards');
+  assert.deepEqual(marchesInitial.names,['Marcha Real Permanente','Marcha Glacial 110 Ouro','Marcha das Brasas 150 Ouro'],'Marchas must render all three catalog cards');
   assert(marchesInitial.rects.every(r=>r.left>=0&&r.right<=390&&r.bottom>r.top),'Marchas cards must stay inside the 390px mobile viewport');
   assert(marchesInitial.gridScrollWidth<=marchesInitial.gridClientWidth+1&&marchesInitial.showcaseScrollWidth<=marchesInitial.showcaseClientWidth+1,'Marchas catalog must not create horizontal layout overflow');
   assert.equal(marchesInitial.obtainHidden,true,'owned default Marcha Real must not show Obtain');
@@ -606,6 +606,22 @@ try {
   const ownedFilter=await page.locator('#skin-grid [data-march-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.marchSelect));
   assert.deepEqual(ownedFilter,['marcha-real','marcha-glacial'],'Mostrar Possuídos Apenas must include both owned Marchas after purchase');
   await page.locator('[data-skin-owned]').uncheck();
+  await page.locator('[data-march-select="marcha-brasas"]').click();
+  assert.equal(await page.locator('[data-skin-obtain]').textContent(),'Comprar por 150 Ouro','Marcha das Brasas must display its Gold purchase price');
+  const embersGoldBefore=await page.evaluate(()=>window.TDS_GAME.getGold());
+  await page.locator('[data-skin-obtain]').click();
+  const embersPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedMarches,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\s+/g,' ').trim()}));
+  assert.equal(embersPurchased.gold,embersGoldBefore-150,'Marcha das Brasas purchase must deduct exactly 150 Gold');
+  assert(embersPurchased.owned.includes('marcha-brasas'),'Marcha das Brasas purchase must persist ownership');
+  assert.match(embersPurchased.feedback,/Compra concluída/,'Marcha das Brasas purchase must confirm unlock');
+  assert.equal(await page.locator('[data-skin-equip]').textContent(),'Equipar','purchased Marcha das Brasas must expose Equipar');
+  await page.locator('[data-skin-equip]').click();
+  const equippedEmbers=await page.evaluate(()=>JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').equippedMarch);
+  assert.equal(equippedEmbers,'marcha-brasas','Marcha das Brasas Equipar must persist equippedMarch');
+  await page.locator('[data-skin-owned]').check();
+  const ownedMarchesAfterEmbers=await page.locator('#skin-grid [data-march-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.marchSelect));
+  assert(ownedMarchesAfterEmbers.includes('marcha-brasas'),'Mostrar Possuídos Apenas must include purchased Marcha das Brasas');
+  await page.locator('[data-skin-owned]').uncheck();
 
   await page.evaluate(()=>document.querySelector('#tdso-fab')?.click());
   await page.waitForSelector('#tdso-chat-box',{timeout:5000});
@@ -616,7 +632,7 @@ try {
   await page.waitForTimeout(80);
   const chatInitial=await page.evaluate(()=>{const grid=document.querySelector('#skin-grid'),tiles=[...grid.querySelectorAll('[data-chat-select]')],showcase=document.querySelector('.skin-showcase'),names=tiles.map(tile=>tile.innerText.replace(/[✓🔒]/g,'').replace(/\s+/g,' ').trim()),rects=tiles.map(tile=>{const r=tile.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};});return {names,rects,gridScrollWidth:grid.scrollWidth,gridClientWidth:grid.clientWidth,showcaseScrollWidth:showcase.scrollWidth,showcaseClientWidth:showcase.clientWidth,obtainHidden:document.querySelector('[data-skin-obtain]').hidden,equipText:document.querySelector('[data-skin-equip]').textContent};});
   log.push('CHAT_BACKGROUNDS_390x844: '+JSON.stringify(chatInitial));
-  assert.deepEqual(chatInitial.names,['Pergaminho Real Permanente','Salão Glacial 110 Ouro'],'Fundo do Chat must render both catalog cards');
+  assert.deepEqual(chatInitial.names,['Pergaminho Real Permanente','Salão Glacial 110 Ouro','Forja Carmesim 150 Ouro'],'Fundo do Chat must render all three catalog cards');
   assert(chatInitial.rects.every(r=>r.left>=0&&r.right<=390&&r.bottom>r.top),'Fundo do Chat cards must stay inside the 390px mobile viewport');
   assert(chatInitial.gridScrollWidth<=chatInitial.gridClientWidth+1&&chatInitial.showcaseScrollWidth<=chatInitial.showcaseClientWidth+1,'Fundo do Chat catalog must not create horizontal layout overflow');
   assert.equal(chatInitial.obtainHidden,true,'owned Pergaminho Real must not show Obtain');
@@ -629,6 +645,15 @@ try {
   assert.equal(chatPurchased.gold,chatGoldBefore-110,'Salão Glacial purchase must deduct exactly 110 Gold');
   assert(chatPurchased.owned.includes('salao-glacial'),'Salão Glacial purchase must persist ownership');
   assert.match(chatPurchased.feedback,/Compra concluída/,'successful Salão Glacial purchase must confirm unlock');
+  await page.locator('[data-chat-select="forja-carmesim"]').click();
+  assert.equal(await page.locator('[data-skin-obtain]').textContent(),'Comprar por 150 Ouro','Forja Carmesim must display its Gold purchase price');
+  const forjaGoldBefore=await page.evaluate(()=>window.TDS_GAME.getGold());
+  await page.locator('[data-skin-obtain]').click();
+  const forjaPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedChatBackgrounds,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\s+/g,' ').trim()}));
+  assert.equal(forjaPurchased.gold,forjaGoldBefore-150,'Forja Carmesim purchase must deduct exactly 150 Gold');
+  assert(forjaPurchased.owned.includes('forja-carmesim'),'Forja Carmesim purchase must persist ownership');
+  assert.match(forjaPurchased.feedback,/Compra concluída/,'Forja Carmesim purchase must confirm unlock');
+  assert.equal(await page.locator('[data-skin-equip]').textContent(),'Equipar','purchased Forja Carmesim must expose Equipar');
   await page.reload({waitUntil:'load'});
   await page.waitForTimeout(250);
   await page.locator('.nav-btn[data-tab="castles"]').click();

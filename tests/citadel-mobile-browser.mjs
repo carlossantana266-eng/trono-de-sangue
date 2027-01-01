@@ -99,7 +99,7 @@ try {
     const rect = el => { const r=el.getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}; };
     const overlap = (a,b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
     return {
-      queueText:queue?.textContent.trim(), badgeText:badge?.innerText.replace(/\\s+/g,' ').trim(),
+      queueText:queue?.textContent.trim(), badgeText:badge?.innerText.replace(/\s+/g,' ').trim(),
       inMeta:!!meta && badge?.parentElement===meta,
       overlap:!!queue && !!badge && overlap(rect(queue),rect(badge)),
       width:document.documentElement.scrollWidth
@@ -538,6 +538,22 @@ try {
   assert.equal(otherTab.quickDock,'none','quick dock should be hidden outside Citadel');
   assert.notEqual(otherTab.globalDock,'none','global shortcuts dock should return outside Citadel');
   assert.equal(otherTab.tabActive,true);
+  await page.locator('[data-skin-tab="marches"]').click();
+  await page.waitForTimeout(120);
+  const marchesInitial=await page.evaluate(()=>{const grid=document.querySelector('#skin-grid'),tiles=[...grid.querySelectorAll('[data-march-select]')],showcase=document.querySelector('.skin-showcase'),names=tiles.map(tile=>tile.innerText.replace(/[✓🔒]/g,'').replace(/\s+/g,' ').trim()),rects=tiles.map(tile=>{const r=tile.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};});return {names,rects,gridScrollWidth:grid.scrollWidth,gridClientWidth:grid.clientWidth,showcaseScrollWidth:showcase.scrollWidth,showcaseClientWidth:showcase.clientWidth,obtainHidden:document.querySelector('[data-skin-obtain]').hidden,equipText:document.querySelector('[data-skin-equip]').textContent};});
+  log.push('MARCHES_CATALOG_390x844: '+JSON.stringify(marchesInitial));
+  assert.deepEqual(marchesInitial.names,['Marcha Real Permanente','Marcha Glacial 110 Ouro'],'Marchas must render both catalog cards');
+  assert(marchesInitial.rects.every(r=>r.left>=0&&r.right<=390&&r.bottom>r.top),'Marchas cards must stay inside the 390px mobile viewport');
+  assert(marchesInitial.gridScrollWidth<=marchesInitial.gridClientWidth+1&&marchesInitial.showcaseScrollWidth<=marchesInitial.showcaseClientWidth+1,'Marchas catalog must not create horizontal layout overflow');
+  assert.equal(marchesInitial.obtainHidden,true,'owned default Marcha Real must not show Obtain');
+  assert.equal(marchesInitial.equipText,'Equipado','equipped Marcha Real must use the Equipado state');
+  await page.locator('[data-march-select="marcha-glacial"]').click();
+  const glacialActions=await page.evaluate(()=>({obtainHidden:document.querySelector('[data-skin-obtain]').hidden,equipHidden:document.querySelector('[data-skin-equip]').hidden,bonus:document.querySelector('#skin-bonus-text').textContent}));
+  assert.deepEqual(glacialActions,{obtainHidden:false,equipHidden:true,bonus:'+5% velocidade de marcha'},'Marcha Glacial should be purchasable and expose its march bonus');
+  await page.locator('[data-skin-owned]').check();
+  const ownedFilter=await page.locator('#skin-grid [data-march-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.marchSelect));
+  assert.deepEqual(ownedFilter,['marcha-real'],'Mostrar Possuídos Apenas must filter Marchas to owned items');
+  await page.locator('[data-skin-owned]').uncheck();
 
   await page.locator('.nav-btn[data-tab="citadel"]').click();
   await page.waitForTimeout(100);

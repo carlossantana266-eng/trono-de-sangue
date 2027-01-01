@@ -10,7 +10,7 @@
 (function () {
   'use strict';
 
-  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v25) return;
+  if (window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.__v26) return;
 
   const WD = window.TDS_WORLD_DATA || null;
 
@@ -254,6 +254,7 @@
   let playerAvImg = null, playerAvSrc = '';
   let worldSprites = Object.create(null), worldSpritesStarted = false;
   let lastCastleSkinDraw = null;
+  let lastMarchSkinDraw = null;
   let marchSheetsStarted = false;
   let marchSprites = {
     chariot: null,
@@ -1043,7 +1044,7 @@
     const richVeinMult = rv ? rv.mult : 1;
     const carryRaw = inf * 14 + arc * 11 + cav * 16;
     const carryCap = Math.round(carryRaw * hb.loadMult * (cb.gatherLoadMult || 1) * (aff.loadMult || 1) * (dr.loadMult || 1));
-    const speedMult = hb.speedMult * (cb.marchSpdMult || 1) * (aff.speedMult || 1) * (dr.speedMult || 1);
+    const speedMult = hb.speedMult * (cb.marchSpdMult || 1) * (aff.speedMult || 1) * (dr.speedMult || 1) * getEquippedMarchSpeedMult();
     let travelMs;
     if (spot && spot.kind === 'caravan') {
       const dist = Math.hypot((spot.x || BRIDGE_POS.x) - CASTLE_POS.x, (spot.y || BRIDGE_POS.y) - CASTLE_POS.y);
@@ -1149,6 +1150,7 @@
       startedAt, arriveAt, actionEndsAt, returnEndsAt, endsAt: returnEndsAt,
       playerPower: pPow, enemyPower: ePow, combatSeed: safeInt(m.combatSeed, (startedAt % 999983) + 17, 1),
       resolved: !!m.resolved, won, speedMult, troops, heroes,
+      marchSkinId: m.marchSkinId === 'marcha-glacial' ? 'marcha-glacial' : (m.marchSkinId === 'marcha-real' ? 'marcha-real' : getEquippedMarchSkinId()),
       energyCost: safeInt(m.energyCost, 0, 0, ENERGY_MAX),
       carryCap: safeInt(m.carryCap, 0, 0),
       interceptFrac: Number.isFinite(Number(m.interceptFrac)) ? clamp(Number(m.interceptFrac), 0.15, 0.85) : 0.45
@@ -1645,7 +1647,7 @@
       id: 'g_' + now + '_' + (nextSeq++), type: 'gather', spotId: spot.id, spotName: spot.short,
       icon: spot.icon, res: spot.res, guards: stats.count, troops: chosen, heroes: cleanHeroes,
       heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
-      speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      speedMult: stats.speedMult, marchSkinId: getEquippedMarchSkinId(), carryCap: stats.carryCap, energyCost,
       richVeinMult: stats.richVeinMult || 1,
       streakLevel: streakRes.level || 0,
       yieldAmount: yieldAmt, rawYield,
@@ -1715,7 +1717,7 @@
       id: 'r_' + now + '_' + (nextSeq++), type: 'raid', spotId: spot.id, spotName: spot.short, icon: spot.icon,
       guards: stats.count, troops: chosen, heroes: cleanHeroes,
       heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
-      speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      speedMult: stats.speedMult, marchSkinId: getEquippedMarchSkinId(), carryCap: stats.carryCap, energyCost,
       playerPower: stats.power, enemyPower: enemyPow,
       gold: Math.round(spot.gold * (1 + (lv - spot.level) * 0.22) * mult),
       bonusRes: spot.bonusRes, bonusAmt: Math.round(spot.bonusAmt * (1 + (lv - spot.level) * 0.18) * mult * loadBonus),
@@ -1771,7 +1773,7 @@
       id: marchId, type: 'caravan', spotId: 'caravan_gold', spotName: 'Caravana Dourada', icon: '💰',
       guards: stats.count, troops: chosen, heroes: cleanHeroes,
       heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
-      speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      speedMult: stats.speedMult, marchSkinId: getEquippedMarchSkinId(), carryCap: stats.carryCap, energyCost,
       playerPower: stats.power, enemyPower: cv.power,
       gold: Math.round(cv.gold * mult),
       bonusRes: 'gold', bonusAmt: 0,
@@ -1897,7 +1899,7 @@
       id: 'a_' + now + '_' + (nextSeq++), type: 'aid', spotId: bot.id, spotName: bot.short, icon: '🤝',
       guards: stats.count, troops: chosen, heroes: cleanHeroes,
       heroNames: stats.heroBonus.names.slice(), comboLabel: aff.combo ? aff.combo.name : '', bonusText: (aff.categoryLabel && aff.summary) ? (aff.categoryLabel + ': ' + aff.summary) : (aff.summary || ''),
-      speedMult: stats.speedMult, carryCap: stats.carryCap, energyCost,
+      speedMult: stats.speedMult, marchSkinId: getEquippedMarchSkinId(), carryCap: stats.carryCap, energyCost,
       gold: rewardGold, startedAt: now, arriveAt: now + travelMs, actionEndsAt: now + travelMs + helpMs,
       returnEndsAt: now + travelMs * 2 + helpMs, endsAt: now + travelMs * 2 + helpMs,
       resolved: false, won: true
@@ -3795,6 +3797,20 @@
     }
   }
 
+  function getEquippedMarchSkinId() {
+    try {
+      const save = JSON.parse(localStorage.getItem('trono_de_sangue_v2') || '{}');
+      const id = String(save.equippedMarch || 'marcha-real').replace(/_/g, '-');
+      return id === 'marcha-glacial' ? 'marcha-glacial' : 'marcha-real';
+    } catch (_) { return 'marcha-real'; }
+  }
+  function getMarchSkinSpriteKey(id) {
+    return id === 'marcha-glacial' ? 'castle_skin_bastilha_glacial' : 'castle_skin_fortaleza_real';
+  }
+  function getEquippedMarchSpeedMult() {
+    return getEquippedMarchSkinId() === 'marcha-glacial' ? 1.05 : 1.02;
+  }
+
   // O save usa slugs com hífen; WORLD_SPRITE_FILES usa underscores nos IDs.
   // Esta conversão única mantém drawCastle e os diagnósticos alinhados ao catálogo.
   function getCastleSkinSpriteKey(skinId) {
@@ -3803,6 +3819,9 @@
 
   // Atualiza o mapa no mesmo frame após equipar na cidade; storage cobre outras WebViews/abas.
   window.addEventListener('tds-castle-skin-changed', () => {
+    if (isWorldTabActive()) renderCanvas();
+  });
+  window.addEventListener('tds-march-changed', () => {
     if (isWorldTabActive()) renderCanvas();
   });
   window.addEventListener('storage', (event) => {
@@ -5395,7 +5414,7 @@
     const carryIcon = (info.carrying && info.phase === 'returning')
       ? (m.type === 'raid' || m.type === 'intercept' ? '🧰' : ((RES_LABELS[m.res] && RES_LABELS[m.res].icon) || '📦'))
       : null;
-    const medEntry = { x, y: y + badgeY, spec, walking, carryIcon, working, z };
+    const medEntry = { x, y: y + badgeY, spec, walking, carryIcon, working, z, march: m };
     if (medallionQueue) {
       medallionQueue.push(medEntry);
     } else {
@@ -5408,6 +5427,11 @@
     const z = entry.z || Math.max(0.34, cam.zoom || 0.50);
     const badgeBox = drawHeroMarchBadge(c, entry.x, entry.y, entry.spec, entry.walking);
     const sideX = (badgeBox && badgeBox.halfWWorld ? badgeBox.halfWWorld : 48 / z) + 10 / z;
+    const marchSkinId = entry.march && entry.march.marchSkinId ? entry.march.marchSkinId : getEquippedMarchSkinId();
+    const marchSpriteKey = getMarchSkinSpriteKey(marchSkinId);
+    const marchSprite = getWorldSprite(marchSpriteKey);
+    const marchSpriteReady = drawCircularSprite(c, marchSprite, entry.x + sideX, entry.y - 10 / z, 9 / z);
+    lastMarchSkinDraw = { marchId: entry.march ? entry.march.id : null, marchSkinId, spriteKey: marchSpriteKey, spriteReady: marchSpriteReady };
     if (entry.carryIcon) {
       const lBob = Math.sin(simTime * 8) * (1.8 / z);
       circ(c, entry.x - sideX, entry.y + lBob, 7.5 / z, 'rgba(20,14,6,0.92)', '#fde047', 1.3);
@@ -7991,7 +8015,7 @@
   }
 
   window.TDS_WORLD_EXP = {
-    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true, __v18: true, __v19: true, __v25: true,
+    __v5: true, __v6: true, __v7: true, __v8: true, __v9: true, __v10: true, __v11: true, __v12: true, __v13: true, __v14: true, __v15: true, __v16: true, __v17: true, __v18: true, __v19: true, __v25: true, __v26: true,
     addPendingLoot: (res, amt) => { addPendingLoot(res, amt); saveState(); syncHud(true); return true; },
     showToast,
     repeatMarch,
@@ -8025,6 +8049,13 @@
     getZoomLod,
     openCastleModal,
     getMapBackgroundInfo: () => ({ src: mapBgSrc, ready: mapBgReady, candidates: MAP_BG_CANDIDATES.slice() }),
+    getMarchSkinRenderInfo: (marchId) => {
+      const march = state && Array.isArray(state.marches) ? state.marches.find((item) => item.id === marchId) : null;
+      const marchSkinId = march && march.marchSkinId ? march.marchSkinId : getEquippedMarchSkinId();
+      const spriteKey = getMarchSkinSpriteKey(marchSkinId);
+      const rec = worldSprites[spriteKey] || null;
+      return { marchId: march ? march.id : null, marchSkinId, spriteKey, spriteSrc: rec ? rec.src : null, spriteReady: !!(rec && rec.ready), speedMult: march ? march.speedMult : null, skinSpeedMult: marchSkinId === 'marcha-glacial' ? 1.05 : 1.02, lastDraw: lastMarchSkinDraw ? Object.assign({}, lastMarchSkinDraw) : null };
+    },
     getCastleSkinRenderInfo: () => {
       const equippedSkinId = getEquippedCastleSkinId();
       const spriteKey = getCastleSkinSpriteKey(equippedSkinId);
@@ -8069,6 +8100,7 @@
     getMarchCap: getMarchTroopCap,
     getCitadelBonuses,
     previewMarchStats: computeMarchStats,
+    dispatchGather: startGather,
     getSpots: () => SPOTS.slice(),
     getBots: () => SPOTS.filter((s) => s.kind === 'bot'),
     getGarrisonPower: getGarrisonDefensePower,

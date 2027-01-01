@@ -131,13 +131,15 @@
     const isMarch=showcaseTab==='marches',isChat=showcaseTab==='chat',itemOwned=isMarch?marchOwned.includes(item.id):isChat?chatOwned.includes(item.id):owned.includes(item.id),equipped=isMarch?(save.equippedMarch||'marcha-real')===item.id:isChat?(save.equippedChatBackground||'pergaminho-real')===item.id:save.equippedCastle===item.id;
     const obtainButton=ui.querySelector('[data-skin-obtain]');obtainButton.hidden=itemOwned;obtainButton.textContent=item.cost>0?'Comprar por '+item.cost+' Ouro':'Obter';ui.querySelector('[data-skin-equip]').hidden=!itemOwned;ui.querySelector('[data-skin-equip]').textContent=equipped?'Equipado':'Equipar';ui.querySelector('[data-skin-equip]').disabled=equipped;
   }
-  function showPurchaseFeedback(message){const el=document.querySelector('[data-skin-purchase-feedback]');if(!el)return;el.textContent=message;el.classList.toggle('is-error',/^Ouro insuficiente/.test(message));}
+  let purchaseFeedbackTimer=null;
+  function clearPurchaseFeedback(){if(purchaseFeedbackTimer!==null){clearTimeout(purchaseFeedbackTimer);purchaseFeedbackTimer=null;}const el=document.querySelector('[data-skin-purchase-feedback]');if(!el)return;el.textContent='';el.classList.remove('is-error');}
+  function showPurchaseFeedback(message){const el=document.querySelector('[data-skin-purchase-feedback]');if(!el)return;if(purchaseFeedbackTimer!==null)clearTimeout(purchaseFeedbackTimer);el.textContent=message;el.classList.toggle('is-error',/^Ouro insuficiente/.test(message));purchaseFeedbackTimer=setTimeout(clearPurchaseFeedback,4000);}
   function onShowcaseClick(e){
     const b=e.target.closest('button');if(!b)return;
-    if(b.hasAttribute('data-skin-select')){selectedSkin=b.dataset.skinSelect;renderShowcase()}
-    else if(b.hasAttribute('data-march-select')){selectedMarch=b.dataset.marchSelect;renderShowcase()}
-    else if(b.hasAttribute('data-chat-select')){selectedChatBackground=b.dataset.chatSelect;renderShowcase()}
-    else if(b.hasAttribute('data-skin-tab')){showcaseTab=b.dataset.skinTab;renderShowcase()}
+    if(b.hasAttribute('data-skin-select')){if(selectedSkin!==b.dataset.skinSelect)clearPurchaseFeedback();selectedSkin=b.dataset.skinSelect;renderShowcase()}
+    else if(b.hasAttribute('data-march-select')){if(selectedMarch!==b.dataset.marchSelect)clearPurchaseFeedback();selectedMarch=b.dataset.marchSelect;renderShowcase()}
+    else if(b.hasAttribute('data-chat-select')){if(selectedChatBackground!==b.dataset.chatSelect)clearPurchaseFeedback();selectedChatBackground=b.dataset.chatSelect;renderShowcase()}
+    else if(b.hasAttribute('data-skin-tab')){if(showcaseTab!==b.dataset.skinTab)clearPurchaseFeedback();showcaseTab=b.dataset.skinTab;renderShowcase()}
     else if(b.hasAttribute('data-skin-citadel')||b.hasAttribute('data-skin-back'))document.querySelector('.nav-btn[data-tab="citadel"]')?.click();
     else if(b.hasAttribute('data-skin-mansion'))document.querySelector('.nav-btn[data-tab="kingdom"]')?.click();
     else if(b.hasAttribute('data-skin-details')){const p=document.getElementById('skin-bonus-detail');p.hidden=!p.hidden}
@@ -145,9 +147,21 @@
       const save=readSave();
       if(showcaseTab==='marches'){
         const item=MARCHES.find(s=>s.id===selectedMarch),owned=Array.isArray(save.unlockedMarches)?save.unlockedMarches:['marcha-real'];if(!item)return;
-        if(b.hasAttribute('data-skin-obtain')){if(owned.includes(item.id))return;if(!window.TDS_GAME||!window.TDS_GAME.spendGold(item.cost)){showPurchaseFeedback('Ouro insuficiente. São necessários '+item.cost+' Ouro.');return;}const latest=readSave(),latestOwned=Array.isArray(latest.unlockedMarches)?latest.unlockedMarches:['marcha-real'];latest.unlockedMarches=[...new Set([...latestOwned,item.id])];Object.assign(save,latest);showPurchaseFeedback('Compra concluída: '+item.name+' desbloqueada.');}
-        else{if(!owned.includes(item.id))return;save.equippedMarch=item.id}
-        localStorage.setItem(SAVE_KEY,JSON.stringify(save));window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:save.equippedMarch||'marcha-real'}}));renderShowcase();
+        if(b.hasAttribute('data-skin-obtain')){
+          if(owned.includes(item.id))return;
+          if(!window.TDS_GAME||!window.TDS_GAME.spendGold(item.cost)){showPurchaseFeedback('Ouro insuficiente. São necessários '+item.cost+' Ouro.');return;}
+          const latest=readSave(),latestOwned=Array.isArray(latest.unlockedMarches)?latest.unlockedMarches:['marcha-real'];
+          latest.unlockedMarches=[...new Set([...latestOwned,item.id])];
+          localStorage.setItem(SAVE_KEY,JSON.stringify(latest));
+          showPurchaseFeedback('Compra concluída: '+item.name+' desbloqueada.');
+        }else{
+          const latest=readSave(),latestOwned=Array.isArray(latest.unlockedMarches)?latest.unlockedMarches:['marcha-real'];
+          if(!latestOwned.includes(item.id))return;
+          latest.equippedMarch=item.id;
+          localStorage.setItem(SAVE_KEY,JSON.stringify(latest));
+        }
+        const equippedSave=readSave();
+        window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:equippedSave.equippedMarch||'marcha-real'}}));renderShowcase();
       }else if(showcaseTab==='chat'){
         const item=CHAT_BACKGROUNDS.find(s=>s.id===selectedChatBackground),owned=Array.isArray(save.unlockedChatBackgrounds)?save.unlockedChatBackgrounds:['pergaminho-real'];if(!item)return;
         if(b.hasAttribute('data-skin-obtain')){if(owned.includes(item.id))return;if(!window.TDS_GAME||!window.TDS_GAME.spendGold(item.cost)){showPurchaseFeedback('Ouro insuficiente. São necessários '+item.cost+' Ouro.');return;}const latest=readSave(),latestOwned=Array.isArray(latest.unlockedChatBackgrounds)?latest.unlockedChatBackgrounds:['pergaminho-real'];latest.unlockedChatBackgrounds=[...new Set([...latestOwned,item.id])];Object.assign(save,latest);showPurchaseFeedback('Compra concluída: '+item.name+' desbloqueado.');}

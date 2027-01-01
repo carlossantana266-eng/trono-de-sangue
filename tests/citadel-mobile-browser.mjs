@@ -519,6 +519,39 @@ try {
   }
   log.push('REAL_NAV_CLICKS: '+JSON.stringify(tabClickResults));
   assert(tabClickResults.every(r=>r.active),'real taps on Loja, Castelos, Mundo, Reino must activate their tab');
+
+  await page.locator('.nav-btn[data-tab="world"]').click();
+  await page.waitForFunction(() => window.TDS_WORLD_EXP && window.TDS_WORLD_EXP.getMarchSkinRenderInfo && document.getElementById('tab-world')?.classList.contains('active'), null, {timeout:10000});
+  await page.evaluate(() => window.TDS_WORLD_EXP.open());
+  await page.waitForFunction(() => {
+    const info=window.TDS_WORLD_EXP.getWorldSpritesInfo();
+    return info.ready.includes('castle_skin_fortaleza_real') && info.ready.includes('castle_skin_bastilha_glacial');
+  }, null, {timeout:15000});
+  const marchSkinAudit = await page.evaluate(() => {
+    const exp=window.TDS_WORLD_EXP, spot=exp.getSpots().find(item=>item.kind==='resource');
+    if(!spot) return {error:'resource spot unavailable'};
+    const troops={infantry:1,archers:0,cavalry:0};
+    const save=JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}');
+    save.equippedMarch='marcha-real'; localStorage.setItem('trono_de_sangue_v2',JSON.stringify(save));
+    const royal=exp.previewMarchStats(troops,[],spot);
+    save.equippedMarch='marcha-glacial'; localStorage.setItem('trono_de_sangue_v2',JSON.stringify(save));
+    window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:'marcha-glacial'}}));
+    const glacial=exp.previewMarchStats(troops,[],spot);
+    const state=exp.getState(); state.marches=[];
+    const dispatched=exp.dispatchGather(spot.id,troops,[]);
+    const march=state.marches.find(item=>item.spotId===spot.id);
+    return {spotId:spot.id,royalSpeed:royal.speedMult,glacialSpeed:glacial.speedMult,royalTravelMs:royal.travelMs,glacialTravelMs:glacial.travelMs,dispatched,marchSkinId:march?.marchSkinId,marchSpeed:march?.speedMult,info:exp.getMarchSkinRenderInfo(march?.id),width:document.documentElement.scrollWidth};
+  });
+  assert.equal(marchSkinAudit.error,undefined,'world map must expose a resource target for the march test');
+  assert.equal(marchSkinAudit.dispatched,true,'real map dispatch must accept the selected march');
+  assert.equal(marchSkinAudit.marchSkinId,'marcha-glacial','dispatched march must snapshot the equipped Glacial skin');
+  assert(Math.abs(marchSkinAudit.glacialSpeed/marchSkinAudit.royalSpeed-1.05)<0.0001,'Glacial skin must add 5% to the actual march speed multiplier');
+  assert(marchSkinAudit.glacialTravelMs<=marchSkinAudit.royalTravelMs,'Glacial skin must not increase real travel time');
+  assert.equal(marchSkinAudit.info.spriteKey,'castle_skin_bastilha_glacial','map march must resolve the Glacial visual sprite');
+  assert.equal(marchSkinAudit.info.spriteReady,true,'Glacial visual sprite must be loaded');
+  await page.waitForFunction(() => window.TDS_WORLD_EXP.getMarchSkinRenderInfo()?.lastDraw?.marchSkinId==='marcha-glacial' && window.TDS_WORLD_EXP.getMarchSkinRenderInfo()?.lastDraw?.spriteReady===true, null, {timeout:5000});
+  assert.equal(marchSkinAudit.width,390,'equipped march rendering must preserve the 390px mobile layout');
+  log.push('WORLD_MARCH_SKIN_390x844: '+JSON.stringify(marchSkinAudit));
   await page.evaluate(() => window.TDS_HEROES && window.TDS_HEROES.openPacksTab());
   await page.waitForTimeout(350);
   const shopPackages = await page.evaluate(() => {

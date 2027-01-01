@@ -144,13 +144,26 @@ body {
 
 .status-strip {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
   font-size: 0.8rem;
   color: var(--muted);
   margin-bottom: 9px;
 }
 
+.status-strip > span:first-child { flex: 1 1 145px; min-width: 0; }
+.status-meta {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+}
 .status-strip strong { color: #fef3c7; }
 .queue-badge {
   background: linear-gradient(180deg, #212d45 0%, #161f31 100%);

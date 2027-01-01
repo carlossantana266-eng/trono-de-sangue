@@ -575,6 +575,61 @@ try {
   assert.equal(shopPackages.enabledBuyButtons,0,'web purchase buttons must stay disabled without a confirmed real checkout provider');
   await page.locator('.nav-btn[data-tab="castles"]').click();
   await page.waitForTimeout(180);
+  await page.locator('[data-ssr-open]').click();
+  const ssrInitial = await page.evaluate(() => ({
+    visible: !document.querySelector('#ts-ssr-overlay')?.hidden,
+    rarity: document.querySelector('.ssr-rarity')?.innerText.replace(/\s+/g,' ').trim(),
+    title: document.querySelector('#ssr-title')?.textContent,
+    passive: document.querySelector('.ssr-passive')?.innerText.replace(/\s+/g,' ').trim(),
+    rewards: [...document.querySelectorAll('.ssr-rewards small')].map(el=>el.textContent),
+    limit: document.querySelector('[data-ssr-limit]')?.textContent,
+    width: document.documentElement.scrollWidth,
+    modalWidth: Math.round(document.querySelector('.ssr-modal')?.getBoundingClientRect().width || 0)
+  }));
+  log.push('SSR_PACKAGE_INITIAL_390x844: '+JSON.stringify(ssrInitial));
+  assert.equal(ssrInitial.visible,true,'SSR package modal must open');
+  assert.match(ssrInitial.rarity,/SSR.*LENDÁRIO/,'SSR/Lendário rarity must be visible');
+  assert.match(ssrInitial.title,/Pacote SSR Celestial/,'SSR offer title must render');
+  assert.match(ssrInitial.passive,/\+25% de produção global/,'SSR passive bonus must be explained');
+  assert.deepEqual(ssrInitial.rewards,['Skin desbloqueada','Ouro bônus','Selo lendário'],'SSR reward strip must list all package contents');
+  assert.match(ssrInitial.limit,/Limite Vitalício: 1/,'SSR package must display lifetime limit one');
+  assert.equal(ssrInitial.width,390,'SSR modal must not cause horizontal overflow at 390px');
+  assert(ssrInitial.modalWidth<=362,'SSR modal must fit within mobile viewport gutters');
+  await page.locator('[data-ssr-buy]').click();
+  assert.match(await page.locator('[data-ssr-feedback]').textContent(),/Ouro insuficiente/,'SSR purchase with insufficient Gold must show clear feedback');
+  assert.equal(await page.locator('#ts-ssr-overlay').evaluate(el=>el.hidden),false,'insufficient Gold feedback must not close the modal');
+  await page.evaluate(()=>window.TDS_GAME.addGold(1000));
+  const ssrGoldBefore=await page.evaluate(()=>window.TDS_GAME.getGold());
+  await page.locator('[data-ssr-buy]').click();
+  const ssrPurchased=await page.evaluate(()=>({
+    gold:window.TDS_GAME.getGold(),
+    save:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}'),
+    pack:JSON.parse(localStorage.getItem('trono_ssr_pack_v1')||'{}'),
+    feedback:document.querySelector('[data-ssr-feedback]')?.textContent
+  }));
+  assert.equal(ssrPurchased.gold,ssrGoldBefore-400,'SSR purchase must charge 900 Gold and grant the included 500 Gold bonus');
+  assert(ssrPurchased.save.unlockedCastles?.includes('palacio-celestial'),'SSR purchase must unlock the Celestial Palace skin');
+  assert.equal(ssrPurchased.save.equippedCastle,'palacio-celestial','SSR purchase must equip the unlocked skin');
+  assert.equal(ssrPurchased.save.ssrPackRedeemed,true,'SSR lifetime redemption must persist in the game save');
+  assert.equal(ssrPurchased.pack.redeemed,true,'SSR lifetime redemption marker must persist independently');
+  assert.match(ssrPurchased.feedback,/Pacote SSR resgatado/,'successful SSR purchase must confirm redemption');
+  assert.equal(await page.locator('[data-ssr-buy]').isDisabled(),true,'redeemed SSR pack must prevent a second purchase');
+  assert.match(await page.locator('[data-ssr-limit]').textContent(),/1\/1/,'redeemed SSR pack must show lifetime limit consumed');
+  await page.locator('[data-ssr-close]').click();
+  assert.equal(await page.locator('#ts-ssr-overlay').evaluate(el=>el.hidden),true,'closing SSR modal must hide its overlay');
+  assert.equal(await page.locator('#ts-ssr-overlay').evaluate(el=>getComputedStyle(el).pointerEvents==='none'||el.hidden),true,'closed SSR overlay must not intercept pointer events');
+  await page.reload({waitUntil:'load'});
+  await page.waitForTimeout(250);
+  await page.locator('.nav-btn[data-tab="castles"]').click();
+  await page.locator('[data-ssr-open]').click();
+  assert.equal(await page.locator('[data-ssr-buy]').isDisabled(),true,'SSR lifetime limit must remain consumed after reload');
+  assert.equal(await page.locator('#ts-ssr-overlay').evaluate(el=>el.hidden),false,'SSR offer can be reopened after reload without a stuck overlay');
+  await page.locator('.nav-btn[data-tab="citadel"]').click();
+  assert.equal(await page.locator('#ts-ssr-overlay').evaluate(el=>el.hidden),true,'switching tabs must close the SSR overlay');
+  log.push('SSR_PACKAGE_PURCHASE_PERSISTENCE_OVERLAY: PASS');
+
+  await page.locator('.nav-btn[data-tab="castles"]').click();
+  await page.waitForTimeout(180);
   const otherTab = await page.evaluate(()=>({quickDock:getComputedStyle(document.querySelector('#ts-citadel-quickdock')).display,globalDock:getComputedStyle(document.querySelector('#ts-bottom-dock')).display,crParent:document.getElementById('ts-cr-btn')?.parentElement?.id,tabActive:document.getElementById('tab-castles')?.classList.contains('active'),citadelActive:document.getElementById('tab-citadel')?.classList.contains('active'),bodyQuickDockClass:document.body.classList.contains('ts-citadel-quickdock-active'),activeNavTabs:[...document.querySelectorAll('.nav-btn.active')].map(b=>b.getAttribute('data-tab'))}));
   log.push('OTHER_TAB: '+JSON.stringify(otherTab));
   assert.equal(otherTab.quickDock,'none','quick dock should be hidden outside Citadel');

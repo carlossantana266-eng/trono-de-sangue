@@ -30,6 +30,7 @@ jobs:
           node --check world-expeditions.js
           node --check daily-login-streak.js
           node --check castle-skins.js
+          node --check ssr-pack-offer.js
           node --check citadel-quick-dock.js
           node --check tests/citadel-mobile-browser.mjs
           node --check tests/citadel-quickdock-smoke.mjs

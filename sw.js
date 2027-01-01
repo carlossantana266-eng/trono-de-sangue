@@ -1,8 +1,8 @@
-const CACHE_NAME = 'trono-de-sangue-v47';
+const CACHE_NAME = 'trono-de-sangue-v48';
 const CORE = ['./', './index.html', './style.css', './game.js', './extras.js', './loja-extra.js', './reino-expansao.js', './cronicas-pack.js', './salvage-system.js', './speedups.js', './world-rpg-systems.js', './daily-missions.js', './daily-login-streak.js', './addictive-trio.js', './heroes-gacha.js', './world-map-data.js', './world-expeditions.js', './salvage-combat.js', './online-client.js', './ui-hud-layout.js', './player-profile.js', './citadel-live.js', './citadel-systems.js', './castle-skins.js', './citadel-quick-dock.js', './citadel-3d.js', './manifest.json'];
 const OPTIONAL = [
   './assets/castle-classic.png',
-  './assets/castle-glacial.png?v=47',
+  './assets/castle-glacial.png?v=48',
   './assets/castle-elf.png',
   './assets/castle-desert.png',
   './assets/castle-obsidian.png',
@@ -15,6 +15,7 @@ const OPTIONAL = [
   './assets/world/aguia-gigante.png',
   './assets/world/grifo-das-montanhas.png',
   './assets/world/hidra-do-pantano.png',
+  './assets/hero_sheet.webp?v=48',
   './assets/heroes/alaric.png',
   './assets/heroes/lyra.png',
   './assets/heroes/kael.png',

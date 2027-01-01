@@ -91,6 +91,28 @@ try {
   }
   const build41Audit = await page.evaluate(() => { const rect=el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};}; const overlap=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top; const marker=document.querySelector('#ts-build-marker'),avatar=document.querySelector('.ts-prof-av-wrap'),name=document.querySelector('#ts-prof-name'),sound=document.querySelector('#btn-sound'); return {text:marker?.textContent.trim(),build:marker?.dataset.build,overlaps:{avatar:overlap(rect(marker),rect(avatar)),name:overlap(rect(marker),rect(name)),sound:overlap(rect(marker),rect(sound))},width:document.documentElement.scrollWidth}; });
   assert.equal(build41Audit.text,'build 41'); assert.equal(build41Audit.build,'41'); assert(Object.values(build41Audit.overlaps).every(v=>!v),'build 41 label must not overlap avatar, player name or sound control'); assert.equal(build41Audit.width,390,'build 41 mobile layout must not overflow horizontally'); log.push('BUILD_41_LAYOUT: '+JSON.stringify(build41Audit));
+
+  const streakHeaderAudit = await page.evaluate(() => {
+    const queue = document.querySelector('#hud-queue');
+    const badge = document.querySelector('#ts-login-streak');
+    const meta = document.querySelector('#hud-status-meta');
+    const rect = el => { const r=el.getBoundingClientRect(); return {left:r.left,right:r.right,top:r.top,bottom:r.bottom}; };
+    const overlap = (a,b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    return {
+      queueText:queue?.textContent.trim(), badgeText:badge?.innerText.replace(/\\s+/g,' ').trim(),
+      inMeta:!!meta && badge?.parentElement===meta,
+      overlap:!!queue && !!badge && overlap(rect(queue),rect(badge)),
+      width:document.documentElement.scrollWidth
+    };
+  });
+  assert.equal(streakHeaderAudit.queueText,'Obras: 0/1','queue indicator must remain visible');
+  assert.match(streakHeaderAudit.badgeText,/Dia 1.7/,'daily streak badge must remain visible');
+  assert.match(streakHeaderAudit.badgeText,/100 ouro/,'daily streak reward must remain readable');
+  assert.equal(streakHeaderAudit.inMeta,true,'streak badge must share the responsive status metadata row');
+  assert.equal(streakHeaderAudit.overlap,false,'streak badge and queue indicator must not overlap');
+  assert.equal(streakHeaderAudit.width,390,'streak header must not cause horizontal overflow');
+  log.push('STREAK_HEADER_390x844: '+JSON.stringify(streakHeaderAudit));
+
   const alphaReport = await page.evaluate(async () => {
     const ids = ['fortaleza-real','bastilha-glacial','santuario-elfico','cidadela-solar','bastiao-obsidiana','palacio-celestial'];
     return await Promise.all(ids.map(id => window.TDS_CASTLE_SKINS.inspectAlpha(id)));
@@ -105,7 +127,7 @@ try {
     return {layer:!!document.getElementById('citadel-castle-skin-layer'),background:document.querySelector('#citadel-map .map-bg')?.getAttribute('src')};
   });
   assert.equal(skinChecks.layer,false,'Cidadela deve permanecer sem adesivo flutuante de skin');
-  assert.equal(skinChecks.background,'assets/cidadela-bg.webp?v=47','Cidadela deve manter o cenário-base limpo');
+  assert.equal(skinChecks.background,'assets/cidadela-bg.webp?v=48','Cidadela deve manter o cenário-base limpo');
   log.push('CASTLE_SKIN_MOBILE: '+JSON.stringify(skinChecks));
   log.push('COLLECT_RELOAD_GUARD: seeded ready Citadel gold to exercise in-place dock collection');
   await page.waitForTimeout(2600);
@@ -266,9 +288,9 @@ try {
   assert.equal(wagonRepeat.visible,true,'wagon must reappear for the next continuous loop');
   const spriteAudit=await page.evaluate(()=>({backgroundSrc:document.querySelector('#citadel-map .map-bg')?.getAttribute('src'),backgroundCurrentSrc:document.querySelector('#citadel-map .map-bg')?.currentSrc,backgroundLoaded:document.querySelector('#citadel-map .map-bg')?.naturalWidth>0,backgroundObjectFit:getComputedStyle(document.querySelector('#citadel-map .map-bg')).objectFit,fxCanvas:document.querySelector('#citadel-fx-canvas')?.tagName,fxPointerEvents:getComputedStyle(document.querySelector('#citadel-fx-canvas')).pointerEvents,heroSpriteSrc:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteSrc,heroSpriteLoaded:window.TDS_CITADEL_PATROL_DEBUG().heroSpriteLoaded,threeScript:[...document.scripts].some(s=>/citadel-3d\\.js/.test(s.src))}));
   log.push('CITADEL_DOM_IMAGE_AND_CANVAS: '+JSON.stringify(spriteAudit));
-  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=47','static Citadel background file must be confirmed');
+  assert.equal(spriteAudit.backgroundSrc,'assets/cidadela-bg.webp?v=48','static Citadel background file must be confirmed');
   assert(spriteAudit.backgroundLoaded&&spriteAudit.backgroundObjectFit==='cover','background WebP must be loaded and used as the map image');
-  assert(spriteAudit.heroSpriteSrc&&spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.')&&spriteAudit.heroSpriteSrc.includes('?v=47'),'runtime hero is drawn from the hero sprite sheet');
+  assert(spriteAudit.heroSpriteSrc&&spriteAudit.heroSpriteSrc.includes('assets/hero_sheet.')&&spriteAudit.heroSpriteSrc.includes('?v=48'),'runtime hero is drawn from the hero sprite sheet');
   assert.equal(spriteAudit.heroSpriteLoaded,true,'hero sprite sheet must be decoded and ready');
   assert.equal(spriteAudit.fxPointerEvents,'none','2D animation canvas must not block map pointer input');
   const subtleFxAudit=await page.evaluate(()=>window.TDS_CITADEL_LIVE?.getFxState?.());

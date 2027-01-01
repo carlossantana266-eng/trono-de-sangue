@@ -16,7 +16,7 @@ const loginStreak = fs.readFileSync('daily-login-streak.js', 'utf8');
 assert.match(html, /citadel-quick-dock\.js\?v=47/);
 assert.match(html, /daily-login-streak\.js\?v=47/);
 assert.match(sw, /daily-login-streak\.js/);
-assert.match(sw, /trono-de-sangue-v47/);
+assert.match(sw, /trono-de-sangue-v48/);
 assert.match(loginStreak, /toISOString\(\)\.slice\(0, 10\)/);
 assert.match(loginStreak, /claimedDay === today/);
 assert.match(loginStreak, /Math\.min\(7, state\.streak \+ 1\)/);
@@ -103,7 +103,7 @@ assert.match(guards, /prefers-reduced-motion/);
 assert.match(guards, /!document\.hidden/);
 
 assert.match(hud, /if \(!document\.body\.classList\.contains\('ts-citadel-quickdock-active'\)\)/);
-assert.match(sw, /trono-de-sangue-v47/);
+assert.match(sw, /trono-de-sangue-v48/);
 assert.ok(sw.includes("'./castle-skins.js'"));
 assert.ok(sw.includes("'./citadel-quick-dock.js'"));
 assert.ok(sw.includes("'./citadel-3d.js'"));

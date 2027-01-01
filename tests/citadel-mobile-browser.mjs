@@ -587,7 +587,7 @@ try {
   await page.locator('[data-march-select="marcha-glacial"]').click();
   await page.evaluate(()=>{const key='trono_de_sangue_v2',save=JSON.parse(localStorage.getItem(key)||'{}');save.resources.gold=50;localStorage.setItem(key,JSON.stringify(save));window.TDS_GAME.syncFromSave();});
   await page.locator('[data-skin-obtain]').click();
-  const marchInsufficient=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedMarches||['marcha-real'],feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\\s+/g,' ').trim(),width:document.documentElement.scrollWidth}));
+  const marchInsufficient=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedMarches||['marcha-real'],feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\s+/g,' ').trim(),width:document.documentElement.scrollWidth}));
   assert.equal(marchInsufficient.gold,50,'insufficient Marcha Glacial purchase must not spend Gold');
   assert.deepEqual(marchInsufficient.owned,['marcha-real'],'insufficient Gold must not unlock Marcha Glacial');
   assert.match(marchInsufficient.feedback,/Ouro insuficiente/,'insufficient Gold must show clear feedback');
@@ -595,7 +595,7 @@ try {
   await page.evaluate(()=>window.TDS_GAME.addGold(172));
   const marchGoldBefore=await page.evaluate(()=>window.TDS_GAME.getGold());
   await page.locator('[data-skin-obtain]').click();
-  const marchPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedMarches,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\\s+/g,' ').trim()}));
+  const marchPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedMarches,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\s+/g,' ').trim()}));
   assert.equal(marchPurchased.gold,marchGoldBefore-110,'Marcha Glacial purchase must deduct exactly 110 Gold');
   assert(marchPurchased.owned.includes('marcha-glacial'),'Marcha Glacial purchase must persist ownership');
   assert.match(marchPurchased.feedback,/Compra concluída/,'successful Marcha Glacial purchase must confirm unlock');
@@ -624,7 +624,7 @@ try {
   assert.equal(await page.locator('[data-skin-obtain]').textContent(),'Comprar por 110 Ouro','Salão Glacial must display its Gold purchase price');
   const chatGoldBefore=await page.evaluate(()=>window.TDS_GAME.getGold());
   await page.locator('[data-skin-obtain]').click();
-  const chatPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedChatBackgrounds,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\\s+/g,' ').trim()}));
+  const chatPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedChatBackgrounds,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\s+/g,' ').trim()}));
   assert.equal(chatPurchased.gold,chatGoldBefore-110,'Salão Glacial purchase must deduct exactly 110 Gold');
   assert(chatPurchased.owned.includes('salao-glacial'),'Salão Glacial purchase must persist ownership');
   assert.match(chatPurchased.feedback,/Compra concluída/,'successful Salão Glacial purchase must confirm unlock');

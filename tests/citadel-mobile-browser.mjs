@@ -575,11 +575,14 @@ try {
   await page.waitForTimeout(80);
   const glacialChat=await page.evaluate(()=>({saved:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').equippedChatBackground,theme:document.querySelector('#tdso-chat-box')?.dataset.chatBackground,chatClass:document.querySelector('#tdso-chat-box')?.classList.contains('tdso-chat-theme-salao-glacial')}));
   assert.deepEqual(glacialChat,{saved:'salao-glacial',theme:'salao-glacial',chatClass:true},'equipping Salão Glacial must persist and apply the icy chat panel background');
+  // Fecha o overlay por teclado para que não intercepte os cliques seguintes da validação mobile.
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(()=>!document.querySelector('#tdso-overlay')?.classList.contains('open'),{timeout:3000});
   await page.locator('[data-skin-owned]').check();
   const ownedChat=await page.locator('#skin-grid [data-chat-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.chatSelect));
   assert.deepEqual(ownedChat,['pergaminho-real','salao-glacial'],'Mostrar Possuídos Apenas must filter chat backgrounds to owned items');
   await page.locator('[data-skin-owned]').uncheck();
-  await page.locator('#tdso-close').click();
+  assert.equal(await page.locator('#tdso-overlay').evaluate(el=>el.classList.contains('open')),false,'chat overlay must be closed before continuing mobile clicks');
 
   await page.locator('.nav-btn[data-tab="citadel"]').click();
   await page.waitForTimeout(100);

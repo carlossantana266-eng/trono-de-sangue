@@ -557,6 +557,9 @@ try {
 
   await page.evaluate(()=>document.querySelector('#tdso-fab')?.click());
   await page.waitForSelector('#tdso-chat-box',{timeout:5000});
+  assert.equal(await page.locator('#tdso-overlay').evaluate(el=>el.classList.contains('open')),true,'opening chat should show its overlay');
+  await page.locator('#tdso-close').click();
+  await page.waitForFunction(()=>!document.querySelector('#tdso-overlay')?.classList.contains('open'),{timeout:3000});
   await page.locator('[data-skin-tab="chat"]').click();
   await page.waitForTimeout(80);
   const chatInitial=await page.evaluate(()=>{const grid=document.querySelector('#skin-grid'),tiles=[...grid.querySelectorAll('[data-chat-select]')],showcase=document.querySelector('.skin-showcase'),names=tiles.map(tile=>tile.innerText.replace(/[✓🔒]/g,'').replace(/\s+/g,' ').trim()),rects=tiles.map(tile=>{const r=tile.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};});return {names,rects,gridScrollWidth:grid.scrollWidth,gridClientWidth:grid.clientWidth,showcaseScrollWidth:showcase.scrollWidth,showcaseClientWidth:showcase.clientWidth,obtainHidden:document.querySelector('[data-skin-obtain]').hidden,equipText:document.querySelector('[data-skin-equip]').textContent};});
@@ -575,8 +578,8 @@ try {
   await page.waitForTimeout(80);
   const glacialChat=await page.evaluate(()=>({saved:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').equippedChatBackground,theme:document.querySelector('#tdso-chat-box')?.dataset.chatBackground,chatClass:document.querySelector('#tdso-chat-box')?.classList.contains('tdso-chat-theme-salao-glacial')}));
   assert.deepEqual(glacialChat,{saved:'salao-glacial',theme:'salao-glacial',chatClass:true},'equipping Salão Glacial must persist and apply the icy chat panel background');
-  // Fecha o overlay por teclado para que não intercepte os cliques seguintes da validação mobile.
-  await page.keyboard.press('Escape');
+  // Fecha explicitamente pelo botão do próprio overlay e aguarda o fim da interceptação de pointer events.
+  await page.locator('#tdso-close').click();
   await page.waitForFunction(()=>!document.querySelector('#tdso-overlay')?.classList.contains('open'),{timeout:3000});
   await page.locator('[data-skin-owned]').check();
   const ownedChat=await page.locator('#skin-grid [data-chat-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.chatSelect));

@@ -22,7 +22,7 @@ assert.match(loginStreak, /claimedDay === today/);
 assert.match(loginStreak, /Math\.min\(7, state\.streak \+ 1\)/);
 assert.match(loginStreak, /TDS_SPEEDUPS\.addItem/);
 assert.match(loginStreak, /TDS_GAME\.addGold/);
-assert.match(loginStreak, /max-width:calc\(100vw - 20px\)/);
+assert.match(loginStreak, /max-width:100%/);
 assert.match(world, /const critical = \/CRÍTICO\//);
 assert.match(world, /critical \? -66 : -46/);
 assert.match(world, /critical \? 22 \* f\.scale/);

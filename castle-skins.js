@@ -147,9 +147,21 @@
       const save=readSave();
       if(showcaseTab==='marches'){
         const item=MARCHES.find(s=>s.id===selectedMarch),owned=Array.isArray(save.unlockedMarches)?save.unlockedMarches:['marcha-real'];if(!item)return;
-        if(b.hasAttribute('data-skin-obtain')){if(owned.includes(item.id))return;if(!window.TDS_GAME||!window.TDS_GAME.spendGold(item.cost)){showPurchaseFeedback('Ouro insuficiente. São necessários '+item.cost+' Ouro.');return;}const latest=readSave(),latestOwned=Array.isArray(latest.unlockedMarches)?latest.unlockedMarches:['marcha-real'];latest.unlockedMarches=[...new Set([...latestOwned,item.id])];Object.assign(save,latest);showPurchaseFeedback('Compra concluída: '+item.name+' desbloqueada.');}
-        else{if(!owned.includes(item.id))return;save.equippedMarch=item.id}
-        localStorage.setItem(SAVE_KEY,JSON.stringify(save));window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:save.equippedMarch||'marcha-real'}}));renderShowcase();
+        if(b.hasAttribute('data-skin-obtain')){
+          if(owned.includes(item.id))return;
+          if(!window.TDS_GAME||!window.TDS_GAME.spendGold(item.cost)){showPurchaseFeedback('Ouro insuficiente. São necessários '+item.cost+' Ouro.');return;}
+          const latest=readSave(),latestOwned=Array.isArray(latest.unlockedMarches)?latest.unlockedMarches:['marcha-real'];
+          latest.unlockedMarches=[...new Set([...latestOwned,item.id])];
+          localStorage.setItem(SAVE_KEY,JSON.stringify(latest));
+          showPurchaseFeedback('Compra concluída: '+item.name+' desbloqueada.');
+        }else{
+          const latest=readSave(),latestOwned=Array.isArray(latest.unlockedMarches)?latest.unlockedMarches:['marcha-real'];
+          if(!latestOwned.includes(item.id))return;
+          latest.equippedMarch=item.id;
+          localStorage.setItem(SAVE_KEY,JSON.stringify(latest));
+        }
+        const equippedSave=readSave();
+        window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:equippedSave.equippedMarch||'marcha-real'}}));renderShowcase();
       }else if(showcaseTab==='chat'){
         const item=CHAT_BACKGROUNDS.find(s=>s.id===selectedChatBackground),owned=Array.isArray(save.unlockedChatBackgrounds)?save.unlockedChatBackgrounds:['pergaminho-real'];if(!item)return;
         if(b.hasAttribute('data-skin-obtain')){if(owned.includes(item.id))return;if(!window.TDS_GAME||!window.TDS_GAME.spendGold(item.cost)){showPurchaseFeedback('Ouro insuficiente. São necessários '+item.cost+' Ouro.');return;}const latest=readSave(),latestOwned=Array.isArray(latest.unlockedChatBackgrounds)?latest.unlockedChatBackgrounds:['pergaminho-real'];latest.unlockedChatBackgrounds=[...new Set([...latestOwned,item.id])];Object.assign(save,latest);showPurchaseFeedback('Compra concluída: '+item.name+' desbloqueado.');}

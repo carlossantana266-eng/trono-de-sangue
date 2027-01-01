@@ -15,6 +15,7 @@ const OPTIONAL = [
   './assets/world/aguia-gigante.png',
   './assets/world/grifo-das-montanhas.png',
   './assets/world/hidra-do-pantano.png',
+  './assets/hero_sheet.webp?v=48',
   './assets/heroes/alaric.png',
   './assets/heroes/lyra.png',
   './assets/heroes/kael.png',

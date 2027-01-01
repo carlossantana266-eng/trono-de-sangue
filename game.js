@@ -315,7 +315,12 @@
   }
 
   function saveState() {
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(state)); } catch {}
+    try {
+      // Preserve fields owned by independent systems (skins, chat backgrounds, marches, etc.)
+      // that are not part of this module's in-memory state object.
+      const persisted = JSON.parse(localStorage.getItem(SAVE_KEY) || '{}');
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ ...persisted, ...state }));
+    } catch {}
   }
 
   // =========================================================================

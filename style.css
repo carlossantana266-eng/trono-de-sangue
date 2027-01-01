@@ -878,6 +878,13 @@ body.ts-citadel-quickdock-active main.game-main {
     gap: 3px;
     margin: 2px 0 4px;
   }
+  /* Expansion adds the shortcut row above the toggle; lift the whole dock clear
+     of the fixed bottom navigation without changing its spacing from the queue. */
+  #ts-citadel-quickdock.is-expanded {
+    position: relative;
+    top: -20px;
+    margin-bottom: -20px;
+  }
   #ts-cqd-panel { max-height: 0; }
   #ts-citadel-quickdock.is-expanded #ts-cqd-panel {
     flex: 0 0 auto;

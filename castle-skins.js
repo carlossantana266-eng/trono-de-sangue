@@ -120,7 +120,7 @@
     const ui=document.querySelector('#tab-castles .skin-showcase');if(!ui)return;
     const save=readSave(),owned=Array.isArray(save.unlockedCastles)?save.unlockedCastles:['fortaleza-real'],marchOwned=Array.isArray(save.unlockedMarches)?save.unlockedMarches:['marcha-real'],chatOwned=Array.isArray(save.unlockedChatBackgrounds)?save.unlockedChatBackgrounds:['pergaminho-real'];
     const item=showcaseTab==='marches'?(MARCHES.find(s=>s.id===selectedMarch)||MARCHES[0]):showcaseTab==='chat'?(CHAT_BACKGROUNDS.find(s=>s.id===selectedChatBackground)||CHAT_BACKGROUNDS[0]):(SHOWCASE.find(s=>s.id===selectedSkin)||SHOWCASE[0]);
-    const img=ui.querySelector('#skin-stage-img'),stage=ui.querySelector('.skin-stage');stage.classList.toggle('skin-stage-chat',showcaseTab==='chat');stage.classList.remove('skin-chat-theme-pergaminho-real','skin-chat-theme-salao-glacial');
+    const img=ui.querySelector('#skin-stage-img'),stage=ui.querySelector('.skin-stage');stage.classList.toggle('skin-stage-chat',showcaseTab==='chat');stage.classList.remove('skin-chat-theme-pergaminho-real','skin-chat-theme-salao-glacial','skin-chat-theme-forja-carmesim');
     if(showcaseTab==='chat'){stage.classList.add('skin-chat-theme-'+item.theme);img.hidden=true;img.removeAttribute('src');img.alt='Prévia do fundo '+item.name;}
     else{img.hidden=false;img.src=item.src.split('?')[0]+'?v=48';img.alt=item.name;}
     ui.querySelector('#skin-stage-name').textContent=item.name;ui.querySelector('#skin-bonus-text').textContent=showcaseTab==='chat'?item.desc:item.bonus;ui.querySelector('#skin-bonus-detail').textContent=item.name+' — '+(item.desc||item.bonus)+'. Custo: '+item.cost+' Ouro.';ui.querySelector('#skin-bonus').hidden=showcaseTab==='chat';

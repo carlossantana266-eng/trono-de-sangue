@@ -1001,3 +1001,8 @@ body.ts-citadel-quickdock-active main.game-main {
 #tdso-chat-box.tdso-chat-theme-salao-glacial .tdso-msg{background:rgba(33,77,105,.58);border:1px solid rgba(125,211,252,.2)}
 #tdso-chat-box.tdso-chat-theme-pergaminho-real .tdso-msg-user{color:#e8c77c}
 #tdso-chat-box.tdso-chat-theme-salao-glacial .tdso-msg-user{color:#bae6fd}
+
+/* Feedback de compra das skins: compacto e sem cobrir os controles em telas móveis. */
+.skin-purchase-feedback{grid-column:1/-1;min-width:0;margin:0;padding:5px 8px;border-radius:8px;background:rgba(15,23,42,.96);color:#bbf7d0;font:700 10px/1.35 Inter,system-ui,sans-serif;text-align:center;overflow-wrap:anywhere}
+.skin-purchase-feedback:empty{display:none}
+.skin-purchase-feedback.is-error{color:#fecaca;border:1px solid rgba(248,113,113,.38)}

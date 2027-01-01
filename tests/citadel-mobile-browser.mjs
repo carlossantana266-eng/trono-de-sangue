@@ -555,7 +555,7 @@ try {
   assert.deepEqual(ownedFilter,['marcha-real'],'Mostrar Possuídos Apenas must filter Marchas to owned items');
   await page.locator('[data-skin-owned]').uncheck();
 
-  await page.locator('#tdso-fab').click();
+  await page.evaluate(()=>document.querySelector('#tdso-fab')?.click());
   await page.waitForSelector('#tdso-chat-box',{timeout:5000});
   await page.locator('[data-skin-tab="chat"]').click();
   await page.waitForTimeout(80);

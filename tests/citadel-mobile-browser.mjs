@@ -559,7 +559,7 @@ try {
   assert.equal(embersMapAudit.spriteKey,'castle_skin_marcha_brasas','Marcha das Brasas must resolve its ember/fire map visual');
   assert.equal(embersMapAudit.spriteReady,true,'Marcha das Brasas fire visual sprite must be loaded');
   // Restore the catalog's default equipped Marcha Real; this audit must not leak Glacial state into later UI checks.
-  await page.evaluate(() => { const key='trono_de_sangue_v2',save=JSON.parse(localStorage.getItem(key)||'{}'); save.equippedMarch=save.equippedMarch==='marcha-glacial'?'marcha-real':(save.equippedMarch||'marcha-real'); localStorage.setItem(key,JSON.stringify(save)); window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:save.equippedMarch}})); });
+  await page.evaluate(() => { const key='trono_de_sangue_v2',save=JSON.parse(localStorage.getItem(key)||'{}'); save.equippedMarch='marcha-real'; localStorage.setItem(key,JSON.stringify(save)); window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:'marcha-real'}})); });
   log.push('WORLD_MARCH_SKIN_390x844: '+JSON.stringify(marchSkinAudit));
   await page.evaluate(() => window.TDS_HEROES && window.TDS_HEROES.openPacksTab());
   await page.waitForTimeout(350);

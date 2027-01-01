@@ -553,6 +553,8 @@ try {
   assert.equal(marchSkinAudit.info.spriteReady,true,'Glacial visual sprite must be loaded');
   await page.waitForFunction(() => window.TDS_WORLD_EXP.getMarchSkinRenderInfo()?.lastDraw?.marchSkinId==='marcha-glacial' && window.TDS_WORLD_EXP.getMarchSkinRenderInfo()?.lastDraw?.spriteReady===true, null, {timeout:5000});
   assert.equal(marchSkinAudit.width,390,'equipped march rendering must preserve the 390px mobile layout');
+  // Restore the catalog's default equipped Marcha Real; this audit must not leak Glacial state into later UI checks.
+  await page.evaluate(() => { const key='trono_de_sangue_v2',save=JSON.parse(localStorage.getItem(key)||'{}'); save.equippedMarch=save.equippedMarch==='marcha-glacial'?'marcha-real':(save.equippedMarch||'marcha-real'); localStorage.setItem(key,JSON.stringify(save)); window.dispatchEvent(new CustomEvent('tds-march-changed',{detail:{marchId:save.equippedMarch}})); });
   log.push('WORLD_MARCH_SKIN_390x844: '+JSON.stringify(marchSkinAudit));
   await page.evaluate(() => window.TDS_HEROES && window.TDS_HEROES.openPacksTab());
   await page.waitForTimeout(350);

@@ -540,12 +540,14 @@ try {
     const state=exp.getState(); state.marches=[];
     const dispatched=exp.dispatchGather(spot.id,troops,[]);
     const march=state.marches.find(item=>item.spotId===spot.id);
-    return {spotId:spot.id,royalSpeed:royal.speedMult,glacialSpeed:glacial.speedMult,royalTravelMs:royal.travelMs,glacialTravelMs:glacial.travelMs,dispatched,marchSkinId:march?.marchSkinId,marchSpeed:march?.speedMult,info:exp.getMarchSkinRenderInfo(march?.id),width:document.documentElement.scrollWidth};
+    return {spotId:spot.id,royalSpeed:royal.speedMult,glacialSpeed:glacial.speedMult,royalTravelMs:royal.travelMs,glacialTravelMs:glacial.travelMs,dispatched,marchSkinId:march?.marchSkinId,marchSpeed:march?.speedMult,actualTravelMs:march?.arriveAt-march?.startedAt,info:exp.getMarchSkinRenderInfo(march?.id),width:document.documentElement.scrollWidth};
   });
   assert.equal(marchSkinAudit.error,undefined,'world map must expose a resource target for the march test');
   assert.equal(marchSkinAudit.dispatched,true,'real map dispatch must accept the selected march');
   assert.equal(marchSkinAudit.marchSkinId,'marcha-glacial','dispatched march must snapshot the equipped Glacial skin');
-  assert(Math.abs(marchSkinAudit.glacialSpeed/marchSkinAudit.royalSpeed-1.05)<0.0001,'Glacial skin must add 5% to the actual march speed multiplier');
+  assert(Math.abs(marchSkinAudit.glacialSpeed/marchSkinAudit.royalSpeed-(1.05/1.02))<0.0001,'Glacial skin must apply its +5% speed multiplier against the Real March +2% baseline');
+  assert.equal(marchSkinAudit.marchSpeed,marchSkinAudit.glacialSpeed,'dispatched march must persist the boosted speed multiplier');
+  assert.equal(marchSkinAudit.actualTravelMs,marchSkinAudit.glacialTravelMs,'dispatch arrival timestamp must use the boosted travel-time calculation');
   assert(marchSkinAudit.glacialTravelMs<=marchSkinAudit.royalTravelMs,'Glacial skin must not increase real travel time');
   assert.equal(marchSkinAudit.info.spriteKey,'castle_skin_bastilha_glacial','map march must resolve the Glacial visual sprite');
   assert.equal(marchSkinAudit.info.spriteReady,true,'Glacial visual sprite must be loaded');

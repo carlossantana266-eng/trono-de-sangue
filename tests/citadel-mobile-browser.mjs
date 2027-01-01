@@ -585,6 +585,7 @@ try {
   assert.equal(marchesInitial.obtainHidden,true,'owned default Marcha Real must not show Obtain');
   assert.equal(marchesInitial.equipText,'Equipado','equipped Marcha Real must use the Equipado state');
   await page.locator('[data-march-select="marcha-glacial"]').click();
+  assert.equal(await page.locator('[data-skin-obtain]').textContent(),'Comprar por 110 Ouro','Marcha Glacial must display its Gold purchase price');
   await page.evaluate(()=>{const key='trono_de_sangue_v2',save=JSON.parse(localStorage.getItem(key)||'{}');save.resources.gold=50;localStorage.setItem(key,JSON.stringify(save));window.TDS_GAME.syncFromSave();});
   await page.locator('[data-skin-obtain]').click();
   const marchInsufficient=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedMarches||['marcha-real'],feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\s+/g,' ').trim(),width:document.documentElement.scrollWidth}));

@@ -593,13 +593,14 @@ try {
   assert.match(marchInsufficient.feedback,/Ouro insuficiente/,'insufficient Gold must show clear feedback');
   assert.equal(marchInsufficient.width,390,'purchase feedback must not cause mobile horizontal overflow');
   await page.evaluate(()=>window.TDS_GAME.addGold(172));
+  const marchGoldBefore=await page.evaluate(()=>window.TDS_GAME.getGold());
   await page.locator('[data-skin-obtain]').click();
   const marchPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedMarches,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\\s+/g,' ').trim()}));
-  assert.equal(marchPurchased.gold,112,'Marcha Glacial purchase must deduct exactly 110 Gold');
+  assert.equal(marchPurchased.gold,marchGoldBefore-110,'Marcha Glacial purchase must deduct exactly 110 Gold');
   assert(marchPurchased.owned.includes('marcha-glacial'),'Marcha Glacial purchase must persist ownership');
   assert.match(marchPurchased.feedback,/Compra concluída/,'successful Marcha Glacial purchase must confirm unlock');
   const glacialActions=await page.evaluate(()=>({obtainHidden:document.querySelector('[data-skin-obtain]').hidden,equipHidden:document.querySelector('[data-skin-equip]').hidden,bonus:document.querySelector('#skin-bonus-text').textContent}));
-  assert.deepEqual(glacialActions,{obtainHidden:false,equipHidden:true,bonus:'+5% velocidade de marcha'},'Marcha Glacial should be purchasable and expose its march bonus');
+  assert.deepEqual(glacialActions,{obtainHidden:true,equipHidden:false,bonus:'+5% velocidade de marcha'},'purchased Marcha Glacial should hide purchase and expose Equipar with its march bonus');
   await page.locator('[data-skin-owned]').check();
   const ownedFilter=await page.locator('#skin-grid [data-march-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.marchSelect));
   assert.deepEqual(ownedFilter,['marcha-real'],'Mostrar Possuídos Apenas must filter Marchas to owned items');
@@ -621,9 +622,10 @@ try {
   assert.equal(chatInitial.equipText,'Equipado','equipped Pergaminho Real must use the Equipado state');
   await page.locator('[data-chat-select="salao-glacial"]').click();
   assert.equal(await page.locator('[data-skin-obtain]').textContent(),'Comprar por 110 Ouro','Salão Glacial must display its Gold purchase price');
+  const chatGoldBefore=await page.evaluate(()=>window.TDS_GAME.getGold());
   await page.locator('[data-skin-obtain]').click();
   const chatPurchased=await page.evaluate(()=>({gold:window.TDS_GAME.getGold(),owned:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').unlockedChatBackgrounds,feedback:document.querySelector('[data-skin-purchase-feedback]')?.textContent.replace(/\\s+/g,' ').trim()}));
-  assert.equal(chatPurchased.gold,2,'Salão Glacial purchase must deduct exactly 110 Gold');
+  assert.equal(chatPurchased.gold,chatGoldBefore-110,'Salão Glacial purchase must deduct exactly 110 Gold');
   assert(chatPurchased.owned.includes('salao-glacial'),'Salão Glacial purchase must persist ownership');
   assert.match(chatPurchased.feedback,/Compra concluída/,'successful Salão Glacial purchase must confirm unlock');
   await page.reload({waitUntil:'load'});

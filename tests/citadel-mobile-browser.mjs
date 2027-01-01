@@ -555,6 +555,38 @@ try {
   assert.deepEqual(ownedFilter,['marcha-real'],'Mostrar Possuídos Apenas must filter Marchas to owned items');
   await page.locator('[data-skin-owned]').uncheck();
 
+  await page.evaluate(()=>document.querySelector('#tdso-fab')?.click());
+  await page.waitForSelector('#tdso-chat-box',{timeout:5000});
+  assert.equal(await page.locator('#tdso-overlay').evaluate(el=>el.classList.contains('open')),true,'opening chat should show its overlay');
+  await page.locator('#tdso-close').click();
+  await page.waitForFunction(()=>!document.querySelector('#tdso-overlay')?.classList.contains('open'),{timeout:3000});
+  await page.locator('[data-skin-tab="chat"]').click();
+  await page.waitForTimeout(80);
+  const chatInitial=await page.evaluate(()=>{const grid=document.querySelector('#skin-grid'),tiles=[...grid.querySelectorAll('[data-chat-select]')],showcase=document.querySelector('.skin-showcase'),names=tiles.map(tile=>tile.innerText.replace(/[✓🔒]/g,'').replace(/\s+/g,' ').trim()),rects=tiles.map(tile=>{const r=tile.getBoundingClientRect();return {left:r.left,right:r.right,top:r.top,bottom:r.bottom};});return {names,rects,gridScrollWidth:grid.scrollWidth,gridClientWidth:grid.clientWidth,showcaseScrollWidth:showcase.scrollWidth,showcaseClientWidth:showcase.clientWidth,obtainHidden:document.querySelector('[data-skin-obtain]').hidden,equipText:document.querySelector('[data-skin-equip]').textContent};});
+  log.push('CHAT_BACKGROUNDS_390x844: '+JSON.stringify(chatInitial));
+  assert.deepEqual(chatInitial.names,['Pergaminho Real Permanente','Salão Glacial 110 Ouro'],'Fundo do Chat must render both catalog cards');
+  assert(chatInitial.rects.every(r=>r.left>=0&&r.right<=390&&r.bottom>r.top),'Fundo do Chat cards must stay inside the 390px mobile viewport');
+  assert(chatInitial.gridScrollWidth<=chatInitial.gridClientWidth+1&&chatInitial.showcaseScrollWidth<=chatInitial.showcaseClientWidth+1,'Fundo do Chat catalog must not create horizontal layout overflow');
+  assert.equal(chatInitial.obtainHidden,true,'owned Pergaminho Real must not show Obtain');
+  assert.equal(chatInitial.equipText,'Equipado','equipped Pergaminho Real must use the Equipado state');
+  await page.locator('[data-chat-select="salao-glacial"]').click();
+  assert.equal(await page.locator('[data-skin-obtain]').isVisible(),true,'Salão Glacial must be purchasable');
+  await page.locator('[data-skin-obtain]').click();
+  await page.locator('[data-skin-equip]').click();
+  await page.locator('#tdso-fab').click();
+  await page.waitForSelector('#tdso-chat-box',{timeout:5000});
+  await page.waitForTimeout(80);
+  const glacialChat=await page.evaluate(()=>({saved:JSON.parse(localStorage.getItem('trono_de_sangue_v2')||'{}').equippedChatBackground,theme:document.querySelector('#tdso-chat-box')?.dataset.chatBackground,chatClass:document.querySelector('#tdso-chat-box')?.classList.contains('tdso-chat-theme-salao-glacial')}));
+  assert.deepEqual(glacialChat,{saved:'salao-glacial',theme:'salao-glacial',chatClass:true},'equipping Salão Glacial must persist and apply the icy chat panel background');
+  // Fecha explicitamente pelo botão do próprio overlay e aguarda o fim da interceptação de pointer events.
+  await page.locator('#tdso-close').click();
+  await page.waitForFunction(()=>!document.querySelector('#tdso-overlay')?.classList.contains('open'),{timeout:3000});
+  await page.locator('[data-skin-owned]').check();
+  const ownedChat=await page.locator('#skin-grid [data-chat-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.chatSelect));
+  assert.deepEqual(ownedChat,['pergaminho-real','salao-glacial'],'Mostrar Possuídos Apenas must filter chat backgrounds to owned items');
+  await page.locator('[data-skin-owned]').uncheck();
+  assert.equal(await page.locator('#tdso-overlay').evaluate(el=>el.classList.contains('open')),false,'chat overlay must be closed before continuing mobile clicks');
+
   await page.locator('.nav-btn[data-tab="citadel"]').click();
   await page.waitForTimeout(100);
   for (const building of ['fortaleza','fazenda','pedreira','quartel','academia','serraria','mina','moeda','muralha']) {

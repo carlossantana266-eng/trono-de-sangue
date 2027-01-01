@@ -989,3 +989,15 @@ body.ts-citadel-quickdock-active main.game-main {
 }
 
 /* Login streak badge: compacto, acima do quick-dock e fora da área de coleta. */
+
+/* Fundos equipáveis do chat online — prévias e aplicação no painel */
+.skin-stage.skin-stage-chat{background-image:none;isolation:isolate}
+.skin-stage.skin-chat-theme-pergaminho-real,.skin-chat-swatch.skin-chat-theme-pergaminho-real,#tdso-panel-chat.tdso-chat-theme-pergaminho-real,#tdso-chat-box.tdso-chat-theme-pergaminho-real{background-color:#17130d;background-image:radial-gradient(ellipse at 50% 0%,rgba(160,115,42,.24),transparent 62%),repeating-linear-gradient(0deg,rgba(220,183,104,.045) 0 1px,transparent 1px 5px),linear-gradient(145deg,#241b10,#100f0c 72%);border-color:rgba(202,158,72,.62)}
+.skin-stage.skin-chat-theme-salao-glacial,.skin-chat-swatch.skin-chat-theme-salao-glacial,#tdso-panel-chat.tdso-chat-theme-salao-glacial,#tdso-chat-box.tdso-chat-theme-salao-glacial{background-color:#0b1c2b;background-image:radial-gradient(ellipse at 50% 0%,rgba(125,211,252,.3),transparent 62%),repeating-linear-gradient(135deg,rgba(186,230,253,.055) 0 2px,transparent 2px 9px),linear-gradient(145deg,#18364c,#091522 72%);border-color:rgba(125,211,252,.68)}
+.skin-chat-tile .skin-chat-swatch{display:block;width:100%;height:76px;border:1px solid rgba(255,255,255,.13);border-radius:6px;box-sizing:border-box}
+.skin-stage.skin-stage-chat .skin-stage-fx{z-index:1;opacity:.5}
+#tdso-panel-chat.tdso-chat-theme-pergaminho-real,#tdso-panel-chat.tdso-chat-theme-salao-glacial{padding:8px;border:1px solid rgba(202,158,72,.35);border-radius:12px}
+#tdso-chat-box.tdso-chat-theme-pergaminho-real .tdso-msg{background:rgba(93,65,28,.42);border:1px solid rgba(202,158,72,.2)}
+#tdso-chat-box.tdso-chat-theme-salao-glacial .tdso-msg{background:rgba(33,77,105,.58);border:1px solid rgba(125,211,252,.2)}
+#tdso-chat-box.tdso-chat-theme-pergaminho-real .tdso-msg-user{color:#e8c77c}
+#tdso-chat-box.tdso-chat-theme-salao-glacial .tdso-msg-user{color:#bae6fd}

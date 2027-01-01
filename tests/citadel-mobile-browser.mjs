@@ -604,7 +604,7 @@ try {
   assert.deepEqual(glacialActions,{obtainHidden:true,equipHidden:false,bonus:'+5% velocidade de marcha'},'purchased Marcha Glacial should hide purchase and expose Equipar with its march bonus');
   await page.locator('[data-skin-owned]').check();
   const ownedFilter=await page.locator('#skin-grid [data-march-select]').evaluateAll(tiles=>tiles.map(tile=>tile.dataset.marchSelect));
-  assert.deepEqual(ownedFilter,['marcha-real'],'Mostrar Possuídos Apenas must filter Marchas to owned items');
+  assert.deepEqual(ownedFilter,['marcha-real','marcha-glacial'],'Mostrar Possuídos Apenas must include both owned Marchas after purchase');
   await page.locator('[data-skin-owned]').uncheck();
 
   await page.evaluate(()=>document.querySelector('#tdso-fab')?.click());

@@ -628,11 +628,12 @@ try {
   assert.equal(await page.locator('#ts-ssr-overlay').evaluate(el=>el.hidden),false,'SSR offer can be reopened after reload without a stuck overlay');
   const ssrCountdown=await page.locator('[data-ssr-countdown]').textContent();
   assert.match(ssrCountdown,/^Termina em \d{2}:\d{2}:\d{2}$/,'SSR modal must show a live countdown at 390x844');
-  await page.evaluate(()=>{const state=JSON.parse(localStorage.getItem('trono_ssr_rotation_v1')||'{}');state.expiresAt=Date.now()-1000;localStorage.setItem('trono_ssr_rotation_v1',JSON.stringify(state));window.TDS_SSR_PACK.render();});
-  const ssrRotated=await page.evaluate(()=>({id:document.querySelector('#ts-ssr-overlay')?.dataset.ssrPackId,title:document.querySelector('#ssr-title')?.textContent,limit:document.querySelector('[data-ssr-limit]')?.textContent,countdown:document.querySelector('[data-ssr-countdown]')?.textContent,rotation:JSON.parse(localStorage.getItem('trono_ssr_rotation_v1')||'{}')}));
+  await page.evaluate(()=>{document.querySelector('[data-ssr-feedback]').textContent='Aviso de compra anterior';const state=JSON.parse(localStorage.getItem('trono_ssr_rotation_v1')||'{}');state.expiresAt=Date.now()-1000;localStorage.setItem('trono_ssr_rotation_v1',JSON.stringify(state));window.TDS_SSR_PACK.render();});
+  const ssrRotated=await page.evaluate(()=>({id:document.querySelector('#ts-ssr-overlay')?.dataset.ssrPackId,title:document.querySelector('#ssr-title')?.textContent,limit:document.querySelector('[data-ssr-limit]')?.textContent,countdown:document.querySelector('[data-ssr-countdown]')?.textContent,feedback:document.querySelector('[data-ssr-feedback]')?.textContent,rotation:JSON.parse(localStorage.getItem('trono_ssr_rotation_v1')||'{}')}));
   assert.equal(ssrRotated.id,'brasas','expired SSR offer must rotate to the next package');
   assert.match(ssrRotated.title,/Brasas/,'next SSR package title must update after rotation');
   assert.match(ssrRotated.countdown,/^Termina em \d{2}:\d{2}:\d{2}$/,'rotated SSR package must restart its countdown');
+  assert.equal(ssrRotated.feedback,'','offer rotation must clear the previous purchase feedback');
   assert(ssrRotated.rotation.expiresAt>Date.now(),'new SSR expiration timestamp must persist in localStorage');
   assert.match(ssrRotated.limit,/Limite Vitalício: 1/,'a different package must retain its own lifetime limit');
   await page.evaluate(()=>window.TDS_GAME.addGold(1000));
@@ -645,7 +646,9 @@ try {
   await page.evaluate(()=>{const state=JSON.parse(localStorage.getItem('trono_ssr_rotation_v1')||'{}');state.expiresAt=Date.now()-1000;localStorage.setItem('trono_ssr_rotation_v1',JSON.stringify(state));window.TDS_SSR_PACK.render();});
   assert.equal(await page.locator('#ts-ssr-overlay').getAttribute('data-ssr-pack-id'),'celestial','rotation must wrap back to Celestial');
   assert.match(await page.locator('[data-ssr-buy]').textContent(),/EQUIPAR.*RESGATADO/,'returning to a redeemed package must preserve its lifetime ownership');
+  await page.evaluate(()=>{document.querySelector('[data-ssr-feedback]').textContent='Aviso para limpar ao trocar de aba';});
   await page.locator('.nav-btn[data-tab="citadel"]').click();
+  assert.equal(await page.locator('[data-ssr-feedback]').textContent(),'','switching tabs must clear SSR purchase feedback');
   assert.equal(await page.locator('#ts-ssr-overlay').evaluate(el=>el.hidden),true,'switching tabs must close the SSR overlay');
   log.push('SSR_PACKAGE_PURCHASE_PERSISTENCE_OVERLAY: PASS');
 

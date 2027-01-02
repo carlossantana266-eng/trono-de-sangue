@@ -613,7 +613,8 @@ try {
   assert.equal(ssrPurchased.save.ssrPackRedeemed,true,'SSR lifetime redemption must persist in the game save');
   assert.equal(ssrPurchased.pack.redeemed,true,'SSR lifetime redemption marker must persist independently');
   assert.match(ssrPurchased.feedback,/Pacote SSR resgatado/,'successful SSR purchase must confirm redemption');
-  assert.equal(await page.locator('[data-ssr-buy]').isDisabled(),true,'redeemed SSR pack must prevent a second purchase');
+  assert.equal(await page.locator('[data-ssr-buy]').isDisabled(),false,'redeemed SSR pack must remain available for equipping without repurchase');
+  assert.match(await page.locator('[data-ssr-buy]').textContent(),/EQUIPAR.*RESGATADO/,'redeemed SSR pack must expose Equipar instead of a second purchase');
   assert.match(await page.locator('[data-ssr-limit]').textContent(),/1\/1/,'redeemed SSR pack must show lifetime limit consumed');
   await page.locator('[data-ssr-close]').click();
   assert.equal(await page.locator('#ts-ssr-overlay').evaluate(el=>el.hidden),true,'closing SSR modal must hide its overlay');
